@@ -173,8 +173,12 @@ import pays `planetary_import_tax`, so the journal sees every crossing, but in
 ISK only, with no type. The tax is the customs office's rate times a fixed base
 value per tier, so the tax gives a total per tier.
 
-Proposed measure (put to the owner 2026-11-29): the types and their shares
-come from the assets, the totals from the tax. A factory planet is a mode of
+Measure (the owner chose it 2026-11-29): the types and their shares
+come from the assets, the totals from the tax. Built in `src/app/industry/pi.ts`:
+the rate per character is the median, over its pulls that saw an export, of
+the export tax paid since the pull before over the base value seen. The base
+values per tier (P0 5, P1 400, P2 7,200, P3 60,000, P4 1,200,000 ISK) are
+the game's fixed customs bases; only their ratios change the result. A factory planet is a mode of
 production: its imports are inputs and its exports are outputs, the same as a
 job.
 

@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation'
 import { chain, concat, filter, forEach, map, splitEvery, uniq } from 'ramda'
 
 import { getBlueprintsByTypeIDs, type Blueprint } from '@/sdeBlueprints'
-import { getSdeTypes } from '@/sdeTypes'
+import { getSdeTypes, getSdeTypesInCategories } from '@/sdeTypes'
 import { createClient } from '@/utils/supabase/server'
 
 import { establishedUser } from '../account/lib/establishedUser'
@@ -12,6 +12,7 @@ import { fetchTypeNames } from '../typeNames'
 import { IndustryView } from './industryView'
 import { type IndustryJob, type JobFlow } from './flow'
 import { jobLift, liftFamily, liftRate, materialQuantity, splitPrice } from './lift'
+import { exportsFromVersions, piTierOf, type PiExport, type PiTax, type PiTier } from './pi'
 import { tierOf, type Tier } from './tiers'
 import { fetchAllRows } from '../pager'
 
@@ -67,6 +68,126 @@ type BlueprintVersion = { item_id: number | string; material_efficiency: number 
 const probeMoment = (startIso: string): string => new Date(Math.floor(Date.parse(startIso) / HOUR) * HOUR).toISOString()
 
 const probeKey = (typeId: number, asOf: string) => `${typeId}@${asOf}`
+
+const DAY = 86_400_000
+// How far back PI is read: the longest window, plus a week of earlier pulls
+// to read the customs rate from.
+const PI_WINDOW = 90 * DAY
+const PI_MARGIN = 7 * DAY
+// SDE categories of the PI types (pi.ts).
+const PI_CATEGORIES = [42, 43]
+
+type PocoRow = {
+  item_id: number | string
+  registration_id: string
+  type_id: number | string
+  quantity: number | string | null
+  location_id: number | string | null
+  valid_from: string
+}
+type TaxRow = { registration_id: string; date: string; amount: number | string | null; ref_type: string }
+
+// PI exported through our customs offices, and the planetary taxes paid
+// (docs/industry-flow/design.md section 3.2a). A customs office is a root
+// place of type 'item' that is neither an Upwell structure nor one of our own
+// items (a container), holding PI.
+const fetchPlanetary = async (
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  ownRegistrationIds: ReadonlySet<string>,
+  now: number
+): Promise<{ exports: PiExport[]; taxes: PiTax[]; tiers: Record<number, PiTier> }> => {
+  const types = await getSdeTypesInCategories(PI_CATEGORIES)
+  const tiers: Record<number, PiTier> = Object.fromEntries(
+    chain((t) => {
+      const tier = piTierOf({ categoryID: t.categoryID, groupName: t.groupName })
+      return tier == null ? [] : [[t.typeID, tier] as const]
+    }, types)
+  )
+  const typeIds = map(Number, Object.keys(tiers))
+  if (typeIds.length === 0) return { exports: [], taxes: [], tiers }
+  const from = new Date(now - PI_WINDOW - PI_MARGIN).toISOString()
+
+  const [versions, taxRows] = await Promise.all([
+    fetchAllRows<PocoRow>(
+      (lo, hi, count) =>
+        supabase
+          .from('character_asset_over_time')
+          .select('item_id, registration_id, type_id, quantity, location_id, valid_from', { count })
+          .in('type_id', typeIds)
+          .eq('location_type', 'item')
+          // Every version alive since `from`: a closed row's valid_until is
+          // when the next version replaced it, so the version before a
+          // growth comes back too and the growth is not read as the whole
+          // stack.
+          .or(`is_current.eq.true,valid_until.gte.${from}`)
+          .order('item_id', { ascending: true })
+          .order('valid_from', { ascending: true })
+          .range(lo, hi)
+          .returns<PocoRow[]>(),
+      (r) => `${r.item_id}@${r.valid_from}`
+    ),
+    fetchAllRows<TaxRow>(
+      (lo, hi, count) =>
+        supabase
+          .from('character_wallet_journal')
+          .select('registration_id, date, amount, ref_type', { count })
+          .in('ref_type', ['planetary_export_tax', 'planetary_import_tax'])
+          .gte('date', from)
+          .order('date', { ascending: true })
+          .range(lo, hi),
+      (r) => `${r.registration_id}@${r.date}@${r.amount}@${r.ref_type}`
+    ),
+  ])
+
+  const own = filter((v: PocoRow) => ownRegistrationIds.has(String(v.registration_id)), versions)
+  const placeIds = uniq(chain((v: PocoRow) => (v.location_id == null ? [] : [Number(v.location_id)]), own))
+  // Places that are not customs offices: structures, and our own containers.
+  const notOffices = await Promise.all(
+    chain(
+      (batch: number[]) => [
+        supabase.from('corp_structure').select('structure_id').in('structure_id', batch),
+        supabase.from('universe_structure').select('structure_id').in('structure_id', batch),
+        supabase
+          .from('character_asset_over_time')
+          .select('structure_id:item_id')
+          .in('item_id', batch)
+          .limit(batch.length),
+      ],
+      splitEvery(RPC_BATCH, placeIds)
+    )
+  )
+  const excluded = new Set(
+    chain(({ data }) => map((r: { structure_id: number | string }) => String(r.structure_id), data ?? []), notOffices)
+  )
+  const atOffices = filter((v: PocoRow) => v.location_id != null && !excluded.has(String(v.location_id)), own)
+
+  const counted = now - PI_WINDOW - PI_MARGIN
+  const exports = filter(
+    (e: PiExport) => e.at >= counted,
+    exportsFromVersions(
+      map(
+        (v: PocoRow) => ({
+          itemId: String(v.item_id),
+          registrationId: String(v.registration_id),
+          typeId: Number(v.type_id),
+          quantity: Number(v.quantity ?? 0),
+          validFrom: Date.parse(v.valid_from),
+        }),
+        atOffices
+      )
+    )
+  )
+  const taxes = map(
+    (t: TaxRow): PiTax => ({
+      registrationId: String(t.registration_id),
+      at: Date.parse(t.date),
+      amount: Math.abs(Number(t.amount ?? 0)),
+      kind: t.ref_type === 'planetary_import_tax' ? 'import' : 'export',
+    }),
+    filter((t: TaxRow) => ownRegistrationIds.has(String(t.registration_id)), taxRows)
+  )
+  return { exports, taxes, tiers }
+}
 
 const IndustryPage = async () => {
   const supabase = await createClient()
@@ -232,6 +353,7 @@ const IndustryPage = async () => {
     playerStructureBatches,
     npcStationNames,
     flowTypes,
+    planetary,
   ] = await Promise.all([
     blueprintsPromise,
     versionBatchesPromise,
@@ -246,6 +368,7 @@ const IndustryPage = async () => {
     ),
     fetchStationNames(stationIds),
     flowTypesPromise,
+    fetchPlanetary(supabase, ownRegistrationIds, Date.now()),
   ])
 
   // Latest version per item wins (each batch arrived newest first); a
@@ -357,6 +480,7 @@ const IndustryPage = async () => {
       owners={owners}
       typeNames={{ ...flowTypes.names, ...typeNames }}
       tiers={tiers}
+      planetary={planetary}
       stationNames={stationNames}
       initialNow={Date.now()}
       unpriced={unpriced}

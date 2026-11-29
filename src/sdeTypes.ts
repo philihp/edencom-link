@@ -95,6 +95,19 @@ export const getSdeTypesInGroups = async (groupIDs: Iterable<number>): Promise<S
   return (data ?? []).map((r) => rowToType(r as TypeRow))
 }
 
+// Every published type in the given categories — the PI types for the
+// /industry flow (categories 42 and 43, under a hundred types). Uncached.
+export const getSdeTypesInCategories = async (categoryIDs: Iterable<number>): Promise<SdeType[]> => {
+  const ids = [...categoryIDs]
+  if (ids.length === 0) return []
+  const { data, error } = await sdeSupabase().from('sde_published_type').select(TYPE_COLUMNS).in('category_id', ids)
+  if (error) {
+    console.error(`[sdeTypes] category lookup failed: ${error.message}`)
+    return []
+  }
+  return (data ?? []).map((r) => rowToType(r as TypeRow))
+}
+
 // A type's variation family, through the sde_type_variants RPC (migration
 // 20261019070830_sde_type_variants): the Tech I root plus every type naming it
 // as variationParentTypeID, whichever member is asked about, each with its

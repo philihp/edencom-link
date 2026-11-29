@@ -30,6 +30,7 @@ import {
 } from './lift'
 import { JobMenu } from './jobMenu'
 import { LiftChart } from './liftChart'
+import { summarizePi, type PiExport, type PiTax, type PiTier } from './pi'
 import { mergeTier, type Tier } from './tiers'
 import {
   DEFAULT_INDUSTRY_WINDOW_DAYS,
@@ -52,6 +53,8 @@ type IndustryViewProps = {
   typeNames: Readonly<Record<number, string>>
   // The material tier of every product and material a priced bill names.
   tiers: Readonly<Record<number, Tier>>
+  // PI exported through our customs offices and the planetary taxes paid.
+  planetary: { exports: readonly PiExport[]; taxes: readonly PiTax[]; tiers: Readonly<Record<number, PiTier>> }
   stationNames: Readonly<Record<string, string>>
   // The server's clock at render, so the first paint agrees on both sides;
   // the client ticks from there.
@@ -83,6 +86,7 @@ export const IndustryView = ({
   owners,
   typeNames,
   tiers,
+  planetary,
   stationNames,
   initialNow,
   unpriced,
@@ -164,9 +168,22 @@ export const IndustryView = ({
   const nowRate = nowJobs.reduce((sum, j) => sum + (j.rate ?? 0), 0)
   const inView = jobsInView(visible, range.t0, range.t1, scope)
   const summary = summarizeRate(rateSegments(visible, range.t0, range.t1, scope))
-  const flow = buildFlow(visible, range.t0, range.t1, (typeId) =>
-    mergeTier(tiers[typeId] ?? 'final', { components: mergeComponents, reactions: mergeReactions })
+  const ownedBy = (registrationId: string) => ownerId === ALL_OWNERS || registrationId === ownerId
+  const pi = summarizePi(
+    planetary.exports.filter((e) => ownedBy(e.registrationId)),
+    planetary.taxes.filter((t) => ownedBy(t.registrationId)),
+    (typeId) => planetary.tiers[typeId] ?? null,
+    range.t0,
+    range.t1
   )
+  const flow = buildFlow(
+    visible,
+    range.t0,
+    range.t1,
+    (typeId) => mergeTier(tiers[typeId] ?? 'final', { components: mergeComponents, reactions: mergeReactions }),
+    new Map(pi.types.map((l) => [l.typeId, l.units]))
+  )
+  const piUnits = pi.types.reduce((sum, l) => sum + l.units, 0)
   const focusNode = flowFocus == null ? null : (flow.nodes.find((n) => n.id === flowFocus) ?? null)
 
   // The list: jobs running at the scoped moment under the chart's scope, or
@@ -349,6 +366,34 @@ export const IndustryView = ({
         <FlowChart flow={flow} typeNames={typeNames} focus={focusNode?.id ?? null} onFocus={focusFlow} />
         <div className={styles.panelFoot}>
           <span>value at the Jita split at install · jobs installed in the window · bills at ME, no rig bonus</span>
+          {(piUnits > 0 || pi.exportTax > 0 || pi.importTax > 0) && (
+            <span
+              title={
+                pi.types
+                  .slice(0, 8)
+                  .map(
+                    (l) => `${typeNames[l.typeId] ?? `#${l.typeId}`}: ${Math.round(l.units).toLocaleString('en-US')}`
+                  )
+                  .join('\n') || undefined
+              }
+            >
+              PI exported <span className={styles.mono}>{Math.round(piUnits).toLocaleString('en-US')}</span> units
+              {pi.coverage != null && (
+                <>
+                  {' '}
+                  (<span className={styles.mono}>{Math.round(pi.coverage * 100)}%</span> seen in customs offices, the
+                  rest from the export tax)
+                </>
+              )}{' '}
+              · planetary tax <span className={styles.mono}>{formatCompactIsk(pi.exportTax + pi.importTax)}</span>
+              {pi.importTax > 0 && (
+                <>
+                  {' '}
+                  (imports to factory planets <span className={styles.mono}>{formatCompactIsk(pi.importTax)}</span>)
+                </>
+              )}
+            </span>
+          )}
           <span className={styles.spacer} />
           <span>click reactions or manufacturing to list those jobs</span>
         </div>
