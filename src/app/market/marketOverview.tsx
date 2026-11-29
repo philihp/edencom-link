@@ -223,6 +223,12 @@ const Estimate = ({ cents, estimate }: { cents: number; estimate: boolean }) => 
   </span>
 )
 
+// A trade takes the broker fee of its order also when the order was placed
+// before the window, so the unallocated broker fee can be below zero
+// (docs/ledger/stage-3.md). The allocated and the unallocated fees still sum
+// to the Broker fees line of /ledger.
+const UNALLOCATED_BROKER_NOTE = 'Below zero when trades in this window take broker fees of orders placed before it.'
+
 // The ledger lines of the totals tile, for the active side
 // (docs/ledger/stage-3.md, "On /market").
 const NetLines = ({ side, totals, ledger }: { side: Side; totals: NetTotals; ledger: LedgerNet }) => {
@@ -251,13 +257,16 @@ const NetLines = ({ side, totals, ledger }: { side: Side; totals: NetTotals; led
         fees no trade takes · {ledger.window.from} to {ledger.window.to}
       </dt>
       <dd>
-        <span
-          title={`sales tax ${formatIsk(isk(ledger.unallocated.salesTaxCents))} · broker fees ${formatIsk(
-            isk(ledger.unallocated.brokerFeeCents)
-          )}`}
-        >
-          {formatIskValue(isk(ledger.unallocated.salesTaxCents + ledger.unallocated.brokerFeeCents))}
-        </span>
+        <span title={formatIsk(isk(ledger.unallocated.salesTaxCents))}>
+          {formatIskValue(isk(ledger.unallocated.salesTaxCents))}
+        </span>{' '}
+        <span className={styles.totalsCount}>sales tax</span>
+      </dd>
+      <dd title={UNALLOCATED_BROKER_NOTE}>
+        <span title={formatIsk(isk(ledger.unallocated.brokerFeeCents))}>
+          {formatIskValue(isk(ledger.unallocated.brokerFeeCents))}
+        </span>{' '}
+        <span className={styles.totalsCount}>broker fees</span>
       </dd>
     </>
   )

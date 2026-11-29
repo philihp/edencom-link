@@ -121,6 +121,12 @@ test('the unallocated fees come through in cents', () => {
   assert.deepEqual(ledgerNet(sales, PAGE).unallocated, { salesTaxCents: 1225, brokerFeeCents: 775 })
 })
 
+test('an unallocated broker fee below zero is part of the contract', () => {
+  const below = parseSales({ ...sales, unallocated: { sales_tax: 0, broker_fee: '-1500000000.00' } })
+  assert.ok(below)
+  assert.equal(ledgerNet(below, PAGE).unallocated.brokerFeeCents, -150000000000)
+})
+
 test('window totals of the sales side', () => {
   const totals = netTotals(ledgerNet(sales, PAGE), 'sell')(PAGE)
   assert.deepEqual(totals, {

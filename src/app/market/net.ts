@@ -320,7 +320,9 @@ export type LedgerNet = {
   truncated: boolean
   // Each ledger trade's figures, by `salesKey`.
   byKey: Record<string, TradeNet>
-  // The fees of the read window that no trade takes.
+  // The fees of the read window that no trade takes. The broker fee can be
+  // below zero: a trade takes the fee of its order also when the order was
+  // placed before the window (thread A's lab, docs/ledger/stage-3.md).
   unallocated: { salesTaxCents: number; brokerFeeCents: number }
   // The parallel run over the read window, or null when the ledger list is
   // truncated (it then does not hold every trade of the window).
