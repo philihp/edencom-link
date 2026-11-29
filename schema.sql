@@ -101,6 +101,7 @@ drop table if exists public.character_blueprint_over_time  cascade;
 drop table if exists public.character_wallet              cascade;
 drop table if exists public.character_wallet_transaction  cascade;
 drop table if exists public.character_wallet_journal      cascade;
+drop table if exists public.character_mining              cascade;
 drop table if exists public.character_contract_item       cascade;
 drop table if exists public.character_contract            cascade;
 drop view  if exists public.character_order                cascade;
@@ -2334,6 +2335,36 @@ create policy "Users read own journal"
 
 grant select on public.character_wallet_journal to authenticated;
 grant all    on public.character_wallet_journal to service_role;
+
+-- ── character_mining ─────────────────────────────────────────────────────
+-- ESI /characters/{id}/mining/, the personal mining ledger
+-- (docs/industry-flow/design.md section 3.1). One row per character, day,
+-- solar system and ore type. ESI keeps 30 days; the character-mining job
+-- overwrites the rows it sees and never deletes, so the table keeps every day.
+create table public.character_mining (
+  registration_id uuid not null references public.registration(id) on delete cascade,
+  date date not null,
+  solar_system_id bigint not null,
+  type_id bigint not null,
+  quantity bigint not null,
+  seen_at timestamptz not null default now(),
+  primary key (registration_id, date, solar_system_id, type_id)
+);
+create index character_mining_date_idx on public.character_mining (date);
+
+alter table public.character_mining enable row level security;
+create policy "Users read own mining"
+  on public.character_mining
+  for select
+  to authenticated
+  using (
+    registration_id in (
+      select id from public.registration where user_id = (select auth.uid())
+    )
+  );
+
+grant select on public.character_mining to authenticated;
+grant all    on public.character_mining to service_role;
 
 -- ── character_contract ────────────────────────────────────────────────────
 -- ESI /characters/{id}/contracts/, written by the character-contracts job:

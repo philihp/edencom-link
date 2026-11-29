@@ -84,6 +84,14 @@ export const JOBS: readonly JobEntry[] = [
     kickable: 'always',
     scopes: ['esi-wallet.read_character_wallet.v1'],
   },
+  // The personal mining ledger (docs/industry-flow/design.md section 3.1).
+  {
+    job: 'character-mining',
+    label: 'mining',
+    section: 'character',
+    kickable: 'always',
+    scopes: ['esi-industry.read_character_mining.v1'],
+  },
   {
     job: 'character-contracts',
     label: 'contracts',

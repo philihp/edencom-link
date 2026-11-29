@@ -46,6 +46,10 @@
       "schedule": "40 */6 * * *"
     },
     {
+      "path": "/api/cron/character-mining",
+      "schedule": "36 */6 * * *"
+    },
+    {
       "path": "/api/cron/character-contracts",
       "schedule": "44 */6 * * *"
     },
