@@ -86,9 +86,13 @@ const psql = (target: string, psqlArgs: string[], input?: string) =>
     stdio: [input === undefined ? 'inherit' : 'pipe', 'inherit', 'inherit'],
   })
 
-const setupSql = (dir: string): string => {
+// `extra` adds later stages: more source shapes (cut from schema.sql), and
+// statements that run after the stage 2 load (more copies, a migration).
+export type SetupExtra = { shapes: readonly string[]; after: readonly string[] }
+
+export const setupSql = (dir: string, extra: SetupExtra = { shapes: [], after: [] }): string => {
   const schemaSql = readFileSync('schema.sql', 'utf8')
-  const shapes = chain((table) => shapeOf(schemaSql, table), [...SOURCE_SHAPES])
+  const shapes = chain((table) => shapeOf(schemaSql, table), [...SOURCE_SHAPES, ...extra.shapes])
   const csv = (name: string) => `'${resolve(dir, `${name}.csv`).replace(/'/g, "''")}'`
   return join('\n', [
     '\\set ON_ERROR_STOP 1',
@@ -131,27 +135,32 @@ const setupSql = (dir: string): string => {
        select id, registration_id, corporation_id, division, checked_at, ok, segments, new_breaks, rounding_steps, hidden_credit_steps, rows_read, rebuilt, newest_entry_id, newest_entry_date, last_pull_at, snapshot_compare, snapshot_difference,
               array(select jsonb_array_elements_text(reasons))
        from ledger_lab.ledger_check;`,
+    ...extra.after,
     'analyze;',
     '',
   ])
 }
 
+export const runSetup = (url: string, sql: string) => {
+  const maintenanceUrl = maintenanceOf(url)
+  const exists = execFileSync(
+    'psql',
+    [maintenanceUrl, '-X', '-At', '-c', `select 1 from pg_database where datname = '${databaseName(url)}'`],
+    {
+      encoding: 'utf8',
+    }
+  )
+  if (exists.trim() !== '1') psql(maintenanceUrl, ['-q', '-c', `create database ${databaseName(url)}`])
+  psql(url, ['-q', '-f', '-'], sql)
+}
+
+export const runMeasure = (url: string, file: string) => {
+  psql(url, ['-v', `lab_uid=${LAB_USER}`, '-f', file])
+}
+
 const commands: Record<string, (url: string) => void> = {
-  setup: (url) => {
-    const maintenanceUrl = maintenanceOf(url)
-    const exists = execFileSync(
-      'psql',
-      [maintenanceUrl, '-X', '-At', '-c', `select 1 from pg_database where datname = '${databaseName(url)}'`],
-      {
-        encoding: 'utf8',
-      }
-    )
-    if (exists.trim() !== '1') psql(maintenanceUrl, ['-q', '-c', `create database ${databaseName(url)}`])
-    psql(url, ['-q', '-f', '-'], setupSql(flag('--dir') ?? 'lab/ledger-copy'))
-  },
-  measure: (url) => {
-    psql(url, ['-v', `lab_uid=${LAB_USER}`, '-f', 'docs/ledger/lab/stage-2-measure.sql'])
-  },
+  setup: (url) => runSetup(url, setupSql(flag('--dir') ?? 'lab/ledger-copy')),
+  measure: (url) => runMeasure(url, 'docs/ledger/lab/stage-2-measure.sql'),
 }
 
 if (process.argv[1] === new URL(import.meta.url).pathname) {

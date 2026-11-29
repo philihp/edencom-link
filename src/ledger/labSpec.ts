@@ -97,6 +97,28 @@ const LEDGER_CHECK = [
   'reasons',
 ]
 
+const ORDER_VERSION = [
+  'id',
+  'order_id',
+  'registration_id',
+  'type_id',
+  'region_id',
+  'location_id',
+  'range',
+  'is_buy',
+  'is_corporation',
+  'price',
+  'volume_total',
+  'volume_remain',
+  'min_volume',
+  'escrow',
+  'duration',
+  'issued',
+  'is_current',
+  'valid_from',
+  'valid_until',
+]
+
 // The registration rows of the account: the first read, which finds the
 // owners. Only the ids; no names.
 export const REGISTRATION_COLUMNS = ['id', 'character_id', 'corporation_id', 'is_main'] as const
@@ -150,6 +172,14 @@ export const TABLES: readonly TableSpec[] = [
   },
   { table: 'ledger_wallet_segment', columns: LEDGER_SEGMENT, partition: 'owner', keys: ['id'] },
   { table: 'ledger_check', columns: LEDGER_CHECK, partition: 'owner', keys: ['id'] },
+  // Stage 3 (docs/ledger/stage-3.md): the order versions of the broker fee
+  // rule B1. Every version, closed ones too.
+  {
+    table: 'character_order_over_time',
+    columns: ORDER_VERSION,
+    partition: 'registration',
+    keys: ['id'],
+  },
 ]
 
 // A corporation has seven wallet divisions, 1 to 7.

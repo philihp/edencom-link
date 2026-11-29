@@ -49,6 +49,22 @@ H7). The link rule is different for each side.
 The one-cent rule of stage 1 applies to the amount check: a difference of
 exactly 0.01 ISK is "rounding" and agrees.
 
+Details that the lab fixed:
+
+- The `sell_context` probe reads the wallet's journal one hour each side of
+  the trade, so that it uses the (owner, date) index. The lab found the
+  journal row at most 1 second from its trade (2 of 2,736 sells not in the
+  same second).
+- `buy_order_fill` is a buy with no `market_escrow` row at its
+  `journal_ref_id`, inside the span of the wallet's journal (a journal row at
+  or before the trade and one at or after it). A buy after the newest journal
+  row is `none`: its journal was not pulled yet. In the lab, no
+  `journal_ref_id` of a fill names a journal row of any wallet.
+- A character row with `is_personal` false is a trade that the character made
+  for the corporation. The corporation's row of the same trade is in
+  `corp_wallet_transaction`, so the view leaves the character row out, as
+  `/market` does.
+
 ### `ledger_trade_link`
 
 A view with `security_invoker = true` over the two transaction tables and the
@@ -93,7 +109,7 @@ share of `transaction_tax` ISK that no sell takes; the set of rates that it
 finds (a rate that is not a plausible sales tax rate is a sign of a wrong
 pair).
 
-### Broker fee (proposal)
+### Broker fee (rule B1, changed by the lab)
 
 A `brokers_fee` row is posted when an order is placed or changed, not when it
 trades. A wallet transaction does not name its order. So a broker fee by trade
@@ -109,6 +125,23 @@ is always an estimate. Candidate rule B1, in two steps:
    divided over these trades by quantity.
 
 `fee_basis` = `order` when both steps link, else `none` with `broker_fee` = 0.
+
+**Changed by the lab (2026-11-29):**
+
+- The fee of a trade must not change with the window. As first written, B1
+  read only the fee rows of the window, so an order placed before the window
+  gave its trades no fee: a 30-day window put 47% of the broker fee ISK on a
+  trade, the full span 81%. Now B1 reads the fee rows and the trades 90 days
+  each side of the window (an order lives at most 90 days), and divides the
+  fees of an order over all of its trades. The fee of a trade is then the same
+  in each window that holds it.
+- Step 1 also takes `market_provider_tax` rows. They are the structure
+  owner's share of the broker fee, posted in the same second as the
+  `brokers_fee` row, and both are on the Broker fees line (5100).
+- Step 2 takes a trade up to one day after the order was last seen, because a
+  filled order leaves the order list before its last trade is pulled.
+- So `unallocated.broker_fee` can be below zero: in a short window, the trades
+  can take fees that were paid before the window. See "The trades".
 
 The lab reports: the share of `brokers_fee` ISK that step 1 links; the share
 that step 2 puts on a trade; the share of sell value with `fee_basis` =
@@ -174,7 +207,8 @@ The name is from the plan. The function returns the sells and the buys, because
 
 Rules of the shape:
 
-- All ISK figures are positive numbers. `net` = `gross` − `sales_tax` −
+- All ISK figures are positive numbers, except `unallocated.broker_fee`,
+  which can be below zero (see "Broker fee"). `net` = `gross` − `sales_tax` −
   `broker_fee` for a sell. For a buy, `net` = `gross` + `broker_fee` (the
   cost) and `sales_tax` is 0.
 - `transaction_id` with `wallet_key` is the key of a trade. `/market` joins
@@ -185,7 +219,9 @@ Rules of the shape:
   in the window that no trade takes. `totals.sales_tax` +
   `unallocated.sales_tax` equals the "Sales tax" line of
   `ledger_cash_statement()` for the same window and scope, and the same for
-  the broker fees. A test proves this.
+  the broker fees. A test proves this. So `unallocated` is the line less what
+  the window's trades take: it includes the contract sales tax (also on 5110),
+  and for the broker fee it can be below zero.
 - A corporation trade is in the group result only when the caller directs the
   corporation (the rule of `ledger_group()`).
 
@@ -244,12 +280,82 @@ on, by the owner or in the owner's browser). Gate 3: the link coverage and the
 agreement (I-8) are reported; the fee measurements are reported; the owner
 accepts the fee rule, or chooses "tax for each trade, broker fees as a total".
 
+## Lab result
+
+Run on 2026-11-29 (`pnpm run ledger-lab-stage3 -- setup`, then `measure`;
+[lab.md](lab.md) "Stage 3"). The copy read production only: 424 pages, the
+slowest 1.0 s, no error. The copy holds 13,391 character trades (from
+2026-05-01, when the transaction extract starts), 2 corporation trades, 2
+character trades for the corporation, and 2,290 order versions of 869 orders
+(from 2026-07-13, when the order history starts; no corporation order).
+
+**The view.** 13,391 rows for 13,391 trades that `/market` counts; no trade
+has two rows.
+
+| Side | Rule | Trades | Share of the side |
+| :--- | :--- | -----: | ----------------: |
+| sell | `sell_context` | 2,736 | 100% |
+| buy | `buy_escrow` | 3,727 + 2 corporation | 35% |
+| buy | `buy_order_fill` | 6,923 | 65% |
+| buy | `none` | 3 | 0.03% |
+
+The 3 `none` buys are newer than the newest journal row of their wallet in
+the copy: the journal had not been pulled since those trades. The next journal
+pull links them.
+
+**I-8.** 6,465 trades have a journal row, and all 6,465 agree to the cent
+(none needed the one-cent rule). 0 disagree, so there is nothing to list.
+
+**T1, sales tax: confirmed.** 2,733 of 2,736 sells (99.89%) are `exact`, 0
+`shared`, 3 `none`. The rates it finds: 3.38% (2,712 sells) and 3.37% (17)
+are the 7.5% base less Accounting V; 7.50% (4) is a character without
+Accounting. No rate is implausible, so no pair is wrong. Of 33.92B ISK of
+`transaction_tax`, 17.5M (0.05%) is taken by no sell.
+
+**B1, broker fee: passes where the order history exists.**
+
+| Span | Step 1: fee ISK that names an order | Fee ISK on a trade | Sell value with `order` |
+| :--- | ----------------------------------: | -----------------: | ----------------------: |
+| 2026-05-01 to 2026-07-12 (no order history) | 16.5% brokers_fee, 12.6% provider tax | — | — |
+| 2026-07-13 to 2026-11-29 | 95.8% brokers_fee, 95.6% provider tax | 88.3% | 90.9% |
+| last 90 days | | 115% (trades take fees paid before the window) | 91.6% |
+| last 30 days | | 114% | 82.8% |
+
+No fee row named more than one order version. The broker fee rate of a
+trade that takes one is 0 to 4% of gross for 95% of the sell value. 32 sells
+and 49 buys take more than 10%: small fills of orders that were changed many
+times, so all their change fees fall on few units. That is a correct
+division, but it is an estimate, and the page shows it with `≈`.
+
+The 80% line of this note is met (88%) for trades from 2026-07-13. A trade
+before that date gets `none`, because its order is not in the order history.
+Corporation trades: the copy has no corporation order and no corporation
+broker fee row, so corporation trades get `none`; the 2 corporation trades
+are buys from a sell order, which pay no broker fee.
+
+Recommendation for gate 3: keep B1 for each trade, with `≈`, and keep the
+window's total from the cash ledger beside it.
+
+**Fees.** For 2025-12-01 to 2026-12-01, allocated + unallocated equals the
+cash statement line to the cent: 55,280,701,196.21 (5100) and
+61,767,787,355.95 (5110).
+
+**Parallel run.** For each month from 2026-05 to 2026-11 and each side, the
+trade count and the gross of `ledger_sales()` equal those of the `/market`
+rule: 0.00 ISK difference in all 14 rows.
+
+**Read time.** The group, JIT off, three runs each: 30 days 0.17 to 0.19 s,
+90 days 0.24 to 0.26 s, 366 days 0.39 to 0.43 s. The 90-day budget is 2 s.
+The function also sets `enable_nestloop = off`: its CTEs over the view are
+estimated at one row, and with nested loops the 90-day read took 1.2 s and
+the 366-day read 14 s. The view's lateral probes still run as probes.
+
 ## Status
 
 | Step | State |
 | :--- | :---- |
 | 1 Design note | ✅ this file, 2026-11-29 |
-| 2 Lab | not started |
-| 3 Tests | not started |
-| 4 PR, migration | waits for gate 2 |
+| 2 Lab | ✅ 2026-11-29, "Lab result" above |
+| 3 Tests | ✅ `test/sql/ledger_sales.sql`, 2026-11-29 |
+| 4 PR, migration | PR A open; does not merge before gate 2 |
 | 5–9 | wait |
