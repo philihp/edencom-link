@@ -155,6 +155,29 @@ we already store. The tax is the customs office's rate times a fixed base
 value per type. With the rate known, it gives a **second measure** of PI
 output, and a check on the first.
 
+### 3.2a PI: what the customs office shows (measured 2026-11-29)
+
+Exported PI sits in the customs office (POCO) until someone hauls it. ESI
+lists it as an asset whose root place is the customs office: an item id that
+is not an Upwell structure, flag `Hangar`, holding only category 42/43 types.
+Checked on the owner's data: two characters hold Reactive Metals (P1) at two
+such places, and nothing else.
+
+So the asset history we already keep shows exports with their types: a P-type
+stack that appears or grows at a customs office is an export of that many
+units. It has one gap. Assets are pulled every 6 hours, and an export that is
+hauled away before the next pull leaves no row.
+
+The journal closes the gap. Every export pays `planetary_export_tax` and every
+import pays `planetary_import_tax`, so the journal sees every crossing, but in
+ISK only, with no type. The tax is the customs office's rate times a fixed base
+value per tier, so the tax gives a total per tier.
+
+Proposed measure (put to the owner 2026-11-29): the types and their shares
+come from the assets, the totals from the tax. A factory planet is a mode of
+production: its imports are inputs and its exports are outputs, the same as a
+job.
+
 ### 3.3 Scopes
 
 Both are new scopes, and every character must sign in again to grant them.
