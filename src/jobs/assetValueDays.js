@@ -20,6 +20,10 @@ export const daysBetween = (from, to) =>
 //
 //   owners: [{ key, first }]  (first: the owner's first asset day)
 //   → [{ day, keys }]
+/**
+ * @param {{ owners: Array<{ key: string, first: string }>, priceStart: string, since?: string | null, today: string, done?: Set<string> }} plan
+ * @returns {Array<{ day: string, keys: string[] }>}
+ */
 export const backfillPlan = ({ owners, priceStart, since = null, today, done = new Set() }) => {
   const starts = map((o) => ({ key: o.key, from: [o.first, priceStart, since ?? o.first].sort().at(-1) }), owners)
   const earliest = reduce((min, s) => (min && min < s.from ? min : s.from), null, starts)
