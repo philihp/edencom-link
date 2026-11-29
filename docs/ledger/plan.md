@@ -470,10 +470,18 @@ Soak log (from the job's log line; counts only):
 | 2026-11-24 09:43 | 192 of 348 | 2 (a second journal, last pulled 2026-11-16, passed the 7-day limit) | 4,288 | 264 | about 1 min |
 | 2026-11-25 09:43 | 192 of 348 | 2 (the same two) | 4,984 | 268 | about 1 min |
 | 2026-11-26 09:43 | 194 of 348 | 2 (the same two) | 3,565 | 250 | about 1 min |
+| 2026-11-27 09:43 | 194 of 348 | 3 (the same two, and one corporation wallet whose balance snapshot differed from the journal) | 3,159 | 239 | about 1 min |
+| 2026-11-28 09:43 | 194 of 348 | 2 (the same two; the corporation wallet passed again) | 3,434 | 242 | about 1 min |
 
-No new break in five runs. The two failures are stale pulls (rule 5), each a
-character whose `character-wallet-journal` pull stopped; the cause (token or
-grant) is for the owner to check on `/account/registrations`.
+No new break in seven runs. The two constant failures are stale pulls (rule 5),
+each a character whose `character-wallet-journal` pull stopped; the cause (token
+or grant) is for the owner to check on `/account/registrations`.
+
+On 2026-11-27 one corporation wallet failed for one run: its balance snapshot
+differed from the journal balance, with no new break in the chain. The next run
+passed. This looks like a snapshot that the journal had not caught up with, a
+case `pickSnapshot` did not cover. The gate 1 report must count it and say if
+the rule needs a change.
 
 ### Stage 2 — status
 
