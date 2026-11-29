@@ -58,6 +58,18 @@ export const esiScopes: EsiScope[] = [
     without: 'industry jobs run by this character will not be tracked.',
   },
   {
+    scope: 'esi-industry.read_character_mining.v1',
+    name: 'Mining ledger',
+    why: 'Reads this character’s mining ledger — the ore, ice and gas mined each day, and where — so the industry page can count what was mined, which arrives in a hangar with no purchase behind it.',
+    without: 'ore, ice and gas this character mines will not be counted as mined.',
+  },
+  {
+    scope: 'esi-planets.manage_planets.v1',
+    name: 'Planetary colonies',
+    why: 'Reads the layout of this character’s planetary colonies — extractors, their programs and how long they run — so the industry page can estimate what the colonies extract. Despite the name ESI gives, this app can only read colonies; it cannot change them.',
+    without: 'what this character’s planetary colonies extract will not be estimated.',
+  },
+  {
     scope: 'esi-markets.read_character_orders.v1',
     name: 'Market orders',
     why: 'Shows this character’s open buy and sell orders.',
@@ -104,6 +116,12 @@ export const esiScopes: EsiScope[] = [
     name: 'Corporation industry jobs',
     why: 'Tracks your corporation’s manufacturing, research, invention and reaction jobs, and when they finish. Requires the Factory Manager role in game.',
     without: 'industry jobs run against corporation blueprints or facilities will not be tracked.',
+  },
+  {
+    scope: 'esi-industry.read_corporation_mining.v1',
+    name: 'Corporation moon mining',
+    why: 'Reads the mining ledger of your corporation’s refineries — who mined which moon ore there, and how much. Requires the Accountant or Director role in game.',
+    without: 'moon mining at your corporation’s refineries will not be tracked.',
   },
   {
     scope: 'esi-location.read_location.v1',
