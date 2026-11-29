@@ -153,3 +153,26 @@ create table ledger_lab.ledger_check (
   snapshot_difference numeric(20, 2),
   reasons jsonb not null
 );
+
+-- Stage 3 (docs/ledger/stage-3.md): the order versions of the broker fee rule.
+create table ledger_lab.character_order_over_time (
+  id bigint primary key,
+  order_id bigint not null,
+  registration_id uuid not null,
+  type_id bigint not null,
+  region_id bigint not null,
+  location_id bigint not null,
+  range text not null,
+  is_buy boolean not null,
+  is_corporation boolean not null,
+  price numeric(20, 2) not null,
+  volume_total bigint not null,
+  volume_remain bigint not null,
+  min_volume bigint,
+  escrow numeric(20, 2),
+  duration integer not null,
+  issued timestamptz not null,
+  is_current boolean not null,
+  valid_from timestamptz not null,
+  valid_until timestamptz not null
+);

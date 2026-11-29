@@ -1,7 +1,7 @@
 # The ledger lab
 
 Status: built 2026-11-17 (stage 0 of [plan.md](plan.md)); run on 2026-11-17
-(stage 0) and 2026-11-22 (stage 2). The owner decided on 2026-11-17 that a
+(stage 0), 2026-11-22 (stage 2) and 2026-11-29 (stage 3). The owner decided on 2026-11-17 that a
 copy from production is OK at any time.
 
 The lab is a copy of one account's wallet, contract and industry job rows in
@@ -23,6 +23,8 @@ wallet tables (guard C1).
 | `test/sql/ledger_census.sql` | Checks each census view on rows with known answers. |
 | `src/ledger/labStage2.ts` | Stage 2: makes a lab database with the production shape of the journals and runs the stage 2 migration on the copy. |
 | `docs/ledger/lab/stage-2-measure.sql` | Stage 2: the checks I-3, I-4, I-5, I-7, the parallel runs and the read time. Reads only. |
+| `src/ledger/labStage3.ts` | Stage 3: the stage 2 lab with the transaction tables and the order versions, and the stage 3 migration on top. |
+| `docs/ledger/lab/stage-3-measure.sql` | Stage 3: link coverage, I-8, the fee rules T1 and B1, the fee identity, the parallel run and the read time. Reads only. |
 
 ## Steps
 
@@ -79,6 +81,21 @@ runner refuses a database that is not on this computer or whose name does not
 start with `ledger_`. The journal tables, their indexes and their policies are
 cut from `schema.sql`, so the lab has the production shape of the day; the
 copy goes in with `\copy`, and one lab account owns every registration.
+
+## Stage 3
+
+Stage 3 reads the transactions and the order versions too. The copy needs
+`character_order_over_time` (all versions) beside the stage 2 tables:
+
+```sh
+pnpm run ledger-lab-copy -- --user <account uuid> --confirm \
+  --tables character_wallet,character_wallet_journal,corp_wallet_journal,character_wallet_transaction,corp_wallet_transaction,corp_job_access,ledger_wallet_segment,ledger_check,character_order_over_time
+pnpm run ledger-lab-stage3 -- setup      # makes the database ledger_stage3 and loads lab/ledger-copy
+pnpm run ledger-lab-stage3 -- measure    # prints the stage 3 checks
+```
+
+The database is `LAB_STAGE3_DATABASE_URL`, else `ledger_stage3` on the
+Supabase local stack, with the same guard as stage 2.
 
 ## Load on production
 

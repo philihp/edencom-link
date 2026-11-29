@@ -507,6 +507,6 @@ merge before gate 2.
 | Step | State |
 | :--- | :---- |
 | 1 Design note | ✅ 2026-11-29 |
-| 2 Lab, 3 Tests | 🔧 in two PRs: A (the links, `ledger_sales()`, the fee-rule measurement) and B (net of fees on `/market`, behind the flag) |
+| 2 Lab, 3 Tests | ✅ 2026-11-29 in PR A (the links, `ledger_sales()`, the fee-rule measurement: I-8 0 disagree, T1 99.9% exact, B1 88% of broker fee ISK on a trade since the order history starts); 🔧 PR B (net of fees on `/market`, behind the flag) |
 | 4 PR, migration | waits for gate 2 |
 | 5–9 | wait |
