@@ -1,19 +1,20 @@
-# Industry flow: a Sankey under the asset value chart, and the income with no transaction
+# Industry flow: a Sankey under the lift chart, and the income with no transaction
 
 Status: 📋 design only, written 2026-11-29. Nothing is built. Section 7 has
 the decisions the owner must make before PR 1.
 
-The owner asked for two things on `/asset`:
+The owner asked for two things on `/industry` (first asked for `/asset`,
+moved to `/industry` on 2026-11-29):
 
-1. Below the total value chart (docs/asset-valuation.md), a **Sankey
-   diagram** over the same window. It shows the value that goes into
+1. Below the lift chart, a **Sankey diagram** over the same window. It shows the value that goes into
    industry jobs and comes out of them, and how much of the output goes back
    into other jobs as an intermediate, a composite or a component. Material
    chains are long. The diagram must show how much of our wealth is in
    industry jobs.
 2. A measure of **mining** and **planetary industry (PI)**. These items come
    into a hangar with no market transaction, no contract and no job. Today
-   the value chart shows them only as a rise that nothing explains.
+   the asset value chart (docs/asset-valuation.md) shows them only as a rise
+   that nothing explains. The figures go on `/industry`, beside the Sankey.
 
 ## 1. What the stack holds today
 
@@ -73,22 +74,28 @@ wrong number.
 - A job is in the window if it **was installed in the window**. A job that
   runs over the end of the window is drawn into the "still in a job" output.
   This is the same rule as the lift chart's list.
-- The window is the value chart's own window (`assetWindow.ts`), and the
-  owner filter is shared.
+- The window is `/industry`'s own window (`src/app/industry/windows.ts`: the
+  shared 1 to 90 day options, default 30), and the page's owner filter
+  scopes the Sankey as it scopes the lift chart and the job list.
+- Beside the Sankey, the page may show the value in jobs at the end of the
+  window from `asset_value_day.job_value` (the "wealth in industry jobs"
+  figure, already stored).
 
 ### 2.4 Where it is computed
 
-At read time, on the page, like `/industry`. It reads the job history and
-calls `market_price_at()` once. It stores nothing and adds no write load.
+At read time, on the page. `/industry` already loads the whole job history
+and calls `market_price_at()` once for the lift; the Sankey folds the same
+rows and prices, with the bills. It stores nothing and adds no write load.
 The database stopped from Disk IO exhaustion on 2026-11-15 and 2026-11-17
-(docs/ledger/plan.md), so a new rollup table is the last choice. If a long
-window (1 year, 2 years) is too slow, a per-day rollup in the shape of
+(docs/ledger/plan.md), so a new rollup table is the last choice. The longest window it must serve
+is 90 days. If that is too slow, a per-day rollup in the shape of
 `structure_measure_day` is the next step, written by the job extracts.
 
 ### 2.5 Drawing
 
-The page draws its own charts as SVG (`valueChart.tsx`, the lift chart), with
-no chart library. A Sankey needs a layout: node order, node heights, and link
+The site draws its own charts as SVG (the lift chart, `valueChart.tsx`), with
+no chart library. The Sankey uses the lift chart's marks and
+`industry.module.css` classes. A Sankey needs a layout: node order, node heights, and link
 paths that do not cross much. Two options:
 
 - `d3-sankey` for the layout only (about 10 kB, no DOM), drawn as SVG in the
@@ -97,7 +104,8 @@ paths that do not cross much. Two options:
   layout is possible, but crossing reduction is the hard part.
 
 Hover on a link gives the ISK and the top types in it. A click on a job node
-opens `/industry` scoped to the same window.
+scopes the job list on the same page to the jobs in that node, the way a
+click on the lift chart scopes it to the jobs running at a moment.
 
 ## 3. Mining and PI
 
@@ -165,7 +173,7 @@ Each stage is one PR, with a gate before the next.
 
 | PR | What | Gate |
 | :- | :--- | :--- |
-| 1 | `tierOf` and the Sankey fold (`flow.ts`, pure, tested) over the jobs, prices and bills the lift already loads. The Sankey on `/asset` under the value chart, jobs only: sources are "our own job" or "from stock". | The job node totals match the lift chart's totals for the same window. |
+| 1 | `tierOf` and the Sankey fold (`flow.ts`, pure, tested) over the jobs, prices and bills the lift already loads. The Sankey on `/industry` under the lift chart, jobs only: sources are "our own job" or "from stock". | The job node totals match the lift chart's totals for the same window. |
 | 2 | `character-mining` extract, scope, table, matrix column. The mining source node. | A character's 30 days in the table match the in-game ledger. |
 | 3 | `character-planets` extract, scope, SCD-2 table, the estimate. The PI source node, with the export-tax check beside it. | The estimate and the export-tax figure agree within a stated margin on the owner's colonies. |
 | 4 | `corp-mining-observers`, for the refinery owners. | — |
@@ -182,9 +190,11 @@ Each stage is one PR, with a gate before the next.
 
 ## 7. Decisions for the owner
 
-1. **New scopes.** Add `esi-industry.read_character_mining.v1` and
-   `esi-planets.manage_planets.v1` (and the corp mining scope for PR 4)?
-   Every character must sign in again to grant them.
+1. **New scopes.** ✅ Decided 2026-11-29: add
+   `esi-industry.read_character_mining.v1`,
+   `esi-planets.manage_planets.v1` and
+   `esi-industry.read_corporation_mining.v1`. Every character must sign in
+   again to grant them.
 2. **PI estimate.** Is an estimate from the colony layout acceptable, with
    the export-tax figure beside it as a check? The alternative is the
    export tax alone, which counts only what leaves the planet.
