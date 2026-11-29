@@ -493,7 +493,7 @@ Design note: [stage-2.md](stage-2.md), written 2026-11-22. Lab and tests done
 | 1–3 Design, lab, tests | ✅ 2026-11-22 |
 | 4 PR, migration | ✅ #1328 and #1329 merged 2026-11-26 by the owner, before gate 1 (the owner's decision). Migration applied 2026-11-26 21:07 UTC |
 | 5 Dark | ✅ dark to 2026-11-29, when the owner created the flag `ledger` |
-| 6 Check in production | ✅ 2026-11-29 about 05:35 UTC: the owner opened `/ledger` one time. It loaded in less than one second with no error. The Suspense share and the two parallel runs were not reported; the gate 2 report must compare them with the lab figures |
+| 6 Check in production | ✅ 2026-11-29 about 05:35 UTC, the owner's group, read in the owner's browser. 3-month window: less than one second, no error. 12-month window: about 3 seconds for the full page load, no error. Suspense 0.00% of 6,662 billion ISK moved in 12 months (lab: 0%). 2026-05 to 2026-11 proven with 0 unpaired transfers; 2025-12 to 2026-04 not proven, 3,480 unpaired `industry_job_tax` rows, all before the corporation journal starts (the lab result). P&L plus the other lines equals the cash change in each window. The read time is below the 8 s limit, so no rollup is necessary now |
 | 7 Live | does not apply (no stored rows) |
 | 8 Soak | 🔧 14 days from 2026-11-29, to 2026-12-13 |
 | 9 Gate 2 | waits |
