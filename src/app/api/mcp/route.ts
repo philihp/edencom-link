@@ -8,7 +8,8 @@
 // outbox for a person to send by hand later, and memoryTools.ts's
 // remember_ship writes the next version of a held ship's memory (all four
 // write only rows the caller owns or holds; none calls ESI or changes the
-// game). wikiTools.ts is admin-only: search_wiki and read_wiki_page answer a
+// game). languageTools.ts's remember_language appends one observation to the
+// members-public language ledger, from a mail in the caller's own copy. wikiTools.ts is admin-only: search_wiki and read_wiki_page answer a
 // Chancellor and say "not found" to everyone else.
 import { createMcpHandler, withMcpAuth } from 'mcp-handler'
 
@@ -17,6 +18,7 @@ import { registerEstateTools } from './estateTools'
 import { registerExploreTools } from './exploreTools'
 import { registerGasTools } from './gasTools'
 import { registerIndustryTools } from './industryTools'
+import { registerLanguageTools } from './languageTools'
 import { registerLinkTools } from './linkTools'
 import { registerMailTools } from './mailTools'
 import { registerMemoryTools } from './memoryTools'
@@ -48,6 +50,7 @@ const handler = createMcpHandler(
     registerWatchedSystemTools(server)
     registerMailTools(server)
     registerMemoryTools(server)
+    registerLanguageTools(server)
     registerWikiTools(server)
   },
   {

@@ -998,6 +998,22 @@ each mail in the outbox by hand. There is no schedule for that.
 - If a call gives no answer, call again with the same `request_id`. A used
   `request_id` is refused, so the mail does not go in the outbox two times.
   For a new mail, use a new `request_id`.
+
+### The language a mail is written in
+
+When you read a mail and its language is clear, call `remember_language`
+with its `mail_id` and an ISO locale tag such as `en`, `de` or `pt-BR`. The
+tool records that the sender of the mail wrote in that language on the day it
+was sent. It takes the character and the day from the mail.
+
+- Record only what the mail shows. Do not guess from a name or a corporation.
+- The record is a vote, not a fact. Each user counts one time for each
+  character, locale and day. The best language of a character is the one that
+  most users saw.
+- The ledger is public to all members of the site, and it shows the user's id
+  with each record. You cannot change or remove a record.
+- The tool only writes. It does not tell you which languages a character
+  speaks.
 - The site logs each mail in full when it goes in the outbox. After a person
   sends it, the mail comes into the copy under the Sent label on a later
   extract.
@@ -1056,15 +1072,17 @@ see them only in these ways:
 
 ## Tools that write
 
-Six tools change data. None of them changes the game. `send_mail` puts an
+Seven tools change data. None of them changes the game. `send_mail` puts an
 EVE mail in the outbox on the site for a person to send later (see "Sending
-mail"). The other five change only rows on this site:
+mail"). The other six change only rows on this site:
 
 - `remember_item` (and `remember_ship` for hulls) stores the next version of a held item's memory (see "An
   item's memory"). Every version is kept.
 - `remember_item_for_sender` does the same for an item that the sender of a
   mail holds (see "An item that a mail asks about").
 
+- `remember_language` adds one record to the language ledger (see "The
+  language a mail is written in"). Records are never changed.
 - `create_link` saves a Data Link, and can share it.
 - `update_link` changes a Data Link. Its audience sees the change the next
   time they open it.
@@ -1094,7 +1112,8 @@ mail"). The other five change only rows on this site:
   `list_market_orders`. The user's own contracts: `run_query` on `contracts`.
   Anyone's public contracts: `search_public_contracts`.
 - EVE mail: `list_mail` finds it, `read_mail` reads it, `send_mail` puts
-  one in the outbox for a person to send later (see "EVE mail").
+  one in the outbox for a person to send later (see "EVE mail"). The
+  language of a mail: `remember_language`.
 - Characters, ships, clones: `list_clones`. Saved fits and the archive:
   `list_fittings`. Structures: `list_structures`. A ship's memory:
   `recall_item` reads the facts, `remember_item` stores the text; `recall_ship`/`remember_ship` are the same for hulls alone (see "An
