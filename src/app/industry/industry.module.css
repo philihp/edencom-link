@@ -566,3 +566,81 @@
   font-size: 12px;
   color: var(--danger);
 }
+
+/* ── Flow (the Sankey under the lift chart) ──────────────────────────── */
+
+.flowChart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.flowLink,
+.flowLinkFeedback,
+.flowLinkGain,
+.flowLinkLoss {
+  fill: none;
+  stroke-opacity: 0.25;
+}
+
+.flowLink {
+  stroke: var(--ink-faint);
+}
+
+/* The feedback is the point of the diagram: material our own jobs made. */
+.flowLinkFeedback {
+  stroke: var(--accent);
+}
+
+.flowLinkGain {
+  stroke: var(--ok);
+}
+
+.flowLinkLoss {
+  stroke: var(--danger);
+}
+
+.flowNode {
+  fill: var(--ink-soft);
+}
+
+.flowNodeJob {
+  fill: var(--accent);
+}
+
+.flowNodeGain {
+  fill: var(--ok);
+}
+
+.flowNodeLoss {
+  fill: var(--danger);
+}
+
+.flowNodeFocus {
+  stroke: var(--warn);
+  stroke-width: 2;
+}
+
+.flowClickable {
+  cursor: pointer;
+}
+
+.flowLabel {
+  font-family: var(--sans);
+  font-size: 11px;
+  fill: var(--ink);
+  pointer-events: none;
+}
+
+.flowLabelValue {
+  font-family: var(--mono);
+  font-size: 10px;
+  fill: var(--ink-faint);
+}
+
+.flowEmpty {
+  padding: 24px 16px;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
