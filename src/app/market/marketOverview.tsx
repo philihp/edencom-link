@@ -17,6 +17,7 @@ import {
   type TypeTotal,
 } from './aggregate'
 import { flowBuckets, type FlowBucket } from './flow'
+import { isk, netTotals, type LedgerNet, type NetTotals } from './net'
 import { FlowChart, FlowLegend } from './flowChart'
 import { counterpartyImage, counterpartyShare, typeShare, type CounterpartyKind } from './shares'
 import { counterpartyLabel, SIDE_COPY, type SideCopy } from './sides'
@@ -44,6 +45,8 @@ type MarketOverviewProps = {
   // client_id → kind, for the portrait or logo. An id with no kind shows no image.
   counterpartyKinds: Record<number, CounterpartyKind>
   typeNamesPromise: Promise<Record<number, string>>
+  // Sales net of fees (the `ledger` flag); see MarketView.
+  ledger?: LedgerNet | null
 }
 
 // A titled card. The "Top items" tile is wide (spans two of the four columns,
@@ -212,14 +215,91 @@ const FlowTile = ({ side, rows, bucketHours }: { side: Side; rows: FlowBucket[];
   </div>
 )
 
+// An ISK figure from the ledger: `≈` before an estimate.
+const Estimate = ({ cents, estimate }: { cents: number; estimate: boolean }) => (
+  <span title={formatIsk(isk(cents))}>
+    {estimate ? '≈ ' : ''}
+    {formatIskValue(isk(cents))}
+  </span>
+)
+
+// The ledger lines of the totals tile, for the active side
+// (docs/ledger/stage-3.md, "On /market").
+const NetLines = ({ side, totals, ledger }: { side: Side; totals: NetTotals; ledger: LedgerNet }) => {
+  const feesEstimate = totals.brokerFeeEstimate || (side === 'sell' && totals.salesTaxEstimate)
+  const gaps = totals.missing + totals.unknownFee
+  return (
+    <>
+      {side === 'sell' ? (
+        <>
+          <dt>sales tax</dt>
+          <dd>
+            <Estimate cents={totals.salesTaxCents} estimate={totals.salesTaxEstimate} />
+          </dd>
+        </>
+      ) : null}
+      <dt>broker fees</dt>
+      <dd>
+        <Estimate cents={totals.brokerFeeCents} estimate={totals.brokerFeeEstimate} />
+      </dd>
+      <dt>{side === 'sell' ? 'net sold' : 'cost of purchases'}</dt>
+      <dd>
+        <Estimate cents={totals.netCents} estimate={feesEstimate || gaps > 0} />
+        {gaps > 0 ? <span className={styles.totalsCount}> {plural(gaps, 'trade')} without a fee</span> : null}
+      </dd>
+      <dt>
+        fees no trade takes · {ledger.window.from} to {ledger.window.to}
+      </dt>
+      <dd>
+        <span
+          title={`sales tax ${formatIsk(isk(ledger.unallocated.salesTaxCents))} · broker fees ${formatIsk(
+            isk(ledger.unallocated.brokerFeeCents)
+          )}`}
+        >
+          {formatIskValue(isk(ledger.unallocated.salesTaxCents + ledger.unallocated.brokerFeeCents))}
+        </span>
+      </dd>
+    </>
+  )
+}
+
+// One line when the ledger read failed; else the parallel run, when it found
+// a difference or the ledger list was cut.
+const LedgerNote = ({ ledger }: { ledger: LedgerNet | null }) =>
+  ledger === null ? (
+    <p className={styles.ledgerNote}>The fees are not available. The trades show as without the ledger.</p>
+  ) : ledger.parallel === null ? (
+    <p className={styles.ledgerNote}>The ledger listed only its newest trades. Older trades show no fee.</p>
+  ) : ledger.parallel.differences > 0 ? (
+    <p className={styles.ledgerNote}>
+      The ledger and this page disagree on {plural(ledger.parallel.differences, 'trade')} (
+      {formatIskValue(isk(ledger.parallel.ledgerCents))} against {formatIskValue(isk(ledger.parallel.pageCents))} ISK).
+    </p>
+  ) : null
+
 // The window in numbers: what we sold, what we bought, and the difference.
-const FlowTotals = ({ subtitle, sales, purchases }: { subtitle: string; sales: Totals; purchases: Totals }) => (
+// With the ledger, the fees and the net of the active side too.
+const FlowTotals = ({
+  subtitle,
+  sales,
+  purchases,
+  side,
+  net,
+  ledger,
+}: {
+  subtitle: string
+  sales: Totals
+  purchases: Totals
+  side: Side
+  net: NetTotals | null
+  ledger: LedgerNet | null | undefined
+}) => (
   <div className={styles.tile}>
     <div className={styles.tileHead}>
       <h2 className={styles.tileTitle}>Totals</h2>
       <span className={styles.tileSub}>{subtitle}</span>
     </div>
-    <dl className={styles.totals}>
+    <dl className={ledger === undefined ? styles.totals : `${styles.totals} ${styles.totalsScroll}`}>
       <dt>sales</dt>
       <dd title={formatIsk(sales.total)}>
         {formatIskValue(sales.total)} <span className={styles.totalsCount}>{plural(sales.count, 'trade')}</span>
@@ -230,7 +310,9 @@ const FlowTotals = ({ subtitle, sales, purchases }: { subtitle: string; sales: T
       </dd>
       <dt>net</dt>
       <dd title={formatIsk(sales.total - purchases.total)}>{formatIskValue(sales.total - purchases.total)}</dd>
+      {ledger && net ? <NetLines side={side} totals={net} ledger={ledger} /> : null}
     </dl>
+    {ledger === undefined ? null : <LedgerNote ledger={ledger} />}
   </div>
 )
 
@@ -243,6 +325,7 @@ export const MarketOverview = ({
   counterpartyNames,
   counterpartyKinds,
   typeNamesPromise,
+  ledger,
 }: MarketOverviewProps) => {
   const opt = windowOption(windowDays)
   const copy = SIDE_COPY[side]
@@ -265,13 +348,14 @@ export const MarketOverview = ({
   }, [trades, now, windowDays])
 
   // The totals show both sides, whatever the tab.
-  const { salesTotals, purchaseTotals } = useMemo(() => {
+  const { salesTotals, purchaseTotals, net } = useMemo(() => {
     const inCurrent = filter(inWindow(now - windowDays * DAY_MS, now), allTrades)
     return {
       salesTotals: totalsOf(onSide('sell')(inCurrent)),
       purchaseTotals: totalsOf(onSide('buy')(inCurrent)),
+      net: ledger ? netTotals(ledger, side)(inCurrent) : null,
     }
-  }, [allTrades, now, windowDays])
+  }, [allTrades, now, windowDays, ledger, side])
 
   return (
     <section className={styles.overview}>
@@ -321,7 +405,14 @@ export const MarketOverview = ({
           title={`ISK share by ${copy.counterparty}`}
         />
       </ShareTile>
-      <FlowTotals subtitle={`last ${opt.label}`} sales={salesTotals} purchases={purchaseTotals} />
+      <FlowTotals
+        subtitle={`last ${opt.label}`}
+        sales={salesTotals}
+        purchases={purchaseTotals}
+        side={side}
+        net={net}
+        ledger={ledger}
+      />
     </section>
   )
 }

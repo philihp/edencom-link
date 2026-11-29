@@ -463,3 +463,17 @@
   color: var(--ink-soft);
   font-size: 10pt;
 }
+
+/* With the ledger flag the totals tile holds more lines than its row is
+   tall; its list then scrolls. */
+.totalsScroll {
+  overflow-y: auto;
+  min-height: 0;
+}
+
+/* One line under the totals about the ledger read. */
+.ledgerNote {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 9pt;
+}
