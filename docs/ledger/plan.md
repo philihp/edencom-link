@@ -455,7 +455,7 @@ Design note: [stage-1.md](stage-1.md). Shipped in #1312, #1313 and #1318.
 | Step | State |
 | :--- | :---- |
 | 1–4 Design, lab, tests, PR | ✅ merged 2026-11-20 |
-| 5 Dark | ✅ the flag `ledger` is not created, so `/ledger/health` is a 404 |
+| 5 Dark | ✅ dark to 2026-11-29, when the owner created the flag `ledger` |
 | 6 Dry run in production | ✅ 2026-11-20, 192 wallets |
 | 7 Live, with a budget | ✅ 2026-11-21, 1,020 rows of a 3,000 budget |
 | 8 Soak | 🔧 14 days from the cron merge (2026-11-21 19:03 UTC), to 2026-12-05 |
@@ -492,8 +492,8 @@ Design note: [stage-2.md](stage-2.md), written 2026-11-22. Lab and tests done
 | :--- | :---- |
 | 1–3 Design, lab, tests | ✅ 2026-11-22 |
 | 4 PR, migration | ✅ #1328 and #1329 merged 2026-11-26 by the owner, before gate 1 (the owner's decision). Migration applied 2026-11-26 21:07 UTC |
-| 5 Dark | ✅ the flag `ledger` is not created; `/ledger` is a 404 |
-| 6 Check in production | waits for the flag. Stage 2 has no job, so the check is one read of `/ledger` by the owner: the read time, the Suspense share and the two parallel runs against the lab figures. The lab read used a sequential scan of the journal; production holds all accounts, so the plan and the time must be seen there before the soak starts |
+| 5 Dark | ✅ dark to 2026-11-29, when the owner created the flag `ledger` |
+| 6 Check in production | ✅ 2026-11-29 about 05:35 UTC: the owner opened `/ledger` one time. It loaded in less than one second with no error. The Suspense share and the two parallel runs were not reported; the gate 2 report must compare them with the lab figures |
 | 7 Live | does not apply (no stored rows) |
-| 8 Soak | 14 days from step 6 |
+| 8 Soak | 🔧 14 days from 2026-11-29, to 2026-12-13 |
 | 9 Gate 2 | waits |

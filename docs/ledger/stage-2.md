@@ -223,9 +223,9 @@ migration. It adds no job and no daily write.
 | 2 Lab | ✅ 2026-11-22, see "Lab result" |
 | 3 Tests | ✅ `test/sql/ledger_cash.sql`, `test/ledgerChart.test.ts` |
 | 4 PR, migration | ✅ merged 2026-11-26 by the owner, before gate 1; migration applied |
-| 5 Dark | ✅ no `ledger` flag |
-| 6 Check in production | waits for the flag (see plan.md, section 10) |
-| 8–9 | wait for step 6 |
+| 5 Dark | ✅ to 2026-11-29, when the owner created the flag `ledger` |
+| 6 Check in production | ✅ 2026-11-29: one read of `/ledger` by the owner, less than one second, no error (see plan.md, section 10) |
+| 8–9 | soak from 2026-11-29 to 2026-12-13, then gate 2 |
 
 ## Lab result (2026-11-22)
 
