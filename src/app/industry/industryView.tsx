@@ -9,6 +9,8 @@ import { ALL_OWNERS, OwnerSelect, ownerNames, useExcludedCorps, useOwnerFilter, 
 import { usePersist } from '../usePersist'
 import { WindowSelect } from '../windowSelect'
 import { formatMoment, formatMonth, formatRange } from './chartTime'
+import { buildFlow, type IndustryJob } from './flow'
+import { FlowChart } from './flowChart'
 import { type JobOwner } from './hiddenActions'
 import styles from './industry.module.css'
 import { ACTIVITY_NAMES } from './jobFields'
@@ -28,6 +30,7 @@ import {
 } from './lift'
 import { JobMenu } from './jobMenu'
 import { LiftChart } from './liftChart'
+import { mergeTier, type Tier } from './tiers'
 import {
   DEFAULT_INDUSTRY_WINDOW_DAYS,
   INDUSTRY_WINDOW_STORAGE_KEY,
@@ -44,9 +47,11 @@ import {
 // the chart either way (docs/design-system/Industry.dc.html).
 
 type IndustryViewProps = {
-  jobs: readonly LiftJob[]
+  jobs: readonly IndustryJob[]
   owners: Owners
   typeNames: Readonly<Record<number, string>>
+  // The material tier of every product and material a priced bill names.
+  tiers: Readonly<Record<number, Tier>>
   stationNames: Readonly<Record<string, string>>
   // The server's clock at render, so the first paint agrees on both sides;
   // the client ticks from there.
@@ -77,6 +82,7 @@ export const IndustryView = ({
   jobs,
   owners,
   typeNames,
+  tiers,
   stationNames,
   initialNow,
   unpriced,
@@ -129,7 +135,20 @@ export const IndustryView = ({
     setWindowDays(days)
   }
   const [hoverT, setHoverT] = useState<number | null>(null)
-  const [scopeT, setScopeT] = useState<number | null>(null)
+  const [scopeT, setScopeTState] = useState<number | null>(null)
+  // A job node of the flow Sankey the list is scoped to. A moment on the
+  // chart and a flow node each replace the other.
+  const [flowFocus, setFlowFocus] = useState<string | null>(null)
+  const setScopeT = (t: number | null) => {
+    setScopeTState(t)
+    if (t != null) setFlowFocus(null)
+  }
+  const focusFlow = (nodeId: string) => {
+    setFlowFocus(nodeId)
+    setScopeTState(null)
+  }
+  const [mergeComponents, setMergeComponents] = useState(false)
+  const [mergeReactions, setMergeReactions] = useState(false)
 
   const visible = jobs.filter((j) => {
     if (ownerId !== ALL_OWNERS) return j.ownerId === ownerId
@@ -145,16 +164,27 @@ export const IndustryView = ({
   const nowRate = nowJobs.reduce((sum, j) => sum + (j.rate ?? 0), 0)
   const inView = jobsInView(visible, range.t0, range.t1, scope)
   const summary = summarizeRate(rateSegments(visible, range.t0, range.t1, scope))
+  const flow = buildFlow(visible, range.t0, range.t1, (typeId) =>
+    mergeTier(tiers[typeId] ?? 'final', { components: mergeComponents, reactions: mergeReactions })
+  )
+  const focusNode = flowFocus == null ? null : (flow.nodes.find((n) => n.id === flowFocus) ?? null)
 
   // The list: jobs running at the scoped moment under the chart's scope, or
   // every job that ran in the window the chart shows, regardless of family —
   // research is listed, just unmeasured.
   const scoped = scopeT != null
+  const focusIds = new Set(focusNode?.jobIds ?? [])
   const listed = scoped
     ? runningAt(visible, scopeT, scope)
         .slice()
         .sort((a, b) => a.end - b.end)
-    : jobsListedInWindow(visible, range.t0, range.t1)
+    : focusNode
+      ? jobsListedInWindow(
+          visible.filter((j) => focusIds.has(j.id)),
+          range.t0,
+          range.t1
+        )
+      : jobsListedInWindow(visible, range.t0, range.t1)
 
   const productName = (j: LiftJob) => {
     const id = j.productTypeId ?? j.blueprintTypeId
@@ -285,10 +315,61 @@ export const IndustryView = ({
         </div>
       </section>
 
+      <section className={styles.panel} aria-label="Industry flow">
+        <div className={styles.panelHead}>
+          <span className={styles.panelTitle}>flow</span>
+          <span className={styles.bracket}>
+            [
+            <button
+              type="button"
+              className={mergeReactions ? `${styles.toggle} ${styles.toggleOn}` : styles.toggle}
+              onClick={() => setMergeReactions(!mergeReactions)}
+              title="Show intermediate and composite as one tier"
+            >
+              merge composite reactions
+            </button>
+            <button
+              type="button"
+              className={mergeComponents ? `${styles.toggle} ${styles.toggleOn}` : styles.toggle}
+              onClick={() => setMergeComponents(!mergeComponents)}
+              title="Show advanced and capital components as one tier"
+            >
+              merge components
+            </button>
+            ]
+          </span>
+          <span className={styles.spacer} />
+          <span className={styles.faint}>
+            <span className={styles.mono}>{flow.jobCount}</span> jobs installed in window · in{' '}
+            <span className={styles.mono}>{formatCompactIsk(flow.inputs + flow.fees)}</span> · out{' '}
+            <span className={styles.mono}>{formatCompactIsk(flow.outputs)}</span> · lift{' '}
+            <span className={styles.mono}>{formatCompactIsk(flow.lift)}</span>
+          </span>
+        </div>
+        <FlowChart flow={flow} typeNames={typeNames} focus={focusNode?.id ?? null} onFocus={focusFlow} />
+        <div className={styles.panelFoot}>
+          <span>value at the Jita split at install · jobs installed in the window · bills at ME, no rig bonus</span>
+          <span className={styles.spacer} />
+          <span>click reactions or manufacturing to list those jobs</span>
+        </div>
+      </section>
+
       <section className={`${styles.panel} ${styles.listPanel}`} aria-label="Jobs">
         <div className={styles.panelHead}>
-          <span className={styles.panelTitle}>{scoped ? 'jobs at scoped moment' : 'jobs in window'}</span>
-          {scoped ? (
+          <span className={styles.panelTitle}>
+            {scoped ? 'jobs at scoped moment' : focusNode ? 'jobs in flow' : 'jobs in window'}
+          </span>
+          {!scoped && focusNode ? (
+            <>
+              <span className={styles.soft}>
+                — <span className={styles.mono}>{listed.length}</span> {focusNode.label} jobs installed in{' '}
+                <span className={styles.mono}>{formatRange(range.t0, range.t1)}</span>
+              </span>
+              <button type="button" className={styles.toggle} onClick={() => setFlowFocus(null)}>
+                back to the window
+              </button>
+            </>
+          ) : scoped ? (
             <>
               <span className={styles.soft}>
                 — jobs running at <span className={styles.mono}>{formatMoment(scopeT)}</span>

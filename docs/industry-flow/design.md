@@ -1,7 +1,8 @@
 # Industry flow: a Sankey under the lift chart, and the income with no transaction
 
-Status: 📋 design only, written 2026-11-29. Nothing is built. Section 7 has
-the decisions the owner must make before PR 1.
+Status: written 2026-11-29. Section 7 has the owner's decisions (all made
+2026-11-29). Built: the mining extract (stage 2, #1353) and the jobs-only
+Sankey (stage 1).
 
 The owner asked for two things on `/industry` (first asked for `/asset`,
 moved to `/industry` on 2026-11-29):
@@ -51,19 +52,25 @@ hull, shows as the same ISK going through the job node three times.
 
 ### 2.2 Tiers
 
-One pure function `tierOf(type)` reads only the mirrored SDE (category,
-group, market group). First cut:
+One pure function `tierOf(type)` (`src/app/industry/tiers.ts`) reads only
+the mirrored SDE (category, group name). As built, with the owner's
+additions of 2026-11-29:
 
 | Tier | SDE source |
 | :--- | :--------- |
-| Raw: minerals, ice products, moon materials, gas, salvage | category 4 (Material) and 25 (Asteroid), by group |
-| PI: P0 to P4 | category 42 (Planetary Resources) and 43 (Planetary Commodities), by group |
-| Intermediate | group 428 (Intermediate Materials) and the reaction-product groups |
-| Composite | group 429 (Composite) |
-| Component | category 17 (Commodity), the component groups (construction, capital, T2, T3 components) |
-| Final product | everything else a job makes |
+| Raw: minerals, ice products, moon materials, gas, salvage | groups by name, category 25 (Asteroid), the rest of category 4 (Material) |
+| PI: P0 to P4 | category 42 (Planetary Resources) and 43 (Planetary Commodities) |
+| Intermediate | group Intermediate Materials |
+| Composite | groups Composite, Molecular-Forged Materials |
+| Hybrid | group Hybrid Polymers |
+| Biochemical | group Biochemical Material |
+| Advanced component | category 17 (Commodity), a group named "…Component…" |
+| Capital component | the same, with "Capital" in the group name. They move differently from advanced components. |
+| Final product | everything else a job makes (fuel blocks included) |
 
-The table is in one pure module, tested. A wrong tier is a wrong label, not a
+The view can merge advanced and capital components into "components", and
+intermediate and composite into "composite reactions" (`mergeTier`). The
+table is in one pure module, tested. A wrong tier is a wrong label, not a
 wrong number.
 
 ### 2.3 Value and time
@@ -128,6 +135,13 @@ income.
 Value: units × the Jita split of the ore type on that day.
 
 ### 3.2 PI: estimate from the colony layout
+
+**Owner's rule (2026-11-29): PI is measured by what is exported through the
+planet's customs office (POCO).** Extraction planets export mostly P1, and
+sometimes P2 or P3 straight. Factory planets are another mode of
+production: they import lower tiers (P1 to P3) and export higher ones (P2 to
+P4), so on those the import is an input and the export an output, the same
+as a job, not income. The layout estimate below is now the second measure.
 
 ESI does not give a history of PI extraction. It gives the current layout. A
 new extract `character-planets` (every 6h) stores each colony's layout as an
@@ -195,10 +209,10 @@ Each stage is one PR, with a gate before the next.
    `esi-planets.manage_planets.v1` and
    `esi-industry.read_corporation_mining.v1`. Every character must sign in
    again to grant them.
-2. **PI estimate.** Is an estimate from the colony layout acceptable, with
-   the export-tax figure beside it as a check? The alternative is the
-   export tax alone, which counts only what leaves the planet.
-3. **Tiers.** Is the tier table in section 2.2 the grouping you want? Should
-   PI P1 to P4 that feed a reaction or a build count as a PI tier or as raw?
-4. **`d3-sankey`.** May the page add it for the layout?
-5. **Order.** Ship PR 1 (jobs only) first, before the scopes are granted?
+2. **PI.** ✅ Decided 2026-11-29: measure what is exported through the POCO
+   (section 3.2). Factory planets are a mode of production, with imports
+   in and exports out.
+3. **Tiers.** ✅ Decided 2026-11-29: the table in section 2.2, plus hybrid,
+   biochemical and capital component tiers, with the two merges in the view.
+4. **`d3-sankey`.** ✅ Yes.
+5. **Order.** ✅ Ship PR 1 (jobs only) first, mining and PI later.

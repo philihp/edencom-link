@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { chain, concat, filter, forEach, map, splitEvery, uniq } from 'ramda'
 
 import { getBlueprintsByTypeIDs, type Blueprint } from '@/sdeBlueprints'
+import { getSdeTypes } from '@/sdeTypes'
 import { createClient } from '@/utils/supabase/server'
 
 import { establishedUser } from '../account/lib/establishedUser'
@@ -9,7 +10,9 @@ import { fetchOwners } from '../owners'
 import { fetchStationNames } from '../stationNames'
 import { fetchTypeNames } from '../typeNames'
 import { IndustryView } from './industryView'
-import { jobLift, liftFamily, liftRate, splitPrice, type LiftJob } from './lift'
+import { type IndustryJob, type JobFlow } from './flow'
+import { jobLift, liftFamily, liftRate, materialQuantity, splitPrice } from './lift'
+import { tierOf, type Tier } from './tiers'
 import { fetchAllRows } from '../pager'
 
 // The whole job history, not just what is active: the lift-rate chart digs
@@ -200,6 +203,19 @@ const IndustryPage = async () => {
       map((j: OwnedJob) => Number(j.blueprint_type_id), rows)
     )
   )
+  // Every product and material a priced bill names, for the flow Sankey's
+  // tiers and its hover card. They wait on the bills, so they run beside the
+  // price lookup.
+  const flowTypesPromise = blueprintsPromise.then(async (blueprints) => {
+    const ids = uniq(
+      chain((j: OwnedJob) => {
+        const bp: Blueprint | undefined = blueprints[Number(j.blueprint_type_id)]
+        return bp ? [bp.productTypeID, ...map((m) => m.typeID, bp.materials)] : []
+      }, measurable)
+    )
+    const sde = await getSdeTypes(ids)
+    return { sde, names: Object.fromEntries(map((t) => [t.typeID, t.name], Object.values(sde))) }
+  })
   const stationIds = uniq(
     chain((j: OwnedJob) => {
       const id = j.station_id ?? j.facility_id
@@ -215,6 +231,7 @@ const IndustryPage = async () => {
     { data: corpStructures },
     playerStructureBatches,
     npcStationNames,
+    flowTypes,
   ] = await Promise.all([
     blueprintsPromise,
     versionBatchesPromise,
@@ -228,6 +245,7 @@ const IndustryPage = async () => {
       )
     ),
     fetchStationNames(stationIds),
+    flowTypesPromise,
   ])
 
   // Latest version per item wins (each batch arrived newest first); a
@@ -256,22 +274,39 @@ const IndustryPage = async () => {
     (priced.data ?? []) as PriceAt[]
   )
 
-  const jobs: LiftJob[] = map((j: OwnedJob): LiftJob => {
+  const jobs: IndustryJob[] = map((j: OwnedJob): IndustryJob => {
     const start = Date.parse(j.start_date)
     const end = Date.parse(j.end_date)
     const family = liftFamily(Number(j.activity_id))
     const bp = family === 'research' ? undefined : blueprints[Number(j.blueprint_type_id)]
     let lift: number | null = null
+    let flow: JobFlow | null = null
     if (bp) {
       const asOf = probeMoment(j.start_date)
       const price = (typeId: number) => priceAt.get(probeKey(typeId, asOf)) ?? null
+      const runs = Number(j.runs)
+      const cost = j.cost == null ? null : Number(j.cost)
+      const me = family === 'manufacturing' ? (meOf.get(String(j.blueprint_id)) ?? 0) : 0
       lift = jobLift({
-        runs: Number(j.runs),
-        cost: j.cost == null ? null : Number(j.cost),
+        runs,
+        cost,
         product: { quantity: bp.productQuantity, price: price(bp.productTypeID) },
         materials: map((m) => ({ quantity: m.quantity, price: price(m.typeID) }), bp.materials),
-        me: family === 'manufacturing' ? (meOf.get(String(j.blueprint_id)) ?? 0) : 0,
+        me,
       })
+      // The same lines, one by one, for the flow Sankey. A job whose lift is
+      // null has an unpriced line, so it carries no flow either.
+      if (lift != null) {
+        const productUnits = runs * bp.productQuantity
+        flow = {
+          fee: cost ?? 0,
+          inputs: map((m) => {
+            const units = materialQuantity(m.quantity, runs, me)
+            return [m.typeID, units, units * (price(m.typeID) ?? 0)] as const
+          }, bp.materials),
+          output: [bp.productTypeID, productUnits, productUnits * (price(bp.productTypeID) ?? 0)],
+        }
+      }
     }
     const stationId = j.station_id ?? j.facility_id
     return {
@@ -288,6 +323,7 @@ const IndustryPage = async () => {
       stationId: stationId == null ? null : String(stationId),
       lift,
       rate: liftRate(lift, start, end),
+      flow,
     }
   }, rows)
 
@@ -306,13 +342,21 @@ const IndustryPage = async () => {
   )
   const stationNames: Record<string, string> = { ...npcStationNames, ...structureNames }
 
-  const unpriced = filter((j: LiftJob) => j.family !== 'research' && j.lift == null, jobs).length
+  const tiers: Record<number, Tier> = Object.fromEntries(
+    map(
+      (t) => [t.typeID, tierOf({ categoryID: t.categoryID, groupID: t.groupID, groupName: t.groupName })],
+      Object.values(flowTypes.sde)
+    )
+  )
+
+  const unpriced = filter((j: IndustryJob) => j.family !== 'research' && j.lift == null, jobs).length
 
   return (
     <IndustryView
       jobs={jobs}
       owners={owners}
-      typeNames={typeNames}
+      typeNames={{ ...flowTypes.names, ...typeNames }}
+      tiers={tiers}
       stationNames={stationNames}
       initialNow={Date.now()}
       unpriced={unpriced}
