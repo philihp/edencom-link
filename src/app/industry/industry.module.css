@@ -644,3 +644,10 @@
   font-size: 12px;
   color: var(--ink-faint);
 }
+
+/* PI from our own planets. */
+.flowLinkPi {
+  fill: none;
+  stroke: var(--info);
+  stroke-opacity: 0.3;
+}

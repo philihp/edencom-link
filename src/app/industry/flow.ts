@@ -82,6 +82,7 @@ const MIN_LINK = 1
 const SOURCE_LABELS: Readonly<Record<string, string>> = {
   'src:stock': 'from stock',
   'src:own': 'made by our jobs',
+  'src:pi': 'planetary industry',
   'src:fees': 'install fees',
   'src:lift': 'value added',
 }
@@ -128,7 +129,11 @@ export const buildFlow = (
   jobs: readonly FlowJob[],
   t0: number,
   t1: number,
-  tierOf: (typeId: number) => ShownTier
+  tierOf: (typeId: number) => ShownTier,
+  // Units of each PI type exported from our planets in the window (pi.ts).
+  // What our jobs consumed of a type beyond what they made themselves comes
+  // from "planetary industry" up to that many units, the rest from stock.
+  piUnits: ReadonlyMap<number, number> = new Map()
 ): Flow => {
   const counted = flowJobs(jobs, t0, t1)
   // A job still running at the window's end has not delivered: its output is
@@ -153,6 +158,11 @@ export const buildFlow = (
   const usedShare = (typeId: number) => {
     const used = units.used.get(typeId) ?? 0
     return used > 0 ? overlap(typeId) / used : 0
+  }
+  const piShare = (typeId: number) => {
+    const used = units.used.get(typeId) ?? 0
+    const left = used - overlap(typeId)
+    return used > 0 ? Math.min(left, piUnits.get(typeId) ?? 0) / used : 0
   }
   const madeShare = (typeId: number) => {
     const made = units.made.get(typeId) ?? 0
@@ -181,8 +191,10 @@ export const buildFlow = (
       const inputs = flow.inputs.reduce((sum, [typeId, , value]) => {
         const tier = `in:${tierOf(typeId)}`
         const fed = value * usedShare(typeId)
+        const planets = value * piShare(typeId)
         add('src:own', tier, fed, typeId)
-        add('src:stock', tier, value - fed, typeId)
+        add('src:pi', tier, planets, typeId)
+        add('src:stock', tier, value - fed - planets, typeId)
         add(tier, job, value, typeId)
         return sum + value
       }, 0)

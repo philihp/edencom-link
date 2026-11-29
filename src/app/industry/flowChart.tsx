@@ -30,6 +30,7 @@ type LaidNode = SankeyNode<Node, Link>
 const FIXED_ORDER: readonly string[] = [
   'src:stock',
   'src:own',
+  'src:pi',
   'src:fees',
   'src:lift',
   'job:reaction',
@@ -62,6 +63,7 @@ const linkClass = (l: { source: unknown; target: unknown }): string => {
   if (source === 'src:lift') return styles.flowLinkGain
   if (target === 'dst:loss') return styles.flowLinkLoss
   if (source === 'src:own' || target === 'dst:fedback') return styles.flowLinkFeedback
+  if (source === 'src:pi') return styles.flowLinkPi
   return styles.flowLink
 }
 
