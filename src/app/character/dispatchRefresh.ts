@@ -21,6 +21,7 @@ export const PER_CHARACTER_JOBS = [
   'character-orders',
   'character-wallet-transactions',
   'character-wallet-journal',
+  'character-mining',
   'character-contracts',
   'character-industry-jobs',
   'character-mercenary-dens',
@@ -88,6 +89,7 @@ const JOB_WORKFLOWS: Record<string, () => Promise<(target?: OnDemandTarget) => P
     (await import('@/workflows/characterWalletTransactions')).characterWalletTransactionsWorkflow,
   'character-wallet-journal': async () =>
     (await import('@/workflows/characterWalletJournal')).characterWalletJournalWorkflow,
+  'character-mining': async () => (await import('@/workflows/characterMining')).characterMiningWorkflow,
   'character-contracts': async () => (await import('@/workflows/characterContracts')).characterContractsWorkflow,
   'character-industry-jobs': async () =>
     (await import('@/workflows/characterIndustryJobs')).characterIndustryJobsWorkflow,

@@ -37,6 +37,7 @@
     "character-wallet": "node src/jobs/characterWallet.js",
     "character-wallet-transactions": "node src/jobs/characterWalletTransactions.js",
     "character-wallet-journal": "node src/jobs/characterWalletJournal.js",
+    "character-mining": "node src/jobs/characterMining.js",
     "import-jeve-journal": "node src/jobs/importJeveJournal.js",
     "import-jeve-transactions": "node src/jobs/importJeveTransactions.js",
     "import-gez-structures": "node src/jobs/importGezStructures.js",

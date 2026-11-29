@@ -58,6 +58,12 @@ export const esiScopes: EsiScope[] = [
     without: 'industry jobs run by this character will not be tracked.',
   },
   {
+    scope: 'esi-industry.read_character_mining.v1',
+    name: 'Mining ledger',
+    why: 'Records how much ore, ice and gas this character mines each day, and where, so the industry page can count mining as income. Mined goods arrive in a hangar with no purchase behind them.',
+    without: 'this character’s mining will not be counted, and what it mines will look like it came from nowhere.',
+  },
+  {
     scope: 'esi-markets.read_character_orders.v1',
     name: 'Market orders',
     why: 'Shows this character’s open buy and sell orders.',

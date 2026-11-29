@@ -194,6 +194,16 @@ export const industryJobs = (access_token, characterID, ifNoneMatch) =>
     label: `industry jobs ${characterID}`,
   })
 
+// The personal mining ledger: one row per day, solar system and ore type, with
+// the quantity mined, for the trailing 30 days. Paged, so unconditional.
+// Scope esi-industry.read_character_mining.v1.
+export const characterMining = (access_token, characterID, page = 1) =>
+  esiPaged(`/characters/${characterID}/mining/`, {
+    access_token,
+    params: { page },
+    label: `characterMining ${characterID} page=${page}`,
+  })
+
 export const wallet = (access_token, characterID) =>
   esiJson(`/characters/${characterID}/wallet/`, {
     access_token,
