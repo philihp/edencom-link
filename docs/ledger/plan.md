@@ -497,3 +497,16 @@ Design note: [stage-2.md](stage-2.md), written 2026-11-22. Lab and tests done
 | 7 Live | does not apply (no stored rows) |
 | 8 Soak | 🔧 14 days from 2026-11-29, to 2026-12-13 |
 | 9 Gate 2 | waits |
+
+### Stage 3 — status
+
+Design note: [stage-3.md](stage-3.md), written 2026-11-29, during the two
+soaks. The lab build and the tests are permitted now. The migration does not
+merge before gate 2.
+
+| Step | State |
+| :--- | :---- |
+| 1 Design note | ✅ 2026-11-29 |
+| 2 Lab, 3 Tests | 🔧 in two PRs: A (the links, `ledger_sales()`, the fee-rule measurement) and B (net of fees on `/market`, behind the flag) |
+| 4 PR, migration | waits for gate 2 |
+| 5–9 | wait |
