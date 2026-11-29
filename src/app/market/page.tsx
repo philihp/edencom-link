@@ -3,7 +3,9 @@ import { splitEvery, uniq } from 'ramda'
 
 import { createClient } from '@/utils/supabase/server'
 
+import { ledgerEnabled } from '../../ledger/flag'
 import { establishedUser } from '../account/lib/establishedUser'
+import { isChancellor } from '../account/settings/chancellor/chancellor'
 import { fetchDirectorships, type DirectorGrant } from '../structure/directors'
 import { fetchTypeNames } from '../typeNames'
 import {
@@ -17,6 +19,7 @@ import {
   type ContractTradeRow,
 } from './contracts'
 import { MarketView } from './marketView'
+import { ledgerNet, parseSales, type Sales } from './net'
 import { fetchAllRows, type BuildPage } from '../pager'
 import {
   fromCharacterJournal,
@@ -36,7 +39,7 @@ import {
   type CorpTransactionRow,
   type Trade,
 } from './trade'
-import { LOOKBACK_DAYS } from './windows'
+import { LOOKBACK_DAYS, MAX_WINDOW_DAYS } from './windows'
 
 // Ids per universe_name .in() request, so that the request URL stays short.
 const NAME_CHUNK = 200
@@ -253,6 +256,34 @@ const loadContractTrades = async (
   return contractTrades({ ours, parties, items, payments })(contractRows)
 }
 
+// The ledger read gives up after this long, so a slow ledger_sales() never
+// holds the page (docs/ledger/stage-3.md, "On /market").
+const LEDGER_TIMEOUT_MS = 4000
+
+const DAY_MS = 24 * 60 * 60 * 1000
+const utcDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10)
+
+// Sales net of fees, behind the `ledger` flag and the Chancellor gate of
+// /ledger. undefined: the gate is shut, and the page makes no ledger read.
+// null: the read failed, was slow, or gave an answer this page cannot read;
+// the page then shows the trades as it does without the flag, and one line.
+// One read covers the longest window of the page, [today − 90 days, tomorrow).
+const loadSales = async (supabase: Supabase, userId: string, now: Date): Promise<Sales | null | undefined> => {
+  if (!(await ledgerEnabled()) || !(await isChancellor(userId))) return undefined
+  try {
+    const { data, error } = await supabase
+      .rpc('ledger_sales', {
+        p_from: utcDay(now.getTime() - MAX_WINDOW_DAYS * DAY_MS),
+        p_to: utcDay(now.getTime() + DAY_MS),
+        p_scope: 'group',
+      })
+      .abortSignal(AbortSignal.timeout(LEDGER_TIMEOUT_MS))
+    return error ? null : parseSales(data)
+  } catch {
+    return null
+  }
+}
+
 // The page waits on two independent chains, not one long waterfall:
 //   market trades (2 round trips) → their names
 //   registrations → contracts → items and donations → the names that are new
@@ -268,6 +299,9 @@ const MarketPage = async () => {
   const now = new Date()
   const since = new Date(now.getTime() - LOOKBACK_DAYS * 24 * 60 * 60 * 1000).toISOString()
 
+  // Next to the reads the page makes today, never in place of one.
+  const salesPromise = loadSales(supabase, user.id, now)
+
   const marketChain = loadMarketTrades(supabase, since).then(async (trades) => ({
     trades,
     names: await fetchUniverseNames(supabase, nameIdsOf(trades)),
@@ -282,7 +316,12 @@ const MarketPage = async () => {
     .then(([registrations, directorships]) => loadContractTrades(supabase, since, registrations, directorships))
     .then(async (trades) => ({ trades, ids: nameIdsOf(trades) }))
 
-  const [registrations, market, contract] = await Promise.all([registrationsPromise, marketChain, contractChain])
+  const [registrations, market, contract, sales] = await Promise.all([
+    registrationsPromise,
+    marketChain,
+    contractChain,
+    salesPromise,
+  ])
   // Read only the contract names that the market chain did not read.
   const contractNames = await fetchUniverseNames(
     supabase,
@@ -325,7 +364,18 @@ const MarketPage = async () => {
       counterpartyNames={pickNames(clientIds)}
       counterpartyKinds={counterpartyKinds}
       typeNamesPromise={typeNamesPromise}
+      {...(sales === undefined ? {} : { ledger: sales === null ? null : safeLedgerNet(sales, market.trades) })}
     />
   )
+}
+
+// The fold of a parsed answer. A fault in it reads as "not available", never
+// as a failed page.
+const safeLedgerNet = (sales: Sales, trades: Trade[]) => {
+  try {
+    return ledgerNet(sales, trades)
+  } catch {
+    return null
+  }
 }
 export default MarketPage

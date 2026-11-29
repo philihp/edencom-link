@@ -11,6 +11,7 @@ import { TypeName } from '../typeName'
 import { usePersist } from '../usePersist'
 import { inWindow, tradeValue } from './aggregate'
 import { contractHref, contractLabel } from './contracts'
+import { isk, netOf, type Fee, type LedgerNet, type TradeNet } from './net'
 import { paymentNote } from './payments'
 import { byWho, capitalize, counterpartyLabel, parseWho, SIDE_COPY, whoOptions } from './sides'
 import type { ContractDetail, Side, Trade } from './trade'
@@ -35,6 +36,48 @@ type RecentTradesProps = {
   counterpartyNames: Record<number, string>
   typeNamesPromise: Promise<Record<number, string>>
   windowDays: number
+  // Sales net of fees (the `ledger` flag); see MarketView. With a LedgerNet
+  // the table has the fee and net columns.
+  ledger?: LedgerNet | null
+}
+
+// One ledger figure: `—` for an unknown fee, `≈` before an estimate.
+const FeeCell = ({ fee }: { fee: Fee }) =>
+  fee.cents === null ? (
+    <td>—</td>
+  ) : (
+    <td>
+      {fee.estimate ? '≈ ' : ''}
+      {formatIskValue(isk(fee.cents))}
+    </td>
+  )
+
+// The ledger columns of one row. A contract shows no fee (stage 3 does not
+// cover them); a market trade the ledger read does not have shows `—`.
+const NetCells = ({ side, trade, figure }: { side: Side; trade: Trade; figure: TradeNet | null }) => {
+  const span = side === 'sell' ? 3 : 2
+  if (trade.contract !== null) return <td colSpan={span} />
+  if (figure === null)
+    return (
+      <>
+        {Array.from({ length: span }, (_, i) => (
+          <td key={i}>—</td>
+        ))}
+      </>
+    )
+  return (
+    <>
+      {side === 'sell' ? <FeeCell fee={figure.salesTax} /> : null}
+      <FeeCell fee={figure.brokerFee} />
+      <td
+        className={figure.disagrees ? styles.inferred : undefined}
+        title={figure.disagrees ? 'The journal amount does not agree with quantity × unit price.' : undefined}
+      >
+        {figure.netEstimate ? '≈ ' : ''}
+        {formatIskValue(isk(figure.netCents))}
+      </td>
+    </>
+  )
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -98,7 +141,9 @@ export const RecentTrades = ({
   counterpartyNames,
   typeNamesPromise,
   windowDays,
+  ledger,
 }: RecentTradesProps) => {
+  const figureOf = ledger ? netOf(ledger) : null
   const copy = SIDE_COPY[side]
   const characterName: Record<string, string> = Object.fromEntries(characters.map((c) => [c.id, c.name]))
   const windowLabel = `${windowDays} day${windowDays === 1 ? '' : 's'}`
@@ -183,6 +228,13 @@ export const RecentTrades = ({
               <th>Qty</th>
               <th>Unit (ISK)</th>
               <th>Total (ISK)</th>
+              {figureOf === null ? null : (
+                <>
+                  {side === 'sell' ? <th>Sales tax</th> : null}
+                  <th>Broker fee</th>
+                  <th>{side === 'sell' ? 'Net (ISK)' : 'Cost (ISK)'}</th>
+                </>
+              )}
               <th>{capitalize(copy.verb)}</th>
               <th>Seen</th>
               <th>By</th>
@@ -216,6 +268,7 @@ export const RecentTrades = ({
                     </span>
                   )}
                 </td>
+                {figureOf === null ? null : <NetCells side={side} trade={t} figure={figureOf(t)} />}
                 <td>
                   <DateTime value={t.date} />
                 </td>

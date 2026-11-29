@@ -7,6 +7,7 @@ import { usePersist } from '../usePersist'
 import { WindowSelect } from '../windowSelect'
 import { onSide } from './aggregate'
 import { MarketFlow, MarketOverview } from './marketOverview'
+import type { LedgerNet } from './net'
 import { RecentTrades } from './recentTrades'
 import type { CounterpartyKind } from './shares'
 import { DEFAULT_SIDE, parseSide, SIDE_COPY, SIDE_STORAGE_KEY, SIDES } from './sides'
@@ -36,6 +37,9 @@ type MarketViewProps = {
   // name. An id of unknown kind is not in the record and shows no image.
   counterpartyKinds: Record<number, CounterpartyKind>
   typeNamesPromise: Promise<Record<number, string>>
+  // Sales net of fees (the `ledger` flag). Absent: the gate is shut, and the
+  // page is what it was before. null: the ledger read failed.
+  ledger?: LedgerNet | null
 }
 
 // Owns the page-level time window and the active tab. The dropdown floats to
@@ -49,6 +53,7 @@ export const MarketView = ({
   counterpartyNames,
   counterpartyKinds,
   typeNamesPromise,
+  ledger,
 }: MarketViewProps) => {
   const nowMs = Date.parse(now)
 
@@ -90,6 +95,7 @@ export const MarketView = ({
         counterpartyNames={counterpartyNames}
         counterpartyKinds={counterpartyKinds}
         typeNamesPromise={typeNamesPromise}
+        ledger={ledger}
       />
       <RecentTrades
         key={side}
@@ -101,6 +107,7 @@ export const MarketView = ({
         counterpartyNames={counterpartyNames}
         typeNamesPromise={typeNamesPromise}
         windowDays={windowDays}
+        ledger={ledger}
       />
     </>
   )
