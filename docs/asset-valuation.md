@@ -105,3 +105,14 @@ The window dropdown is the shared control with the chart's own spans
 (`assetWindow.ts`): 7, 14, 30 and 90 days, 1, 2 and 30 years. The 1- and
 3-day spans the other pages offer are left out, since a hangar's worth moves
 slowly. Past 90 days the x axis is labelled by month.
+
+**Only altcorps count.** RLS shows a corporation's rows to every member, so
+a big corporation that someone else directs (GoonWaffe) would add its whole
+hangar to the user's worth. The page keeps a corporation's rows only when a
+character of the user's directs it: a `corp_job_access` row for
+`corp-assets` (the endpoint needs the Director role) by a registration that
+is in that corporation today (`fetchDirectorships` in
+`src/app/structure/directors.ts`, then `onlyAltCorps` in `valuation.ts`).
+Registrations always count. Items are held by one owner at a time across
+both hangars, so a character's and its altcorp's rows never count one item
+twice.

@@ -26,11 +26,16 @@ type AccessRow = { registration_id: string; corporation_id: number | string }
 
 // Every corporation the caller directs, with the registration that proved it.
 // The grant must still hold: the character has to be IN the corporation
-// today, not merely have scanned it once.
-export const fetchDirectorships = async (supabase: SupabaseClient): Promise<DirectorGrant[]> => {
+// today, not merely have scanned it once. `job` names the corp endpoint that
+// proves it: 'corp-structures' (Station Manager) for the structure tools,
+// 'corp-assets' (Director) for the /asset value chart.
+export const fetchDirectorships = async (
+  supabase: SupabaseClient,
+  job: string = DIRECTOR_JOB
+): Promise<DirectorGrant[]> => {
   const [{ data: regs }, { data: access }] = await Promise.all([
     supabase.from('registration').select('id, corporation_id'),
-    supabase.from('corp_job_access').select('registration_id, corporation_id').eq('job', DIRECTOR_JOB),
+    supabase.from('corp_job_access').select('registration_id, corporation_id').eq('job', job),
   ])
   const own = new Map(((regs ?? []) as OwnRegistration[]).map((r) => [r.id, r]))
   return uniqBy(

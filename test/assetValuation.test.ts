@@ -7,6 +7,7 @@ import test from 'node:test'
 import {
   CARRY_DAYS,
   formatPct,
+  onlyAltCorps,
   valueAxis,
   valueSeries,
   windowChange,
@@ -125,4 +126,17 @@ test('valueSeries leaves the days before the record empty', () => {
   )
   assert.deepEqual(points[0].parts, zeroParts())
   assert.equal(points[0].t, Date.parse('1996-11-02T00:00:00Z'))
+})
+
+test('onlyAltCorps keeps every registration and only the directed corporations', () => {
+  const reg = '6f14fc4b-2161-4028-bca5-2356e0a46817'
+  const rows = [row(reg, '2026-11-01', 10), row('98734362', '2026-11-01', 20), row('1000180', '2026-11-01', 900)]
+  assert.deepEqual(
+    onlyAltCorps(rows, [98734362]).map((r) => r.ownerId),
+    [reg, '98734362']
+  )
+  assert.deepEqual(
+    onlyAltCorps(rows, []).map((r) => r.ownerId),
+    [reg]
+  )
 })
