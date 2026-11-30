@@ -511,3 +511,15 @@ soaks. The owner merged both PRs on 2026-11-29, before gate 2.
 | 6 Production check | ✅ 2026-11-30: `/market` with the flag on shows the fees, no error |
 | 8 Soak | 🔧 2026-11-30 → 2026-12-07 |
 | 9 Gate 3 | waits: the owner accepts the fee rule; judge the unallocated broker fee below zero |
+
+### Stage 4 — status
+
+Design note: [stage-4.md](stage-4.md), written 2026-11-30, during the soaks
+of stages 1 to 3. Stage 4 is lab only and changes nothing in production, so
+the gates of stages 1 to 3 do not stop it.
+
+| Step | State |
+| :--- | :---- |
+| 1 Design note | ✅ 2026-11-30 |
+| 2 Lab, 3 Tests | not started |
+| 9 Gate 4 | waits for the report: go or stop for inventory, the cost method, opening stock, the I-13 limit |
