@@ -9,6 +9,7 @@ import { ALL_OWNERS, OwnerSelect, ownerNames, useExcludedCorps, useOwnerFilter, 
 import { usePersist } from '../usePersist'
 import { WindowSelect } from '../windowSelect'
 import { formatMoment, formatMonth, formatRange } from './chartTime'
+import { notAltcorps } from './altcorps'
 import { buildFlow, type IndustryJob } from './flow'
 import { FlowChart } from './flowChart'
 import { type JobOwner } from './hiddenActions'
@@ -65,10 +66,15 @@ type IndustryViewProps = {
   pricingFailed: boolean
   // Jobs of ours hidden from co-tenants (industry_job_hidden).
   hiddenJobIds: readonly string[]
+  // The corporations a character of ours directs: the altcorps, whose corp
+  // jobs show by default (./altcorps.ts).
+  altcorpIds: readonly string[]
 }
 
 const OWNER_STORAGE_KEY = 'industry.activeJobs.ownerId'
-const EXCLUDED_CORPS_STORAGE_KEY = 'industry.activeJobs.excludedCorpIds'
+// v2 since the default became "altcorps only" (2026-11-30): a choice saved
+// under the old key was made when every corp was ticked by default.
+const EXCLUDED_CORPS_STORAGE_KEY = 'industry.activeJobs.excludedCorpIds.v2'
 
 const DAY = 86_400_000
 // How far the floor sits before the oldest job, and the ceiling past now.
@@ -92,6 +98,7 @@ export const IndustryView = ({
   unpriced,
   pricingFailed,
   hiddenJobIds,
+  altcorpIds,
 }: IndustryViewProps) => {
   const ownerName = ownerNames(owners)
   const hiddenIds = new Set(hiddenJobIds)
@@ -104,7 +111,14 @@ export const IndustryView = ({
       : { kind: 'character', registrationId: j.ownerId }
 
   const [ownerId, setOwnerId] = useOwnerFilter(OWNER_STORAGE_KEY, owners)
-  const [excludedCorpIds, setExcludedCorpIds] = useExcludedCorps(EXCLUDED_CORPS_STORAGE_KEY, owners)
+  const [excludedCorpIds, setExcludedCorpIds] = useExcludedCorps(
+    EXCLUDED_CORPS_STORAGE_KEY,
+    owners,
+    notAltcorps(
+      owners.corporations.map((c) => c.id),
+      altcorpIds
+    )
+  )
   const toggleCorp = (id: string) =>
     setExcludedCorpIds(
       excludedCorpIds.includes(id) ? excludedCorpIds.filter((x) => x !== id) : [...excludedCorpIds, id]
