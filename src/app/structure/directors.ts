@@ -26,9 +26,10 @@ type AccessRow = { registration_id: string; corporation_id: number | string }
 
 // Every corporation the caller directs, with the registration that proved it.
 // The grant must still hold: the character has to be IN the corporation
-// today, not merely have scanned it once. `job` names the corp endpoint that
-// proves it: 'corp-structures' (Station Manager) for the structure tools,
-// 'corp-assets' (Director) for the /asset value chart.
+// today, not merely have scanned it once.
+// `job` is the extract whose pull is the proof: 'corp-structures' (Station
+// Manager) for structure shares, 'corp-assets' (Director) where the question
+// is "is this one of the player's altcorps" (/industry, the asset graphs).
 export const fetchDirectorships = async (
   supabase: SupabaseClient,
   job: string = DIRECTOR_JOB

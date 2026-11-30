@@ -8,6 +8,7 @@ import { createClient } from '@/utils/supabase/server'
 import { establishedUser } from '../account/lib/establishedUser'
 import { fetchOwners } from '../owners'
 import { fetchStationNames } from '../stationNames'
+import { fetchDirectorships } from '../structure/directors'
 import { fetchTypeNames } from '../typeNames'
 import { IndustryView } from './industryView'
 import { type IndustryJob, type JobFlow } from './flow'
@@ -227,11 +228,15 @@ const IndustryPage = async () => {
       (h) => String(h.job_id)
     )
 
-  const [characterJobs, corpJobs, owners, hidden] = await Promise.all([
+  const [characterJobs, corpJobs, owners, hidden, directorships] = await Promise.all([
     fetchJobs('character_industry_job'),
     fetchJobs('corp_industry_job'),
     fetchOwners(),
     fetchHidden(),
+    // An altcorp: a corp whose assets a character of ours, still in it,
+    // pulled. corp-assets needs the Director role (the same test as the
+    // asset graphs).
+    fetchDirectorships(supabase, 'corp-assets'),
   ])
 
   // This page is OUR jobs. The views also show the current jobs of everyone
@@ -486,6 +491,7 @@ const IndustryPage = async () => {
       unpriced={unpriced}
       pricingFailed={pricingFailed}
       hiddenJobIds={map((h) => String(h.job_id), hidden)}
+      altcorpIds={map((d) => String(d.corporationId), directorships)}
     />
   )
 }

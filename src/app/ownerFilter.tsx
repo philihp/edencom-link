@@ -26,9 +26,10 @@ export const useOwnerFilter = (storageKey: string, owners: Owners) =>
 // strings so they never contain a comma themselves). Orthogonal to
 // useOwnerFilter: excluding a corp here only changes what "all owners" shows,
 // it doesn't stop you from explicitly picking that corp in the owner select.
-export const useExcludedCorps = (storageKey: string, owners: Owners) => {
+// `initial` is what is hidden before the viewer saves a choice.
+export const useExcludedCorps = (storageKey: string, owners: Owners, initial: string[] = []) => {
   const validIds = new Set(owners.corporations.map((c) => c.id))
-  return usePersist<string[]>(storageKey, [], (raw) =>
+  return usePersist<string[]>(storageKey, initial, (raw) =>
     raw === '' ? [] : raw.split(',').filter((id) => validIds.has(id))
   )
 }
