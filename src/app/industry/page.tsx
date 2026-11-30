@@ -233,7 +233,10 @@ const IndustryPage = async () => {
     fetchJobs('corp_industry_job'),
     fetchOwners(),
     fetchHidden(),
-    fetchDirectorships(supabase),
+    // An altcorp: a corp whose assets a character of ours, still in it,
+    // pulled. corp-assets needs the Director role (the same test as the
+    // asset graphs).
+    fetchDirectorships(supabase, 'corp-assets'),
   ])
 
   // This page is OUR jobs. The views also show the current jobs of everyone
