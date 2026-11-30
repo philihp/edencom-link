@@ -47,6 +47,22 @@ Three additions, the same day:
 9. A pilot must sign up for the freelance job in game before the page lets
    the pilot call.
 
+Six more, after the first mock-ups:
+
+10. The project list shows a notice when the account has not let the site
+    read the freelance jobs of its own characters. An account with a
+    director character also gets a notice when the site cannot read the
+    freelance jobs of that corporation (section 9).
+11. The top of a project shows one large bar: the progress of the whole
+    project.
+12. An image of the product is at the right of that bar. Each row of the
+    component list starts with the icon of its component.
+13. Where the page shows a character, it shows the character's portrait.
+14. For the owner, the bottom of the project page lists where each
+    component is now.
+15. A build counts for a call when it runs as a job of the pilot's
+    **altcorp**, not only as a job of the pilot's characters.
+
 Out of scope (philihp): how a pilot gets the component blueprints. The
 corp library gives them. This feature tracks only the delivery of
 components to the corp freelance jobs.
@@ -60,7 +76,9 @@ components to the corp freelance jobs.
 | Is a blueprint researchable | The mirrored `sde_blueprints` row has no `research_material` activity for Molok, Komodo, Vanquisher and Azariel. The four empire titans, the Keepstar and the Sotiyo have it. | Read that activity. No hard-coded list of faction titans. |
 | Altcorp | `fetchDirectorships(supabase, 'corp-assets')` (`src/app/structure/directors.ts`), `src/app/industry/altcorps.ts` | None |
 | Freelance jobs | The SDE file `freelanceJobSchemas` is mirrored (`sde_freelance_job_schemas`). Nothing pulls the jobs. | New scope, new extract (section 4). |
-| A pilot's builds | `character_industry_job`, `corp_industry_job` (`product_type_id`, `runs`, `status`, `start_date`, `end_date`, `installer_id`) | None. Product quantity per run comes from the SDE. |
+| A pilot's builds | `character_industry_job`, `corp_industry_job` (`product_type_id`, `runs`, `status`, `start_date`, `end_date`, `installer_id`), for the pilot's characters and the pilot's altcorps | None. Product quantity per run comes from the SDE. |
+| Where a component is | `corp_asset_filter()`, `character_asset_filter()` (root place, system, hangar flag, container), `resolveLocations.ts` | None |
+| Images | `TypeIcon` (`prefer` takes `render`), character portraits from `images.evetech.net/characters/{id}/portrait` | None |
 | Sharing | The Revision 3 audience row (`bpo_share`), `src/app/shareLadder.ts`, the generic `ShareDialog` (`src/app/asset/shareDialog.tsx`), `summaryCard.tsx` for the link preview | One new share table. |
 | A value for a component | `asset_value_price(type, at)`: CCP's adjusted price clamped into the Jita book | It is service-role only. The page loader calls it after access is decided. |
 
@@ -260,6 +278,33 @@ pull, so it needs nothing from the contributor.
 - "Yours": the rows whose `character_id` is one of the viewer's
   registrations are marked and summed at the top of the page.
 - Everyone who can open the project sees the whole list **(Q 8)**.
+- Each row shows the character's portrait (addition 13). The participants
+  list gives the character id, so an outside player has a portrait too.
+
+### Overall progress
+
+The large bar at the top of a project (addition 11) is one number for the
+whole bill. A unit count is a bad measure here: on a titan, the cheap
+seals are most of the units. So the bar is **weighted by value (Q 13)**.
+
+```
+price(T)   = asset_value_price(T, now)
+whole      = Σ R(T) × price(T)
+delivered  = Σ min(D(T), R(T)) × price(T)
+in build   = Σ (Σ locked of T) × price(T)
+called     = Σ min(Σ tentative of T, open(T)) × price(T)
+open       = whole − delivered − in build − called
+```
+
+The bar has these four parts, in this order, in the colours of the
+component bars. The headline is `delivered / whole` as a percent, with the
+ISK figures beside it. A line below gives the plain counts: components
+done, and built units delivered. A pilot also sees "yours": the value the
+account's characters delivered, and its share of what is delivered.
+
+A type with no price is left out of the bar, and the page says how many
+types are left out. Pure module `src/app/industry/project/progress.ts`,
+tested.
 
 ## 7. Calls and build checks
 
@@ -294,17 +339,33 @@ that pull for the pilot's characters **(Q 10)**.
 A **build job** of the account, for a need's type T:
 
 - a manufacturing job whose `product_type_id` is T,
-- a personal job of one of the account's characters, or a corp job that
-  one of its characters installed (a job in both lists counts once),
+- one of these (a job in two lists counts once):
+  - a personal job of one of the account's characters,
+  - a corp job that one of its characters installed, in any corporation,
+  - **any job of an altcorp of the account** (addition 15), whoever
+    installed it. An altcorp is a corporation that a character of the
+    account directs: the `corp-assets` proof of
+    `src/app/industry/altcorps.ts`, the same rule that picks the
+    corporation of a project. The alliance's large corporation, where the
+    pilot is only a member, never counts as a whole; there, only the jobs
+    that the pilot's characters installed count.
 - in status active, paused or ready, or delivered at most **7 days** ago
   **(Q 6)**. The 7 days are the time to haul the items to the office.
 
 Its units are `runs × product quantity`.
 
-The account's characters are pooled **(Q 7)**: an alt builds, the
-signed-up character delivers. The page shows only a number under the
-call's character. It never shows which character builds, the job, or where
-it runs. This keeps the rule that a page does not link a pilot's alts.
+The account's characters and altcorps are pooled **(Q 7)**: an alt or the
+altcorp builds, the signed-up character delivers. The page shows only a
+number under the call's character. It never shows which character or
+corporation builds, the job, or where it runs. This keeps the rule that a
+page does not link a pilot's alts. Only the pilot's own call dialog shows
+the split: "25 in jobs of your characters, 15 in jobs of your corporation".
+
+More than one account can have a claim on one corp job: the installer's
+account, and each account with a director in that corporation. The job
+still counts once. It goes to the installer's account when that account
+has a call for T. If not, it goes to the directing account whose call for
+T was made first.
 
 One build job counts for one call only. The account's build units for T go
 to its calls for T in the order the calls were made, each up to its
@@ -343,10 +404,11 @@ The owner's example: 79 needed. A calls 50 with 50 in build: locked 50,
 open 29. B, C and D each call 29: all tentative. C starts a job of 29:
 locked 29, open 0, and the calls of B and D are pushed out.
 
-How fresh: `character-industry-jobs` runs every 6 hours. Saving a call
-starts that job for the account's characters (the existing on-demand
-dispatch, coalesced), so a build is seen in about a minute. The call shows
-the age of the job data with the usual freshness dot.
+How fresh: `character-industry-jobs` and `corp-industry-jobs` run every 6
+hours. Saving a call starts the first for the account's characters and the
+second for each of its altcorps (the existing on-demand dispatch, one run
+per corporation, coalesced), so a build is seen in about a minute. The
+call shows the age of the job data with the usual freshness dot.
 
 Pure module `src/app/industry/project/calls.ts` (build allocation, locked,
 tentative, open, pushed out, precedence), tested hard: the arithmetic is
@@ -424,8 +486,11 @@ On `/industry/project/[projectId]`:
   bill with no jobs.
 - **Pilot, in the call dialog.** No character has the industry jobs scope:
   "Your builds cannot be checked. Your call stays tentative and locks
-  nothing." No character has the character freelance scope: "Your sign-up
-  shows after the next corporation pull."
+  nothing." An altcorp of the pilot has no token with
+  `esi-industry.read_corporation_jobs.v1`, or its last `corp-industry-jobs`
+  pull was refused for the role: "The jobs of *corp* cannot be checked.
+  Builds there do not lock your call." No character has the character
+  freelance scope: "Your sign-up shows after the next corporation pull."
 - **Any viewer.** The freshness dot of the corporation pull, beside the
   job list.
 
@@ -447,11 +512,18 @@ the `/industry` header strip and `industry.module.css`.
 
 ### `/industry/project/[projectId]`
 
-- **Identity strip**: product icon, name, blueprint, ME, the structure
-  assumption, runs, the corporation, Share, Refresh, freshness.
-- **Totals**: value of the bill, percent delivered, in build, open,
-  contributors, and "yours".
-- **Components**: one row per need. Icon, name, required, the bound jobs
+- **Identity strip**: name, blueprint, ME, the structure assumption, runs,
+  the corporation, Share, Refresh, freshness.
+- **Overall progress** (addition 11): directly below the strip, the large
+  four-part bar of section 6, the percent delivered as the headline, and
+  the legend with a percent and an ISK value for each part. At the right
+  of the bar is the **image of the product** (addition 12): `TypeIcon`
+  with `prefer="render"`, about 112 px, so a hull or a structure shows as
+  its render and any other product falls back to its icon.
+- **Totals**: units delivered, in build, open, freelance jobs linked,
+  contributors, value of the bill; for a pilot, "yours".
+- **Components**: one row per need. At the left, the component's icon
+  (`TypeIcon`, addition 12). Then name, required, the bound jobs
   (name, state, reward per unit), a four-part bar (delivered, in build,
   called, open), the counts, and the viewer's own part. A row opens to
   show the calls and deliveries of that component. Owner: a need with no
@@ -459,13 +531,57 @@ the `/industry` header strip and `industry.module.css`.
   "sign up in game first", with the job name and the delivery place.
 - **Not linked** (owner): the corporation's active freelance jobs with no
   project, each with the reason (no matching need, item group, held).
-- **Contributors**: character, corporation, units, value, share of the
-  whole. Outside players included. The viewer's rows marked.
+- **Contributors**: portrait, character, corporation, units, value, share
+  of the whole. Outside players included. The viewer's rows marked.
+- **Portraits** (addition 13): every place that names a character shows
+  the portrait before the name: the contributor list, the calls and
+  deliveries inside an opened component row, the call dialog, the grant
+  notices. The image is `images.evetech.net/characters/{id}/portrait`, as
+  on the other pages; a corporation gets no image in this version.
+- **Where the components are** (owner only, last on the page): see below.
 - **How to help** (viewer): open Opportunities in game, find the job by
   its name, commit, build, deliver to the office listed.
 
 Mutations are server actions: make, rename, close, delete, bind, unbind,
 share, call, withdraw.
+
+### Where the components are (owner only)
+
+Addition 14. The last panel of the project page, for the owner: one row
+per component, with the places that hold it now.
+
+- **Who sees it.** Only the account that owns the project. It is read on
+  the owner's cookie session under RLS, never on the service role that
+  serves a share. A share recipient, a signed-out visitor and the link
+  card get nothing of it: where the corporation keeps a Keepstar's parts
+  is not for the audience.
+- **Source.** The current assets of the project's corporation
+  (`corp_asset_filter(type_ids, null, [corporation_id])`) and of the
+  owner's characters (`character_asset_filter(type_ids, null,
+  registration_ids)`), for the types of the bill. Both give the root
+  place, its system, the hangar flag and the container, so a row reads
+  "C-J6MT · Sotiyo › office › hangar 3". `resolveLocations.ts` names the
+  places. No new table and no new extract.
+- **Columns.** Component (icon, name), delivered (from the freelance
+  jobs), found (the sum over the places), where (one line per place with
+  its quantity, largest first), note.
+- **Marks.** A place in a system that is not the system of the freelance
+  jobs' delivery office is marked "other system", with the jump count.
+  Stock that a character of the owner holds is marked with the portrait.
+  When found is less than delivered, the difference shows as "not found":
+  the items left the hangars that the site reads (moved to a character
+  with no account, or used).
+- **Summary line.** Units found of units delivered; units per main place;
+  units in other systems; units not found.
+- **Limits.** The list shows all stock of a type, and the stock is not
+  reserved for one project: with two open projects, both show it
+  **(Q 14)**. `corp-assets` runs one time each day, so the panel shows the
+  age of the pull and a refresh button (the existing on-demand corp job).
+  Items in a pilot's hands before delivery do not show; the site reads
+  only the owner's hangars.
+
+Pure module `src/app/industry/project/stock.ts` (group by type and place,
+found against delivered, the marks), tested.
 
 ## 11. Stages
 
@@ -474,16 +590,19 @@ Each is one PR. Each leaves the site working.
 1. **Scopes.** The two scopes in `scopes.ts`, the registry column, this
    document.
 2. **Projects and the bill.** `industry_project`, `industry_project_need`,
-   `bill.ts`, both pages for the owner only. No ESI.
+   `bill.ts`, both pages for the owner only, with the product image and
+   the component icons. No ESI.
 3. **The extract.** `corp-freelance-jobs`, its two tables, the workflow,
    the cron entry, the owner warning, the "not linked" list.
 4. **Binding and contributions.** The binding tables, the auto-bind
    function and its SQL test, the bind dialog, progress on each need, the
-   contributor list.
+   contributor list with portraits, the overall bar (delivered and open
+   parts), the owner's "where the components are" panel.
 5. **Sharing.** The share table, the dialog, `access.ts`, the card,
    "shared with you".
-6. **Calls.** The call table, `calls.ts`, the call dialog, the bar's
-   in-build and called parts, pushed-out calls.
+6. **Calls.** The call table, `calls.ts`, the call dialog, the in-build
+   and called parts of each bar and of the overall bar, pushed-out calls,
+   builds from the pilot's characters and altcorps.
 7. **Later, if wanted.** `character-freelance-jobs` for the pilot-side
    sign-up check; a progress history for a burn-up chart; a real structure
    in place of the fixed assumption; GraphQL and MCP read surfaces.
@@ -542,9 +661,10 @@ the owner says nothing against it.
    delivery. (b) A pushed-out call stays on the page, struck through,
    until its pilot changes it. (c) Between two builds, the earlier job
    start wins. Recommended: all three.
-7. **Alts.** A build by any character of the account counts for the call,
-   and a delivery by any of them counts as the account's. The page shows
-   only the signed-up character. Recommended: yes.
+7. **Alts and altcorps.** A build by any character of the account, or by
+   an altcorp of the account (the owner's rule), counts for the call, and
+   a delivery by any of its characters counts as the account's. The page
+   shows only the signed-up character. Recommended: yes.
 8. **Who sees names.** Everyone who can open the project sees every
    contributor and every call, a signed-out visitor with a link included.
    Recommended: yes.
@@ -558,3 +678,10 @@ the owner says nothing against it.
 12. **Corp projects.** Corp projects (members only) also have a deliver
     method, on other ESI routes. Leave them out? Recommended: yes,
     freelance jobs only.
+13. **Overall bar.** Weighted by value (ISK), so a cheap component with a
+    large count does not fill the bar, or by plain units? Recommended:
+    by value, with the unit counts in a line below.
+14. **Where the components are.** The owner's list shows all stock of a
+    type that the corporation and the owner's characters hold. It is not
+    reserved for one project. Recommended: yes; a "build site" that the
+    owner picks, with "at the build site" totals, can come later.
