@@ -8778,9 +8778,13 @@ create policy "Users read own asset values"
 grant select on public.asset_value_day to authenticated;
 grant all    on public.asset_value_day to service_role;
 
--- The Jita split of one type in effect at a moment: the midpoint of best bid
--- and best ask, one side when the book has one, null when nothing was
--- captured by then. Never a later price. One probe on the per-type btree.
+-- The Jita price of one type at a moment, guarded against one listing
+-- (migration 20261130071545, docs/asset-valuation.md): CCP's adjusted price in
+-- effect then (else its earliest version) clamped into that moment's Jita
+-- book — the median of best bid, adjusted price and best ask; the lower of ask
+-- and adjusted with no bid, the higher of bid and adjusted with no ask; the
+-- plain split when the type has no adjusted price. Null when nothing was
+-- captured by then. Never a later book.
 create or replace function public.asset_value_price(p_type_id bigint, p_at timestamptz)
 returns numeric
 language sql
@@ -8788,14 +8792,37 @@ stable
 set search_path to 'public'
 as $$
   select case
-           when m.buy_max is null then m.sell_min
-           when m.sell_min is null then m.buy_max
-           else (m.buy_max + m.sell_min) / 2
+           when a.ref is null then
+             case
+               when m.buy_max is null then m.sell_min
+               when m.sell_min is null then m.buy_max
+               else (m.buy_max + m.sell_min) / 2
+             end
+           when m.buy_max is null then least(m.sell_min, a.ref)
+           when m.sell_min is null then greatest(m.buy_max, a.ref)
+           else greatest(least(m.buy_max, m.sell_min), least(greatest(m.buy_max, m.sell_min), a.ref))
          end
-    from public.market_price_over_time m
-   where m.market = 'jita' and m.type_id = p_type_id and m.valid_from <= p_at
-   order by m.valid_from desc
-   limit 1
+    from (
+      select buy_max, sell_min
+        from public.market_price_over_time
+       where market = 'jita' and type_id = p_type_id and valid_from <= p_at
+       order by valid_from desc
+       limit 1
+    ) m
+    cross join lateral (
+      select coalesce(
+        (select r.adjusted_price::numeric
+           from public.market_adjusted_price_over_time r
+          where r.type_id = p_type_id and r.valid_from <= p_at and r.adjusted_price > 0
+          order by r.valid_from desc
+          limit 1),
+        (select r.adjusted_price::numeric
+           from public.market_adjusted_price_over_time r
+          where r.type_id = p_type_id and r.adjusted_price > 0
+          order by r.valid_from
+          limit 1)
+      ) as ref
+    ) a
 $$;
 
 revoke execute on function public.asset_value_price(bigint, timestamptz) from public, anon, authenticated;

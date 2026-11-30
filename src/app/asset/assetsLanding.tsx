@@ -70,7 +70,7 @@ export const AssetsLanding = ({ now, values, locations, owners, children }: Asse
       <section className={`${chart.panel} ${styles.valuation}`} aria-label="Total asset value over time">
         <div className={chart.panelHead}>
           <span className={chart.panelTitle}>Total value</span>
-          <span>daily · Jita split on the day · utc</span>
+          <span>daily · Jita price on the day, outliers clamped · utc</span>
           <span className={chart.spacer} />
           {latest?.total != null && (
             <>
@@ -119,8 +119,8 @@ export const AssetsLanding = ({ now, values, locations, owners, children }: Asse
         )}
         <div className={chart.panelFoot}>
           <span>
-            hangar, jobs (by % done, no fees), market orders, contracts and wallets · items at the Jita split that day ·
-            blueprints and unpriced items left out
+            hangar, jobs (by % done, no fees), market orders, contracts and wallets · items at CCP's adjusted price,
+            clamped into that day's Jita book · blueprints and unpriced items left out
           </span>
         </div>
       </section>

@@ -24,12 +24,12 @@ export type ValuePart = (typeof VALUE_PARTS)[number]
 export type ValueParts = Record<ValuePart, number>
 
 export const PART_LABEL: Record<ValuePart, string> = {
-  // Units × the day's Jita split.
+  // Units × the day's guarded Jita price (asset_value_price).
   hangar: 'Hangar',
   // Manufacturing and reaction jobs not yet delivered: (1 − done) × inputs +
   // done × output, at the same price. No install fees: those are spent.
   jobs: 'Industry jobs',
-  // Units left on sell orders at the split, plus the escrow held by buy orders.
+  // Units left on sell orders at that price, plus the escrow held by buy orders.
   market: 'Market orders',
   // Items in our outstanding exchanges and auctions, and the collateral of
   // couriers out of our hands.
