@@ -357,5 +357,9 @@ the 366-day read 14 s. The view's lateral probes still run as probes.
 | 1 Design note | ✅ this file, 2026-11-29 |
 | 2 Lab | ✅ 2026-11-29, "Lab result" above |
 | 3 Tests | ✅ `test/sql/ledger_sales.sql`, 2026-11-29 |
-| 4 PR, migration | PR A open; does not merge before gate 2 |
-| 5–9 | wait |
+| 4 PR, migration | ✅ PR A (#1360) and PR B (#1358) merged 2026-11-29 by the owner's decision, before gate 2. Migration `20261129054623` applied 2026-11-29 |
+| 5 Dry run | not applicable: no stored row, no backfill |
+| 6 Production check | ✅ 2026-11-30 00:15 UTC: one read of `/market` in the owner's browser with the flag on. The page shows the broker fee and the cost of each purchase and the fee totals. No "fees are not available" line. Purchases, 30 days: 1,069 trades, broker fees ≈ 152.6 M ISK, 1,027 trades without a fee (buys from a sell order pay none). Fees that no trade takes, 2026-09-01 to 2026-12-01: −1,454 M ISK |
+| 7 Rollback | `rollback-stage-3.sql`, tested in `test/sql/ledger_sales.sql` |
+| 8 Soak | 🔧 2026-11-30 → 2026-12-07 |
+| 9 Gate 3 | waits for the soak. To judge: the fee rule, and the unallocated broker fee below zero (−1,454 M ISK in the 90-day read: trades in the window take fees of orders placed before it) |
