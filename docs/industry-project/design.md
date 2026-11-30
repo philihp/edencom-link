@@ -399,13 +399,27 @@ PR so pilots re-auth once **(Q 10)**:
 | `esi-corporations.read_freelance_jobs.v1` | a director or Project Manager of the project's corporation | jobs, progress, every contributor |
 | `esi-characters.read_freelance_jobs.v1` | a pilot who calls | the pilot's sign-up, read at once from the pilot's side |
 
-Warnings, each with a link to `/account/registrations`:
+Warnings, each with a link to `/account/registrations`.
 
-- **Owner, on the list and on the project.** No character of the account
-  in the project's corporation has a token with the corporation scope, or
-  the last pull was refused for the role: "Contributions cannot be read.
-  Add the grant to a director of *corp*." Until then the page shows public
-  progress only.
+On `/industry/project` (the owner's rule, 2026-11-30), two notices. Each
+shows only to the account it is about, so it can name the characters:
+
+- **Character grant.** One or more characters of the account have no
+  token with `esi-characters.read_freelance_jobs.v1`: "We cannot read the
+  freelance jobs of 3 of your 7 characters", with their names. Every
+  account sees this, a pilot who only contributes included.
+- **Corporation grant.** Shown only when the account has a director
+  character (an altcorp, by the `corp-assets` proof). For each such
+  corporation where no character of the account holds a token with
+  `esi-corporations.read_freelance_jobs.v1`, or where the last
+  `corp-freelance-jobs` pull was refused for the role: "We cannot read the
+  freelance jobs of *corp*", with the director's name. An account with no
+  director character never sees it.
+
+On `/industry/project/[projectId]`:
+
+- **Owner.** The corporation notice for the project's corporation. Until
+  the grant is there, the page shows public progress only, with no names.
 - **Owner.** The account has no altcorp: a project can still be made, as a
   bill with no jobs.
 - **Pilot, in the call dialog.** No character has the industry jobs scope:
@@ -429,7 +443,7 @@ the `/industry` header strip and `industry.module.css`.
 - **New project** (one `.primary` button): blueprint, ME, runs, the
   altcorp (only when the account has more than one), a name. The bill
   shows below the form as the choices change, before the save.
-- The owner warning of section 9, when it applies.
+- The two grant notices of section 9, above the lists, when they apply.
 
 ### `/industry/project/[projectId]`
 
