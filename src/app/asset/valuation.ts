@@ -53,6 +53,20 @@ export type ValueRow = {
   unpricedTypes: number
 }
 
+// The corporations the chart counts: the user's altcorps, the ones a
+// character of theirs directs (src/app/structure/directors.ts, proved by a
+// corp-assets pull, which needs the Director role). RLS shows a
+// corporation's rows to every member, so a big corp that someone else directs
+// (GoonWaffe) would otherwise add its whole hangar to the user's worth.
+// A registration's rows always stay. Corporation owner ids are numeric
+// strings, registration ids are uuids.
+export const onlyAltCorps = (rows: readonly ValueRow[], directed: readonly (number | string)[]): ValueRow[] => {
+  const kept = new Set(map(String, directed as (number | string)[]))
+  return filter((r: ValueRow) => !isCorporationId(r.ownerId) || kept.has(r.ownerId), rows as ValueRow[])
+}
+
+const isCorporationId = (ownerId: string): boolean => /^\d+$/.test(ownerId)
+
 // An owner's whole worth that day: every part summed.
 export type OwnerValue = { ownerId: string; value: number; carried: boolean }
 

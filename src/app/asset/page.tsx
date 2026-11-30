@@ -13,7 +13,9 @@ import { AssetSearchForm } from './assetSearchForm'
 import styles from './assets.module.css'
 import { AssetsLanding } from './assetsLanding'
 import type { Location } from './assetsTable'
+import { fetchDirectorships } from '../structure/directors'
 import { fetchLocationSummary } from './locationSummary'
+import { onlyAltCorps } from './valuation'
 import { fetchValueRows } from './valueRows'
 
 const AssetsPage = async () => {
@@ -44,12 +46,15 @@ const Locations = async ({ supabase }: { supabase: SupabaseClient }) => {
   // joins the same batch as everything else the page needs.
   //
   // The valuation chart reads asset_value_day, one stored row per owner per
-  // day that the same extracts write (docs/asset-valuation.md).
+  // day that the same extracts write (docs/asset-valuation.md). It counts a
+  // corporation only when a character of the user's directs it (an altcorp).
   const now = Date.now()
-  const [summary, owners, values, { data: lastRun }, { data: mainCharacter }] = await Promise.all([
+  const [summary, owners, storedValues, directorships, { data: lastRun }, { data: mainCharacter }] = await Promise.all([
     fetchLocationSummary(supabase),
     fetchOwners(supabase),
     fetchValueRows(supabase, now),
+    // A corp-assets pull needs the Director role, so it is the proof.
+    fetchDirectorships(supabase, 'corp-assets'),
     supabase
       .from('heartbeat')
       .select('ended_at, run_url')
@@ -69,6 +74,10 @@ const Locations = async ({ supabase }: { supabase: SupabaseClient }) => {
       .maybeSingle(),
   ])
   const mainCharacterId = mainCharacter?.character_id ?? null
+  const values = onlyAltCorps(
+    storedValues,
+    map((d) => d.corporationId, directorships)
+  )
 
   // Tally stacks per location, split by the owner (character or corporation)
   // of each stack so the client can filter by owner.
