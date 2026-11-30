@@ -501,12 +501,13 @@ Design note: [stage-2.md](stage-2.md), written 2026-11-22. Lab and tests done
 ### Stage 3 — status
 
 Design note: [stage-3.md](stage-3.md), written 2026-11-29, during the two
-soaks. The lab build and the tests are permitted now. The migration does not
-merge before gate 2.
+soaks. The owner merged both PRs on 2026-11-29, before gate 2.
 
 | Step | State |
 | :--- | :---- |
 | 1 Design note | ✅ 2026-11-29 |
-| 2 Lab, 3 Tests | ✅ 2026-11-29 in PR A (the links, `ledger_sales()`, the fee-rule measurement: I-8 0 disagree, T1 99.9% exact, B1 88% of broker fee ISK on a trade since the order history starts); 🔧 PR B (net of fees on `/market`, behind the flag) |
-| 4 PR, migration | waits for gate 2 |
-| 5–9 | wait |
+| 2 Lab, 3 Tests | ✅ 2026-11-29 in PR A (the links, `ledger_sales()`, the fee-rule measurement: I-8 0 disagree, T1 99.9% exact, B1 88% of broker fee ISK on a trade since the order history starts); PR B (net of fees on `/market`, behind the flag) |
+| 4 PR, migration | ✅ #1358 and #1360 merged 2026-11-29 by the owner's decision, before gate 2 |
+| 6 Production check | ✅ 2026-11-30: `/market` with the flag on shows the fees, no error |
+| 8 Soak | 🔧 2026-11-30 → 2026-12-07 |
+| 9 Gate 3 | waits: the owner accepts the fee rule; judge the unallocated broker fee below zero |
