@@ -119,8 +119,9 @@ export const AssetsLanding = ({ now, values, locations, owners, children }: Asse
         )}
         <div className={chart.panelFoot}>
           <span>
-            hangar, jobs (by % done, no fees), market orders, contracts and wallets · items at CCP's adjusted price,
-            clamped into that day's Jita book · blueprints and unpriced items left out
+            hangar, jobs (inputs and install fee, turning into the product as each job runs), market orders, contracts
+            and wallets · items at CCP's adjusted price, clamped into that day's Jita book · blueprints and unpriced
+            items left out
           </span>
         </div>
       </section>

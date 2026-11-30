@@ -67,7 +67,9 @@ create table public.market_price_over_time (
 
 create table public.sde_published_type (
   type_id bigint primary key,
-  category_id bigint
+  category_id bigint,
+  name text,
+  group_id bigint
 );
 
 create table public.sde_blueprint_product (
@@ -81,6 +83,9 @@ create table public.sde_blueprint_product (
 create table public.character_industry_job_over_time (
   job_id bigint not null,
   registration_id uuid not null,
+  facility_id bigint not null default 60000001,
+  station_id bigint,
+  pause_date timestamptz,
   activity_id smallint not null,
   blueprint_id bigint not null,
   blueprint_type_id bigint not null,
@@ -98,6 +103,9 @@ create table public.character_industry_job_over_time (
 create table public.corp_industry_job_over_time (
   job_id bigint not null,
   corporation_id bigint not null,
+  facility_id bigint not null default 60000001,
+  station_id bigint,
+  pause_date timestamptz,
   activity_id smallint not null,
   blueprint_id bigint not null,
   blueprint_type_id bigint not null,
@@ -213,10 +221,54 @@ create table public.market_adjusted_price_over_time (
   is_current boolean not null
 );
 
+-- Where a job runs, for its bonuses and its fee (migration 20261130080258).
+create table public.corp_structure (
+  structure_id bigint primary key,
+  corporation_id bigint not null,
+  type_id bigint not null,
+  system_id bigint not null
+);
+
+create table public.corp_structure_rig (
+  structure_id bigint not null,
+  type_id bigint not null
+);
+
+create table public.universe_structure (
+  structure_id bigint primary key,
+  system_id bigint,
+  type_id bigint,
+  owner_corporation_id bigint
+);
+
+create table public.sde_station (
+  station_id bigint primary key,
+  system_id bigint
+);
+
+create table public.sde_kspace_system (
+  system_id bigint primary key,
+  security real
+);
+
+create table public.industry_system_index (
+  system_id bigint not null,
+  activity text not null,
+  cost_index real not null,
+  recorded_at timestamptz not null
+);
+
+create table public.user_settings (
+  user_id uuid primary key,
+  industry_tax_rate_own numeric(6, 5) not null default 0.001,
+  industry_tax_rate_public numeric(6, 5) not null default 0.01
+);
+
 \i supabase/migrations/20261126193342_asset_value_day.sql
 \i supabase/migrations/20261126202934_asset_value_day_parts.sql
 \i supabase/migrations/20261127091204_asset_value_day_owner_scope.sql
 \i supabase/migrations/20261130071545_asset_value_price_guard.sql
+\i supabase/migrations/20261130080258_asset_value_jobs.sql
 
 insert into public.registration values
   ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000aa', 98000001, 9001001),
@@ -275,8 +327,8 @@ insert into public.character_blueprint_over_time values (9001, 10, '2026-09-01T0
 
 insert into public.character_industry_job_over_time
   (job_id, registration_id, activity_id, blueprint_id, blueprint_type_id, runs, cost, status, start_date, end_date, completed_date, is_current, valid_from, valid_until) values
-  -- Two runs, 12th → 14th, still active, with a large fee that must not count.
-  (7001, '00000000-0000-0000-0000-000000000001', 1, 9001, 400, 2, 1e6, 'active',
+  -- Two runs, 12th → 14th, still active, a fee of 100.
+  (7001, '00000000-0000-0000-0000-000000000001', 1, 9001, 400, 2, 100, 'active',
    '2026-09-12T00:00:00Z', '2026-09-14T00:00:00Z', null, true, '2026-09-12T04:00:00Z', '2026-09-12T04:00:00Z'),
   -- One run, done at the end of the 2nd, delivered at noon on the 3rd.
   (7002, '00000000-0000-0000-0000-000000000001', 1, 9002, 400, 1, 100, 'delivered',
@@ -402,11 +454,11 @@ begin
   end if;
 
   -- Jobs. End of the 12th: job 7001 is half done. Its bill at ME 10 is
-  -- max(2, ceil(2 × 10 × 0.9)) = 18 Tritanium at 10 = 180; its output 2 × 1000.
-  -- Half of each: 1090. The fee is not counted. Job 7003 is the corporation's.
+  -- max(2, ceil(2 × 10 × 0.9)) = 18 Tritanium at 10 = 180, its fee 100, its
+  -- output 2 × 1000. Half of each: 140 + 1000. Job 7003 is the corporation's.
   select * into r from public.asset_value_day where registration_id = reg and utc_day = '2026-09-12';
-  if r.job_value <> 1090 or r.jobs <> 1 or r.unpriced_jobs <> 0 then
-    raise exception '12 Sep jobs: expected 1090 over one job, got %', row_to_json(r);
+  if r.job_value <> 1140 or r.jobs <> 1 or r.unpriced_jobs <> 0 then
+    raise exception '12 Sep jobs: expected 1140 over one job, got %', row_to_json(r);
   end if;
   -- End of the 2nd: job 7002 is done but not yet delivered, so its whole
   -- output counts (1000).
@@ -468,6 +520,135 @@ begin
   end;
 
   raise notice 'asset_value_day_compute: all assertions passed';
+end $$;
+
+-- ── Jobs: the smooth rule (migration 20261130080258) ───────────────────
+-- A third character, on its own account, in corporation 98000003, with
+-- declared tax rates of 0.2% own and 2% public.
+insert into public.registration values
+  ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-0000000000bb', 98000003, 9001003);
+insert into public.user_settings values ('00000000-0000-0000-0000-0000000000bb', 0.002, 0.02);
+
+-- Isogen (37) at 10 (book 9/11, adjusted 10); product 42, a medium T1 hull
+-- (group 26), at its split 2000. Blueprint 600 makes one 42 from 100 Isogen.
+insert into public.sde_published_type (type_id, category_id, name, group_id) values
+  (37, 4, 'Isogen', 18),
+  (42, 6, 'Medium hull', 26),
+  (35827, 65, 'Sotiyo', 1404),
+  (35825, 65, 'Raitaru', 1404),
+  (37146, 66, 'Standup M-Set Basic Medium Ship Manufacturing Efficiency II', 1708);
+insert into public.market_price_over_time (type_id, market, valid_from, valid_until, buy_max, sell_min, is_current) values
+  (37, 'jita', '2026-09-01T00:00:00Z', '2026-09-30T00:00:00Z', 9, 11, true),
+  (42, 'jita', '2026-09-01T00:00:00Z', '2026-09-30T00:00:00Z', 1900, 2100, true);
+insert into public.market_adjusted_price_over_time (type_id, valid_from, valid_until, adjusted_price, is_current) values
+  (37, '2026-09-01T00:00:00Z', '2026-09-30T00:00:00Z', 10, true);
+insert into public.sde_blueprint_product values (600, 1, 42, 1, '[{"typeID": 37, "quantity": 100}]');
+insert into public.character_blueprint_over_time values (9601, 10, '2026-09-01T00:00:00Z');
+
+-- Places: our Sotiyo in nullsec (-0.5) with a T2 medium-ship rig, index 5%;
+-- someone else's Raitaru and an NPC station in highsec (0.7), index 10%.
+insert into public.sde_kspace_system values (30000001, -0.5), (30000002, 0.7);
+insert into public.corp_structure values (1000000001, 98000003, 35827, 30000001);
+insert into public.corp_structure_rig values (1000000001, 37146);
+insert into public.universe_structure values (1000000002, 30000002, 35825, 98000099);
+insert into public.sde_station values (60000002, 30000002);
+insert into public.industry_system_index values
+  (30000001, 'manufacturing', 0.05, '2026-09-01T00:00:00Z'),
+  (30000002, 'manufacturing', 0.1, '2026-09-01T00:00:00Z');
+
+insert into public.character_industry_job_over_time
+  (job_id, registration_id, facility_id, activity_id, blueprint_id, blueprint_type_id, runs, cost, status,
+   start_date, end_date, pause_date, completed_date, is_current, valid_from, valid_until) values
+  -- 15th → 25th in our Sotiyo, no ESI cost.
+  (7101, '00000000-0000-0000-0000-000000000003', 1000000001, 1, 9601, 600, 1, null, 'active',
+   '2026-09-15T00:00:00Z', '2026-09-25T00:00:00Z', null, null, true, '2026-09-15T00:00:00Z', '2026-09-15T00:00:00Z'),
+  -- 15th → 25th in the NPC station, cost 50, paused on the 17th (p = 0.2).
+  (7102, '00000000-0000-0000-0000-000000000003', 60000002, 1, 9602, 600, 1, 50, 'paused',
+   '2026-09-15T00:00:00Z', '2026-09-25T00:00:00Z', '2026-09-17T00:00:00Z', null, true, '2026-09-15T00:00:00Z', '2026-09-15T00:00:00Z'),
+  -- A copy job: worth nothing.
+  (7103, '00000000-0000-0000-0000-000000000003', 60000002, 5, 9601, 600, 1, 50, 'active',
+   '2026-09-15T00:00:00Z', '2026-09-25T00:00:00Z', null, null, true, '2026-09-15T00:00:00Z', '2026-09-15T00:00:00Z'),
+  -- 15th → 16th in the Raitaru, no ESI cost, delivered at noon on the 20th.
+  (7104, '00000000-0000-0000-0000-000000000003', 1000000002, 1, 9602, 600, 1, null, 'delivered',
+   '2026-09-15T00:00:00Z', '2026-09-16T00:00:00Z', null, '2026-09-20T12:00:00Z', true, '2026-09-20T12:00:00Z', '2026-09-20T12:00:00Z'),
+  -- 15th → 25th in the NPC station, cost 10, cancelled on the 16th.
+  (7105, '00000000-0000-0000-0000-000000000003', 60000002, 1, 9602, 600, 1, 10, 'cancelled',
+   '2026-09-15T00:00:00Z', '2026-09-25T00:00:00Z', null, '2026-09-16T00:00:00Z', true, '2026-09-16T00:00:00Z', '2026-09-16T00:00:00Z');
+
+do $$
+declare
+  reg constant uuid := '00000000-0000-0000-0000-000000000003';
+  r record;
+  v numeric;
+begin
+  -- 7101 in the Sotiyo: 100 Isogen × 0.9 (ME 10) × 0.99 (role) × (1 − 0.024 × 2.1)
+  -- = 84.61 → 85 consumed, at 10 = 850. Fee from EIV 1000 (100 at adjusted
+  -- 10) × (0.05 × 0.95 + 0.002 own + 0.04) = 89.50. Output 2000.
+  select * into r from public.asset_value_jobs(reg, null, '2026-09-15T00:00:00Z') j where j.job_id = 7101;
+  if r.input_value <> 850 or r.fee <> 89.5 or r.fee_source <> 'estimated' or r.output_value <> 2000 then
+    raise exception '7101: expected inputs 850, estimated fee 89.50, output 2000, got %', row_to_json(r);
+  end if;
+  if r.done <> 0 or r.value <> 939.5 or r.status <> 'active' then
+    raise exception '7101 at p = 0: inputs + fee, got %', row_to_json(r);
+  end if;
+  select j.value into v from public.asset_value_jobs(reg, null, '2026-09-15T02:24:00Z') j where j.job_id = 7101;
+  if v <> 950.11 then
+    raise exception '7101 at p = 0.01: 0.99 × 939.5 + 0.01 × 2000 = 950.11, got %', v;
+  end if;
+  select j.value into v from public.asset_value_jobs(reg, null, '2026-09-23T00:00:00Z') j where j.job_id = 7101;
+  if v <> 1787.9 then
+    raise exception '7101 at p = 0.8: 0.2 × 939.5 + 0.8 × 2000 = 1787.90, got %', v;
+  end if;
+  select * into r from public.asset_value_jobs(reg, null, '2026-09-25T00:00:00Z') j where j.job_id = 7101;
+  if r.value <> 2000 or r.status <> 'ready' then
+    raise exception '7101 at p = 1: ready, its output, got %', row_to_json(r);
+  end if;
+
+  -- 7102, paused at p = 0.2, ESI cost 50, no bonuses in an NPC station.
+  select * into r from public.asset_value_jobs(reg, null, '2026-09-20T00:00:00Z') j where j.job_id = 7102;
+  if r.status <> 'paused' or r.done <> 0.2 or r.fee <> 50 or r.fee_source <> 'esi' or r.value <> 1240 then
+    raise exception '7102 paused: 0.8 × (1000 + 50) + 0.2 × 2000 = 1240, got %', row_to_json(r);
+  end if;
+
+  -- 7103, a copy: not a job the total values.
+  if exists (select 1 from public.asset_value_jobs(reg, null, '2026-09-20T00:00:00Z') j where j.job_id = 7103) then
+    raise exception 'a copy job must be worth nothing';
+  end if;
+
+  -- 7104 in someone else's Raitaru, half done: 99 consumed (role bonus, no
+  -- rig on record) = 990; fee 1000 × (0.1 × 0.97 + 0.02 public + 0.04) = 157.
+  select * into r from public.asset_value_jobs(reg, null, '2026-09-15T12:00:00Z') j where j.job_id = 7104;
+  if r.input_value <> 990 or r.fee <> 157 or r.value <> 1573.5 then
+    raise exception '7104 at p = 0.5: 0.5 × (990 + 157) + 0.5 × 2000 = 1573.50, got %', row_to_json(r);
+  end if;
+  -- Done, not yet delivered: ready, its output.
+  select * into r from public.asset_value_jobs(reg, null, '2026-09-18T00:00:00Z') j where j.job_id = 7104;
+  if r.status <> 'ready' or r.value <> 2000 then
+    raise exception '7104 ready: its output, got %', row_to_json(r);
+  end if;
+  -- Delivered: out of the jobs term.
+  if exists (select 1 from public.asset_value_jobs(reg, null, '2026-09-21T00:00:00Z') j where j.job_id = 7104) then
+    raise exception 'a delivered job must leave the jobs term';
+  end if;
+
+  -- 7105: running before its cancel, 0 after.
+  select j.value into v from public.asset_value_jobs(reg, null, '2026-09-15T12:00:00Z') j where j.job_id = 7105;
+  if v <> 1059.5 then
+    raise exception '7105 before the cancel: 0.95 × 1010 + 0.05 × 2000 = 1059.50, got %', v;
+  end if;
+  if exists (select 1 from public.asset_value_jobs(reg, null, '2026-09-17T00:00:00Z') j where j.job_id = 7105) then
+    raise exception 'a cancelled job must be worth nothing';
+  end if;
+
+  -- The day: end of the 17th. 7101 at p = 0.3 (0.7 × 939.5 + 600 = 1257.65),
+  -- 7102 paused (1240), 7104 ready (2000); 7103 and 7105 nothing.
+  perform public.asset_value_day_compute(reg, null, '2026-09-17', '2026-09-17');
+  select * into r from public.asset_value_day where registration_id = reg and utc_day = '2026-09-17';
+  if r.job_value <> 4497.65 or r.jobs <> 3 or r.unpriced_jobs <> 0 then
+    raise exception '17 Sep jobs: expected 4497.65 over three jobs, got %', row_to_json(r);
+  end if;
+
+  raise notice 'asset_value_jobs: all assertions passed';
 end $$;
 
 -- ── The price guard (migration 20261130071545) ─────────────────────────
