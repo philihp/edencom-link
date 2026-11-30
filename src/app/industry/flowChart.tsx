@@ -51,7 +51,7 @@ const orderOf = (id: string): number => {
 const nodeClass = (n: FlowNode): string =>
   n.id === 'src:lift'
     ? styles.flowNodeGain
-    : n.id === 'dst:loss'
+    : n.id === 'dst:loss' || n.id === 'src:fees'
       ? styles.flowNodeLoss
       : n.kind === 'job'
         ? styles.flowNodeJob
@@ -61,7 +61,8 @@ const linkClass = (l: { source: unknown; target: unknown }): string => {
   const source = (l.source as LaidNode).id
   const target = (l.target as LaidNode).id
   if (source === 'src:lift') return styles.flowLinkGain
-  if (target === 'dst:loss') return styles.flowLinkLoss
+  // The install fee is a cost, so it takes the loss colour too.
+  if (target === 'dst:loss' || source === 'src:fees') return styles.flowLinkLoss
   if (source === 'src:own' || target === 'dst:fedback') return styles.flowLinkFeedback
   if (source === 'src:pi') return styles.flowLinkPi
   return styles.flowLink
