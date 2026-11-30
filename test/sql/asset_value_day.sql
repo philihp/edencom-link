@@ -205,9 +205,18 @@ create table public.corp_contract_item (
   is_included boolean not null
 );
 
+create table public.market_adjusted_price_over_time (
+  type_id bigint not null,
+  valid_from timestamptz not null,
+  valid_until timestamptz not null,
+  adjusted_price double precision not null,
+  is_current boolean not null
+);
+
 \i supabase/migrations/20261126193342_asset_value_day.sql
 \i supabase/migrations/20261126202934_asset_value_day_parts.sql
 \i supabase/migrations/20261127091204_asset_value_day_owner_scope.sql
+\i supabase/migrations/20261130071545_asset_value_price_guard.sql
 
 insert into public.registration values
   ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000aa', 98000001, 9001001),
@@ -459,6 +468,64 @@ begin
   end;
 
   raise notice 'asset_value_day_compute: all assertions passed';
+end $$;
+
+-- ── The price guard (migration 20261130071545) ─────────────────────────
+-- CCP's adjusted price clamped into the Jita book. The types above have no
+-- adjusted price, so they keep the plain split.
+insert into public.market_price_over_time (type_id, market, valid_from, valid_until, buy_max, sell_min, is_current) values
+  -- An Epithal-like book: junk bids, one absurd ask.
+  (700, 'jita', '2026-09-01T00:00:00Z', '2026-09-30T00:00:00Z', 0.01, 1e9, true),
+  -- A tight book.
+  (701, 'jita', '2026-09-01T00:00:00Z', '2026-09-30T00:00:00Z', 90, 110, true),
+  -- Ask only.
+  (702, 'jita', '2026-09-01T00:00:00Z', '2026-09-30T00:00:00Z', null, 1e9, true),
+  -- Bid only.
+  (703, 'jita', '2026-09-01T00:00:00Z', '2026-09-30T00:00:00Z', 10, null, true),
+  -- Crossed: a bid in one region above an ask in another.
+  (704, 'jita', '2026-09-01T00:00:00Z', '2026-09-30T00:00:00Z', 250, 85, true);
+insert into public.market_adjusted_price_over_time (type_id, valid_from, valid_until, adjusted_price, is_current) values
+  (700, '2026-09-10T00:00:00Z', '2026-09-30T00:00:00Z', 1e6, true),
+  (701, '2026-09-05T00:00:00Z', '2026-09-10T00:00:00Z', 50, false),
+  (701, '2026-09-10T00:00:00Z', '2026-09-30T00:00:00Z', 100, true),
+  (702, '2026-09-01T00:00:00Z', '2026-09-30T00:00:00Z', 1e6, true),
+  (703, '2026-09-01T00:00:00Z', '2026-09-30T00:00:00Z', 20, true),
+  (704, '2026-09-01T00:00:00Z', '2026-09-30T00:00:00Z', 100, true),
+  -- Never an answer: a zero adjusted price is no reference.
+  (34, '2026-09-01T00:00:00Z', '2026-09-30T00:00:00Z', 0, true);
+
+do $$
+declare
+  at timestamptz := '2026-09-15T00:00:00Z';
+begin
+  if public.asset_value_price(700, at) <> 1e6 then
+    raise exception 'one absurd ask must not set the price, got %', public.asset_value_price(700, at);
+  end if;
+  if public.asset_value_price(700, '2026-09-05T00:00:00Z') <> 1e6 then
+    raise exception 'before the adjusted record, its earliest version stands in';
+  end if;
+  if public.asset_value_price(701, at) <> 100 then
+    raise exception 'an adjusted price inside the book is the price, got %', public.asset_value_price(701, at);
+  end if;
+  if public.asset_value_price(701, '2026-09-07T00:00:00Z') <> 90 then
+    raise exception 'the adjusted price in effect then, clamped to the bid, got %', public.asset_value_price(701, '2026-09-07T00:00:00Z');
+  end if;
+  if public.asset_value_price(702, at) <> 1e6 then
+    raise exception 'ask only: the lower of ask and adjusted';
+  end if;
+  if public.asset_value_price(703, at) <> 20 then
+    raise exception 'bid only: the higher of bid and adjusted';
+  end if;
+  if public.asset_value_price(704, at) <> 100 then
+    raise exception 'a crossed book is read with its ends sorted';
+  end if;
+  if public.asset_value_price(34, at) <> 10 then
+    raise exception 'no adjusted price: the plain split';
+  end if;
+  if public.asset_value_price(700, '2026-08-01T00:00:00Z') is not null then
+    raise exception 'no book captured yet: no price';
+  end if;
+  raise notice 'asset_value_price guard: all assertions passed';
 end $$;
 
 rollback;
