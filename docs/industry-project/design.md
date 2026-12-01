@@ -760,8 +760,7 @@ corporations with an open project.
 
 ## 12. Questions for the owner
 
-The owner answered these on 2026-11-30 and 2026-12-01. One part is not
-answered, 6 (b); there the build follows the recommendation.
+The owner answered all of these on 2026-11-30 and 2026-12-01.
 
 1. **Structure bonus.** Answered (philihp, 2026-12-01): the
    `eve-industry` npm module decides how the bonuses stack. The site gives
@@ -777,9 +776,10 @@ answered, 6 (b); there the build follows the recommendation.
 6. **Calls.** (a) Answered: a build keeps its lock until the industry job
    is delivered, then the lock is released; no 7-day hold. Still open:
    (c) Answered: when two builds are too many, the bar shows full and
-   the pilot who delivers first gets the credit. Still open: (b) a
-   pushed-out call stays on the page, struck through, until its pilot
-   changes it. Recommended: yes.
+   the pilot who delivers first gets the credit. (b) Answered: a call
+   that no longer fits "gets pushed out". The design reads this as: the
+   call stays on the page, struck through, with a "pushed out" mark,
+   until its pilot changes it. It reserves nothing.
 7. **Alts and altcorps.** Answered: a build by any character of the
    account, or by an altcorp of the account, counts for the call, and a
    delivery by any of its characters counts as the account's. The page
