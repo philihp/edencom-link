@@ -785,6 +785,5 @@ the owner says nothing against it.
     count, in the order the projects were made; (b) stock above that is
     allocated only by hand; (c) a need counts `max(delivered, allocated)`.
     Recommended: all three.
-15. **More blueprints.** The example names an Athanor. Widen the blueprint
-    list from "Keepstar, Sotiyo, titans" to every Upwell structure and
-    every titan? Recommended: yes; the bill code is the same.
+15. **More blueprints.** Answered (philihp, 2026-12-01): no. The list
+    stays the Keepstar, the Sotiyo and every titan.
