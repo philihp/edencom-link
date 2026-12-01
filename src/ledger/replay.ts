@@ -112,6 +112,9 @@ export type TypeTotals = {
   unitsOut: number
   // Units that went out of an empty pool (unknown cost, no cent).
   unitsUnsourced: number
+  // Those units at their Jita value (a job input) or their sale price (a
+  // sale), in ISK: where the unknown cost starts. A float, for the report.
+  unsourcedValue: number
   costIn: bigint
   costSold: bigint
   costGiven: bigint
@@ -165,6 +168,7 @@ const emptyTotals = (): TypeTotals => ({
   unitsIn: 0,
   unitsOut: 0,
   unitsUnsourced: 0,
+  unsourcedValue: 0,
   costIn: 0n,
   costSold: 0n,
   costGiven: 0n,
@@ -267,7 +271,7 @@ const takeAverage = (state: State, typeId: number, units: number): { taken: Take
 }
 
 // Take units out of the pool of a type. A short take (empty pool) is unknown.
-const takeOut = (state: State, method: Method, typeId: number, units: number): Taken => {
+const takeOut = (state: State, method: Method, typeId: number, units: number, unitValue: number | null): Taken => {
   const { taken, short } =
     method === 'fifo'
       ? takeFifo(state, state.fifo.get(typeId) ?? { lots: [], head: 0 }, units)
@@ -275,6 +279,7 @@ const takeOut = (state: State, method: Method, typeId: number, units: number): T
   const totals = totalsOf(state, typeId)
   totals.unitsOut += units
   totals.unitsUnsourced += short
+  totals.unsourcedValue += short * (unitValue ?? 0)
   totals.poolUnits -= units - short
   totals.poolCost -= taken.cost
   state.lines += Math.max(1, taken.slices)
@@ -289,7 +294,7 @@ const applyIn = (state: State, method: Method, e: InEvent) => {
 }
 
 const applyOut = (state: State, method: Method, e: OutEvent) => {
-  const taken = takeOut(state, method, e.typeId, e.units)
+  const taken = takeOut(state, method, e.typeId, e.units, e.units > 0 ? Number(e.revenue) / 100 / e.units : null)
   const totals = totalsOf(state, e.typeId)
   if (e.reason === 'sell') totals.costSold += taken.cost
   else totals.costGiven += taken.cost
@@ -312,7 +317,7 @@ const applyOut = (state: State, method: Method, e: OutEvent) => {
 const applyConsume = (state: State, method: Method, e: ConsumeEvent) => {
   const job = reduce(
     (acc, input: JobInput) => {
-      const taken = takeOut(state, method, input.typeId, input.units)
+      const taken = takeOut(state, method, input.typeId, input.units, input.weight)
       totalsOf(state, input.typeId).costConsumed += taken.cost
       // Weight each unit by its Jita value; with no price, by one.
       const w = input.weight !== null && input.weight > 0 ? input.weight : 1

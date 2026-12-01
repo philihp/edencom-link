@@ -72,6 +72,7 @@ test('a unit out of an empty pool is unknown and takes no cent', () => {
   assert.equal(r.sales[0].known, 4)
   assert.equal(r.sales[0].unknown, 6)
   assert.equal(r.types['34'].unitsUnsourced, 6)
+  assert.equal(r.types['34'].unsourcedValue, 30) // 6 units at the sale's 5.00 ISK
   assert.equal(r.types['34'].poolUnits, 0)
   assert.ok(unitsHold(r.types['34']))
   assert.ok(moneyHolds(r.types['34']))
@@ -132,6 +133,7 @@ test('a job output costs its inputs plus the fee, with their quality by value', 
   assert.equal(r.types['587'].costIn, 10250n)
   assert.equal(r.types['34'].costConsumed, 10000n)
   assert.equal(r.types['35'].unitsUnsourced, 100)
+  assert.equal(r.types['35'].unsourcedValue, 300)
   // Type 35 is worth 3 of every 4 ISK of the bill, and it had no source.
   assert.equal(r.sales[0].known, 0.5)
   assert.equal(r.sales[0].unknown, 1.5)
