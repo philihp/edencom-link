@@ -447,9 +447,13 @@ open         = max(0, R − D − Σ locked)       what anyone can still call
   falls for everyone else. A tentative call that no longer fits is
   **pushed out**: the row stays, the page shows it struck through with
   "only N still open", and the pilot can lower it or withdraw it **(Q 6)**.
-- When two builds together are more than `R − D`, the build job with the
-  earlier `start_date` is locked first. The later pilot's extra is shown
-  as surplus. The start date decides, not the time the site saw the job.
+- When builds together are more than `R − D` (Q 6c, answered): no build
+  is put before another. Every such call shows as "in build", the need's
+  bar shows full (`Σ locked` is drawn up to `R − D`), `open` is 0, and
+  the row says "over-built by N". The credit goes to the pilot who
+  delivers to the freelance job first; the job stops taking deliveries
+  when its count is full, so the later pilot keeps the surplus. Neither
+  the job start time nor the time of the call decides.
 - When the industry job goes to `delivered`, its units leave `locked` and
   go back to the tentative part of the call. The delivery to the freelance
   job then raises `C` and `D`. There is no hold between the two: until
@@ -751,8 +755,8 @@ corporations with an open project.
 
 ## 12. Questions for the owner
 
-The owner answered these on 2026-11-30 and 2026-12-01. Two parts are not
-answered, 6 (b) and 6 (c); there the build follows the recommendation.
+The owner answered these on 2026-11-30 and 2026-12-01. One part is not
+answered, 6 (b); there the build follows the recommendation.
 
 1. **Structure bonus.** Answered (philihp, 2026-12-01): the
    `eve-industry` npm module decides how the bonuses stack. The site gives
@@ -767,9 +771,10 @@ answered, 6 (b) and 6 (c); there the build follows the recommendation.
    linkable, shown with the reason.
 6. **Calls.** (a) Answered: a build keeps its lock until the industry job
    is delivered, then the lock is released; no 7-day hold. Still open:
-   (b) a pushed-out call stays on the page, struck through, until its
-   pilot changes it; (c) between two builds, the earlier job start wins.
-   Recommended: both.
+   (c) Answered: when two builds are too many, the bar shows full and
+   the pilot who delivers first gets the credit. Still open: (b) a
+   pushed-out call stays on the page, struck through, until its pilot
+   changes it. Recommended: yes.
 7. **Alts and altcorps.** Answered: a build by any character of the
    account, or by an altcorp of the account, counts for the call, and a
    delivery by any of its characters counts as the account's. The page
