@@ -70,6 +70,13 @@ const PER_CORPORATION_JOBS = [
 
 export const PER_CORPORATION_JOB_NAMES = PER_CORPORATION_JOBS.map(({ job }) => job)
 
+// corp-freelance-jobs is a corporation's job too, but it is not in the list
+// above on purpose: it is pulled only for a corporation with an open industry
+// project (docs/industry-project/design.md section 4), so a character add
+// must not start it. Its one on-demand door is the refresh button of a
+// project page (dispatchFreelanceJobs below).
+const FREELANCE_JOB = 'corp-freelance-jobs'
+
 // Account-wide batch jobs (they process every registration at once), dispatched
 // once per refresh with no character.
 export const ACCOUNT_JOBS = ['character-directory', 'universe-names'] as const
@@ -110,6 +117,7 @@ const JOB_WORKFLOWS: Record<string, () => Promise<(target?: OnDemandTarget) => P
   'market-adjusted-prices': async () => (await import('@/workflows/marketAdjustedPrices')).marketAdjustedPricesWorkflow,
   'market-depth': async () => (await import('@/workflows/marketDepth')).marketDepthWorkflow,
   'corp-structures': async () => (await import('@/workflows/corpStructures')).corpStructuresWorkflow,
+  [FREELANCE_JOB]: async () => (await import('@/workflows/corpFreelanceJobs')).corpFreelanceJobsWorkflow,
   'structure-directory': async () => (await import('@/workflows/structureDirectory')).structureDirectoryWorkflow,
   'public-contracts': async () => (await import('@/workflows/publicContracts')).publicContractsWorkflow,
 }
@@ -139,7 +147,8 @@ const loadAccountRegistrations = async (sudoSupabase: Sudo, userId: string): Pro
   }))
 }
 
-const isCorpScoped = (job: string) => (PER_CORPORATION_JOB_NAMES as readonly string[]).includes(job)
+const isCorpScoped = (job: string) =>
+  job === FREELANCE_JOB || (PER_CORPORATION_JOB_NAMES as readonly string[]).includes(job)
 
 const keyFor = (job: string, registrationId: string | null, corporationById: Map<string, number | null>) =>
   taskKey({
@@ -377,4 +386,64 @@ export const dispatchSingleJob = async (userId: string, job: string, character: 
   console.log(
     `[dispatchSingleJob] started ${job} for ${character?.name ?? 'account'} taskId=${inserted.id} run=${run.runId}`
   )
+}
+
+// The refresh button of an industry project page: pull the freelance jobs of
+// the project's corporation now. One task for the corporation, coalesced like
+// every on-demand job (pressed twice inside ten minutes, or while a run is
+// going, starts nothing). The target names the corporation and carries every
+// character there whose token has the freelance scope, on any account, so
+// forEachCorporation can fall back through them; with none, the run reads
+// the public listing. The task row needs a character of the caller's in the
+// corporation to stand for it. Uses the service role, so the caller must
+// already have checked that `userId` owns an open project of this
+// corporation.
+export type FreelanceDispatch = 'started' | 'covered' | 'no-character'
+
+export const dispatchFreelanceJobs = async (userId: string, corporationId: number): Promise<FreelanceDispatch> => {
+  const { sudoSupabase, groupRegistrationIdsByCorporation } = await import('@/supabase.js')
+  const now = Date.now()
+
+  const { data: members, error: membersError } = await sudoSupabase
+    .from('registration')
+    .select('id, name')
+    .eq('user_id', userId)
+    .eq('corporation_id', corporationId)
+    .order('name')
+    .limit(1)
+  if (membersError) throw membersError
+  const representative = (members ?? [])[0] as { id: string; name: string | null } | undefined
+  if (!representative) return 'no-character'
+
+  const account = await loadAccountRegistrations(sudoSupabase, userId)
+  const corporationById = new Map<string, number | null>(account.map((r) => [r.id, r.corporationId]))
+  const key = keyFor(FREELANCE_JOB, representative.id, corporationById)
+  const { kept } = coalesce([{ key }], await loadRecentTasks(sudoSupabase, userId, corporationById, now), now)
+  if (kept.length === 0) return 'covered'
+
+  const { SCOPE } = await import('@/jobs/corpFreelanceJobs.js')
+  const { byCorp } = await groupRegistrationIdsByCorporation([SCOPE])
+  const scoped = [...byCorp].find(([id]) => Number(id) === corporationId)?.[1] ?? []
+
+  const { data: inserted, error } = await sudoSupabase
+    .from('refresh_task')
+    .insert({
+      batch_id: randomUUID(),
+      user_id: userId,
+      job: FREELANCE_JOB,
+      registration_id: representative.id,
+      character_name: representative.name,
+    })
+    .select('id')
+    .single()
+  if (error) throw error
+
+  const run = await startJobWorkflow(FREELANCE_JOB, {
+    corporationId,
+    userId,
+    registrationIds: scoped as string[],
+    taskId: inserted.id,
+  })
+  console.log(`[dispatchFreelanceJobs] started corp ${corporationId} taskId=${inserted.id} run=${run.runId}`)
+  return 'started'
 }

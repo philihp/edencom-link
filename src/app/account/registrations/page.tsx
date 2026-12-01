@@ -192,7 +192,7 @@ const ColumnHead = ({
       {entry.label}
     </span>
     {sweep && <ColumnKick job={entry.job} label={entry.label} />}
-    {isOverdue(entry.job, newestRun(entities), undefined, reaches) ? (
+    {entry.onlyOnNeed !== true && isOverdue(entry.job, newestRun(entities), undefined, reaches) ? (
       <span className={styles.overdue} title="The previous scheduled fire didn't produce a run">
         overdue
       </span>

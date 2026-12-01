@@ -3,13 +3,22 @@
 // take freelance jobs from, and the Jita split of each need. Every read is on
 // the caller's cookie session, so RLS decides what comes back.
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { ascend, map, sortWith, uniq } from 'ramda'
+import { ascend, filter, groupBy, map, sortWith, uniq } from 'ramda'
 
 import { sdeSupabase } from '@/utils/supabase/sde'
 
 import { splitPrice } from '../lift'
+import { fetchGrantOverview } from '../../account/registrations/matrixData'
 import { fetchDirectorships } from '../../structure/directors'
 import type { Assumption } from './bill'
+import {
+  CORP_FREELANCE_SCOPE,
+  corporationAccess,
+  FREELANCE_JOB,
+  type Beat,
+  type CorporationAccess,
+  type FreelanceJob,
+} from './freelance'
 
 export type ProjectStatus = 'open' | 'done'
 
@@ -128,7 +137,9 @@ export const loadOwnProject = async (supabase: SupabaseClient, userId: string, i
 
 // ── Altcorps ───────────────────────────────────────────────────────────────
 
-export type Altcorp = { corporationId: number; name: string }
+// `directorRegistrationId` is the caller's own character that proved the
+// altcorp rule, so a notice about the corporation can name it.
+export type Altcorp = { corporationId: number; name: string; directorRegistrationId: string }
 
 type NameRow = { id: number | string; name: string }
 
@@ -153,10 +164,177 @@ const byName = sortWith<Altcorp>([ascend((a) => a.name.toLowerCase())])
 // the ones a character of the account directs (the altcorp rule, the same
 // proof /industry uses, and the one the table's write check repeats).
 export const loadAltcorps = async (supabase: SupabaseClient): Promise<Altcorp[]> => {
-  const corporationIds = map((g) => g.corporationId, await fetchDirectorships(supabase, 'corp-assets'))
-  const names = await corporationNames(supabase, corporationIds)
+  const directorships = await fetchDirectorships(supabase, 'corp-assets')
+  const names = await corporationNames(
+    supabase,
+    map((g) => g.corporationId, directorships)
+  )
   return byName(
-    map((corporationId) => ({ corporationId, name: corporationLabel(names, corporationId) }), corporationIds)
+    map(
+      (g): Altcorp => ({
+        corporationId: g.corporationId,
+        name: corporationLabel(names, g.corporationId),
+        directorRegistrationId: g.registrationId,
+      }),
+      directorships
+    )
+  )
+}
+
+// ── Freelance jobs ─────────────────────────────────────────────────────────
+
+type FreelanceRow = {
+  job_id: string
+  name: string
+  state: string
+  method: string | null
+  item_type_ids: Array<number | string> | null
+  item_group_ids: Array<number | string> | null
+  office_location_ids: Array<number | string> | null
+  progress_current: number | string
+  progress_desired: number | string
+  submission_multiplier: number | string | null
+  reward_per_contribution: number | string | null
+  expires_at: string | null
+  last_modified: string
+}
+
+const FREELANCE_COLUMNS =
+  'job_id, name, state, method, item_type_ids, item_group_ids, office_location_ids, progress_current, ' +
+  'progress_desired, submission_multiplier, reward_per_contribution, expires_at, last_modified'
+
+const numbers = (ids: Array<number | string> | null): number[] => map(Number, ids ?? [])
+
+const toFreelanceJob = (r: FreelanceRow): FreelanceJob => ({
+  jobId: r.job_id,
+  name: r.name,
+  state: r.state,
+  method: r.method,
+  itemTypeIds: numbers(r.item_type_ids),
+  itemGroupIds: numbers(r.item_group_ids),
+  officeLocationIds: numbers(r.office_location_ids),
+  progressCurrent: Number(r.progress_current),
+  progressDesired: Number(r.progress_desired),
+  submissionMultiplier: toNumber(r.submission_multiplier),
+  rewardPerContribution: toNumber(r.reward_per_contribution),
+  expiresAt: r.expires_at,
+  lastModified: r.last_modified,
+})
+
+// More active jobs than this in one corporation are not all shown.
+const ACTIVE_JOBS_LIMIT = 500
+
+// The active freelance jobs of a corporation, as the extract stored them
+// (corp-freelance-jobs). RLS answers only for a corporation that a character
+// of the caller's directs or manages; for any other it answers nothing.
+export const loadActiveFreelanceJobs = async (
+  supabase: SupabaseClient,
+  corporationId: number
+): Promise<FreelanceJob[]> => {
+  const { data, error } = await supabase
+    .from('corp_freelance_job')
+    .select(FREELANCE_COLUMNS)
+    .eq('corporation_id', corporationId)
+    .eq('state', 'Active')
+    .order('name')
+    .limit(ACTIVE_JOBS_LIMIT)
+    .returns<FreelanceRow[]>()
+  if (error) console.error(`[industry project] freelance jobs failed: ${error.message}`)
+  return map(toFreelanceJob, data ?? [])
+}
+
+// ── Access to a corporation's freelance jobs ───────────────────────────────
+
+export type OwnCharacter = { registrationId: string; name: string; corporationId: number | null }
+
+type RegistrationRow = { id: string; name: string | null; corporation_id: number | string | null }
+
+// The caller's characters (RLS: own rows only).
+export const loadOwnCharacters = async (supabase: SupabaseClient): Promise<OwnCharacter[]> => {
+  const { data } = await supabase.from('registration').select('id, name, corporation_id').returns<RegistrationRow[]>()
+  return map(
+    (r): OwnCharacter => ({
+      registrationId: r.id,
+      name: r.name ?? 'a character',
+      corporationId: r.corporation_id == null ? null : Number(r.corporation_id),
+    }),
+    data ?? []
+  )
+}
+
+type BeatRow = {
+  job: string
+  registration_id: string | null
+  corporation_id: number | string | null
+  ended_at: string
+  ok: boolean | null
+  error: string | null
+  skipped_reason: string | null
+}
+
+// The latest finished run of the freelance extract for each puller of each
+// of these corporations. The heartbeat policy shows the caller the rows of a
+// corporation one of their characters is in.
+const loadFreelanceBeats = async (
+  supabase: SupabaseClient,
+  corporationIds: readonly number[]
+): Promise<Record<string, Beat[]>> => {
+  const { data, error } = await supabase
+    .rpc('latest_heartbeats')
+    .eq('job', FREELANCE_JOB)
+    .in('corporation_id', [...corporationIds])
+    .returns<BeatRow[]>()
+  if (error) console.error(`[industry project] heartbeats failed: ${error.message}`)
+  const rows = (data ?? []) as BeatRow[]
+  return map(
+    (group: BeatRow[] | undefined) =>
+      map(
+        (r): Beat => ({
+          registrationId: r.registration_id,
+          endedAt: r.ended_at,
+          ok: r.ok,
+          error: r.error,
+          skippedReason: r.skipped_reason,
+        }),
+        group ?? []
+      ),
+    groupBy((r: BeatRow) => String(r.corporation_id), rows)
+  ) as Record<string, Beat[]>
+}
+
+// Our access to the freelance jobs of each of these corporations
+// (freelance.ts corporationAccess): from the grants of the caller's
+// characters there and from the last pulls. The grant read is the one the
+// registrations page makes (token scopes, on the service role, for the
+// caller's own registrations only).
+export const loadFreelanceAccess = async (
+  supabase: SupabaseClient,
+  userId: string,
+  corporationIds: readonly number[]
+): Promise<Record<number, CorporationAccess>> => {
+  const ids = uniq(corporationIds)
+  if (ids.length === 0) return {}
+  const [characters, beats] = await Promise.all([loadOwnCharacters(supabase), loadFreelanceBeats(supabase, ids)])
+  const { grantedByRegistration } = await fetchGrantOverview(
+    supabase,
+    userId,
+    map((c) => c.registrationId, characters)
+  )
+  const grantedIn = (corporationId: number): boolean =>
+    filter(
+      (c) =>
+        c.corporationId === corporationId &&
+        (grantedByRegistration.get(c.registrationId)?.has(CORP_FREELANCE_SCOPE) ?? false),
+      characters
+    ).length > 0
+  return Object.fromEntries(
+    map(
+      (corporationId): [number, CorporationAccess] => [
+        corporationId,
+        corporationAccess(grantedIn(corporationId), beats[String(corporationId)] ?? []),
+      ],
+      ids
+    )
   )
 }
 

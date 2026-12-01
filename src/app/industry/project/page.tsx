@@ -8,15 +8,26 @@ import { createClient } from '@/utils/supabase/server'
 import { establishedUser } from '../../account/lib/establishedUser'
 import industryStyles from '../industry.module.css'
 import { loadChoices } from './choices'
-import { corporationLabel, corporationNames, loadAltcorps, loadOwnProjects } from './load'
+import { accessNotice } from './freelance'
+import { GrantNotice } from './grantNotice'
+import {
+  corporationLabel,
+  corporationNames,
+  loadAltcorps,
+  loadFreelanceAccess,
+  loadOwnCharacters,
+  loadOwnProjects,
+} from './load'
 import { NewProjectForm } from './newProjectForm'
 import { ProjectTile } from './projectTile'
 import styles from './project.module.css'
 
 // /industry/project — the caller's group builds (docs/industry-project/
 // design.md section 10): one tile per project, and the form that makes one.
-// Stage 2 of the design: the owner's own projects and their bills. Nothing is
-// delivered yet, since no extract reads the freelance jobs; every bar is open.
+// Stage 3 of the design: the owner's own projects and their bills, and the
+// corporation grant warning (section 9) for each altcorp whose freelance jobs
+// we cannot read as a manager. Nothing is delivered yet, since no job is
+// linked to a need; every bar is open.
 
 const ProjectsPage = async () => {
   const supabase = await createClient()
@@ -30,10 +41,32 @@ const ProjectsPage = async () => {
     loadChoices(),
     loadAltcorps(supabase),
   ])
-  const [productNames, corpNames] = await Promise.all([
+  const [productNames, corpNames, access, characters] = await Promise.all([
     getSdeTypeNames(uniq(map((p) => p.productTypeId, projects))),
     corporationNames(supabase, uniq(chain((p) => (p.corporationId == null ? [] : [p.corporationId]), projects))),
+    loadFreelanceAccess(
+      supabase,
+      user.id,
+      map((a) => a.corporationId, altcorps)
+    ),
+    loadOwnCharacters(supabase),
   ])
+
+  // The corporation grant warning: one for each altcorp whose freelance jobs
+  // we cannot read as a manager, with the director that proves the altcorp.
+  // An account with no director character has no altcorp and sees none.
+  const notices = chain((altcorp) => {
+    const text = accessNotice(access[altcorp.corporationId] ?? { kind: 'pending' }, altcorp.name)
+    const director = characters.find((c) => c.registrationId === altcorp.directorRegistrationId)
+    return text == null
+      ? []
+      : [
+          {
+            corporationId: altcorp.corporationId,
+            text: director ? `${text} Your director there: ${director.name}.` : text,
+          },
+        ]
+  }, altcorps)
 
   return (
     <>
@@ -51,6 +84,14 @@ const ProjectsPage = async () => {
           </span>
         </div>
       </div>
+
+      {notices.length > 0 ? (
+        <div className={styles.notices}>
+          {notices.map((notice) => (
+            <GrantNotice key={notice.corporationId} text={notice.text} />
+          ))}
+        </div>
+      ) : null}
 
       <h2 className={styles.sectionTitle}>your projects</h2>
       {projects.length === 0 ? (

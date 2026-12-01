@@ -596,3 +596,47 @@ export const characterMercenaryDen = (access_token, characterID, denID) =>
     access_token,
     label: `mercenary-den ${characterID}/${denID}`,
   })
+
+// Freelance jobs (docs/industry-project/design.md section 4). Compatibility-date
+// endpoints with cursor pages: `after` is the cursor of the page before, and
+// '0' starts at the job that changed longest ago (the listing is ordered by
+// last_modified, oldest first). Each answers { cursor: { before, after }, … }.
+export const FREELANCE_PAGE_LIMIT = 100
+
+// A corporation's freelance jobs, public and ACL-protected: id, name, state,
+// last_modified, progress { current, desired }, reward { initial, remaining }.
+// Needs esi-corporations.read_freelance_jobs.v1 and the Project Manager role.
+export const corpFreelanceJobs = (access_token, corporationID, after = '0') =>
+  esiCompatJson(`/corporations/${corporationID}/freelance-jobs`, {
+    access_token,
+    params: { after, limit: FREELANCE_PAGE_LIMIT },
+    label: `freelance-jobs corp ${corporationID} after=${after}`,
+  })
+
+// Who signed up for one of the corporation's freelance jobs: character id,
+// name, state (Committed/Kicked/Resigned) and contributed progress. Same
+// scope and role as the listing.
+export const corpFreelanceJobParticipants = (access_token, corporationID, jobID, after = '0') =>
+  esiCompatJson(`/corporations/${corporationID}/freelance-jobs/${jobID}/participants`, {
+    access_token,
+    params: { after, limit: FREELANCE_PAGE_LIMIT },
+    label: `freelance-job participants ${corporationID}/${jobID} after=${after}`,
+  })
+
+// A corporation's PUBLIC freelance jobs, with no token: the listing shape, no
+// ACL-protected job and no participant.
+export const publicFreelanceJobs = (corporationID, after = '0') =>
+  esiCompatJson(`/freelance-jobs`, {
+    params: { corporation_id: corporationID, after, limit: FREELANCE_PAGE_LIMIT },
+    label: `freelance-jobs public corp ${corporationID} after=${after}`,
+  })
+
+// One freelance job in full: the listing fields plus details, configuration
+// (method and parameters), contribution and access_and_visibility. A public
+// job needs no token; an ACL-protected one needs the token of a participant
+// or of a manager of the corporation.
+export const freelanceJob = (jobID, access_token) =>
+  esiCompatJson(`/freelance-jobs/${jobID}`, {
+    access_token,
+    label: `freelance-job ${jobID}`,
+  })

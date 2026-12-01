@@ -30,7 +30,16 @@
 // only the characters holding a den (enumerateDenOwners) rather than everyone
 // with the scope; the on-demand path never sets it. Types are erased at compile
 // time, so importing this at a workflow file's top level is fine.
-export type OnDemandTarget = { registrationIds?: string[]; taskId?: string; denOwnersOnly?: boolean }
+// corporationId and userId are the corp-freelance-jobs target's: that job is
+// pulled for a corporation by name, since it can have no scoped character at
+// all (the public listing), and userId is the account that asked.
+export type OnDemandTarget = {
+  registrationIds?: string[]
+  taskId?: string
+  denOwnersOnly?: boolean
+  corporationId?: number
+  userId?: string | null
+}
 
 // Wrap a job run in refresh_task status tracking, preserving the retired queue
 // consumer's exact best-effort semantics: flip the row to running before the

@@ -1,9 +1,9 @@
 # Industry projects: a group build tracker
 
 Status: the owner accepted the design on 2026-12-01 and answered every
-question of section 12. Stage 1 (the two scopes) and stage 2 (projects
-and the bill) are built. A **(Q n)** mark in the text points to the
-question that settled that rule.
+question of section 12. Stage 1 (the two scopes), stage 2 (projects and
+the bill) and stage 3 (the freelance jobs extract) are built. A **(Q n)**
+mark in the text points to the question that settled that rule.
 
 Mock-ups: the "Industry projects" design canvas,
 https://claude.ai/artifact/LyTYFo291z6gvWtNnqN1b6 (private to the owner).
@@ -175,26 +175,59 @@ project, so the rule must not rest on the page alone.
 
 ## 4. Freelance jobs: the extract
 
-New job **`corp-freelance-jobs`**, in the per-corporation shape
+Built in stage 3. Job **`corp-freelance-jobs`**
+(`src/jobs/corpFreelanceJobs.js`, pure rules
+`src/jobs/freelanceJobFields.js`, tested), in the per-corporation shape
 (`forEachCorporation`, one step per corporation, role denial is a skip).
 
 - Scope `esi-corporations.read_freelance_jobs.v1`. A successful pull writes
   a `corp_job_access` row for `corp-freelance-jobs`, as every corp job
   does.
 - It runs only for corporations that have an **open project**. A
-  corporation with no project is never pulled. Hourly **(Q 9)**. A refresh
-  button on the project page starts the same workflow for that corporation
-  (coalesced, as every on-demand job is).
-- Per corporation: page the listing. For each job whose `last_modified`
-  changed since the stored row: get the detail and page the participants.
-  A job with no change costs no further call.
+  corporation with no project is never pulled. Hourly, at :16 **(Q 9)**.
+  The workflow's first step reads the open projects and makes one unit of
+  work for each corporation (`pullUnits`). A refresh button on the project
+  page starts the same workflow for that corporation (coalesced, as every
+  on-demand job is). The job has a column on `/account/registrations` and
+  no refresh button there, and it is not started when a character is
+  added.
+- Per corporation: page the listing from its start (cursor pages of 100,
+  ordered by `last_modified`, oldest first; a page shorter than 100 is the
+  end). A job row is written only when its listing row changed. The detail
+  is read only when the job's `last_modified` moved since the stored detail
+  (`detail_modified`). A job with no change costs no further call and no
+  write.
+- **Participants.** For a job that is not active, the same rule
+  (`participants_modified`). For an **active** job the participants are
+  read on every run: a pilot who signs up and delivers nothing may not move
+  the job's `last_modified`, and the sign-up is what a call needs (section
+  7). This is one call for each active job each hour.
 - A job is written in place (its facts are fixed at creation; progress and
   state are overwritten). A participant row is written only when
-  `contributed` or `state` changed. Nothing is deleted.
-- Fallback with no manager token: the public listing shows the
-  corporation's public jobs and their progress, but no participants. The
-  page then shows progress per job and no names, and the owner sees the
-  warning (section 9).
+  `contributed`, `state` or the name changed. Nothing is deleted.
+- **Rate limit.** The listing and the participants route share one ESI
+  group, `corp-freelance-job`: 300 tokens in 15 minutes for each character,
+  and a good answer costs 2. A run spends at most 60 calls on them for one
+  corporation. What does not fit waits for the next run: active jobs first,
+  then the jobs that changed last. The detail route is in the public group
+  (12,000 tokens) and has its own cap of 100 for each run.
+- **Fallback with no manager token.** When no character of the corporation
+  holds the grant, or every one that does was refused for the role, the
+  run reads the **public** listing with no token: the corporation's public
+  jobs and their progress, no ACL-protected job and no participant. Its
+  heartbeat names the corporation and no character, which is how a reader
+  tells it from a manager's pull. The page then shows progress with no
+  names, and the owner sees the warning (section 9).
+- **Not done yet.** The listing is read whole on every run. A stored
+  cursor (ESI gives one, and a later call with it answers only what changed
+  since) is the next step if a corporation's history grows past a few
+  pages. It needs one more column or table, so it waits for a need.
+- **Not verified.** How ESI words the refusal for a missing Project Manager
+  role on these routes. `isRoleDenial` reads the body of a 403 for "role".
+  If the words differ, the pull is recorded as a failure in place of a
+  skip: the public fallback still runs and the owner still sees a warning,
+  with the error text in place of the role sentence. To check with the
+  first real refusal.
 
 Tables (service-role writes):
 
@@ -202,31 +235,45 @@ Tables (service-role writes):
 corp_freelance_job (
   job_id uuid primary key,
   corporation_id bigint not null,
-  name text, state text, method text,
+  name text, state text,
+  progress_current bigint, progress_desired bigint,
+  reward_initial numeric, reward_remaining numeric,
+  last_modified timestamptz,
+  -- from the detail
+  method text,
   item_type_ids bigint[], item_group_ids bigint[],   -- from the DeliverItem parameters
   office_location_ids bigint[],
-  progress_current bigint, progress_desired bigint,
-  submission_multiplier numeric,
-  reward_initial numeric, reward_remaining numeric, reward_per_contribution numeric,
+  submission_multiplier numeric, reward_per_contribution numeric,
   participant_limit bigint, acl_protected boolean,
-  creator_character_id bigint,
+  creator_character_id bigint, creator_name text,
   created_at timestamptz, expires_at timestamptz, finished_at timestamptz,
-  last_modified timestamptz, observed_at timestamptz
+  detail_modified timestamptz,          -- the last_modified the stored detail belongs to
+  participants_modified timestamptz,    -- the same for the participant rows; null: never read
+  observed_at timestamptz
 )
 
 corp_freelance_job_participant (
   job_id uuid references corp_freelance_job,
-  character_id bigint, name text,
-  contributed bigint, state text,
-  observed_at timestamptz,
+  character_id bigint,
+  corporation_id bigint,                -- the job's, copied for the policy
+  name text, state text, contributed bigint,
+  first_observed_at timestamptz, observed_at timestamptz,
   primary key (job_id, character_id)
 )
 ```
 
-RLS: an account reads the rows of a corporation for which one of its
-registrations has the `corp_job_access` row (`corp-freelance-jobs`). This
-is the line the structure fuel policy uses. Everyone else reads through
-the project page, on the service role, after the share check.
+A count that JSON cannot hold exactly is cut to the largest exact integer:
+a job with no real target has a desired progress of
+999,999,999,999,999,999.
+
+RLS: an account reads the rows of a corporation that one of its
+characters, in the corporation today, can manage: a `corp_job_access` row
+for `corp-freelance-jobs` (Project Manager or Director) or for
+`corp-assets` (Director, the altcorp proof of the project's write check).
+The second job is there so that a project owner reads the rows of the
+public listing before a character of theirs holds the freelance grant.
+Everyone else reads through the project page, on the service role, after
+the share check.
 
 Units: `delivered = progress_current / submission_multiplier`. In every
 real job read so far the multiplier is 1.
@@ -546,7 +593,9 @@ PR so pilots re-auth once **(Q 10)**:
 Warnings, each with a link to `/account/registrations`.
 
 On `/industry/project` (the owner's rule, 2026-11-30), two notices. Each
-shows only to the account it is about, so it can name the characters:
+shows only to the account it is about, so it can name the characters. The
+corporation notice is built (stage 3). The character notice comes with the
+calls (stage 7), since nothing reads the character scope before then:
 
 - **Character grant.** One or more characters of the account have no
   token with `esi-characters.read_freelance_jobs.v1`: "We cannot read the
@@ -559,6 +608,15 @@ shows only to the account it is about, so it can name the characters:
   `corp-freelance-jobs` pull was refused for the role: "We cannot read the
   freelance jobs of *corp*", with the director's name. An account with no
   director character never sees it.
+
+How the corporation notice is decided (`corporationAccess` in
+`src/app/industry/project/freelance.ts`, tested): in one run a corporation
+gets a manager's pull or the public pull, so the newest good heartbeat says
+which of the two we have now. A manager's: no notice. The public one, or
+none: "no character of yours in it grants…" when no character of the
+account in the corporation holds the scope, else the refusal for the role
+or the failure that the newest pull with a token recorded. A grant with no
+pull yet is not a warning.
 
 On `/industry/project/[projectId]`:
 
@@ -729,7 +787,11 @@ Each is one PR. Each leaves the site working.
    `bill.ts`, both pages for the owner only, with the product image and
    the component icons. No ESI.
 3. **The extract.** `corp-freelance-jobs`, its two tables, the workflow,
-   the cron entry, the owner warning, the "not linked" list.
+   the cron entry, the owner warning, the "not linked" list. Built: no job
+   is linked yet, so the list holds every active job of the corporation,
+   each with what stage 4 will do with it (one type on the bill: can be
+   linked; an item group, several types, not a delivery, a type that is
+   not on the bill: the reason).
 4. **Binding and contributions.** The binding tables, the auto-bind
    function and its SQL test, the bind dialog, progress on each need, the
    contributor list with portraits, the overall bar (delivered and open
