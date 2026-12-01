@@ -88,6 +88,14 @@ large this is.
   other types. The owner's rule: an input comes from a buy in Jita or
   C-J6MT, a contract (bought or given), or rarely a find; a raw mineral with
   no source could have been mined, so the Jita split is its cost.
+- **D. Way C from the start of the Jita price record** (2026-12-01). The
+  replay starts at 2026-08-16 09:00 UTC, so every price is exact. Opening
+  stock at the Jita split of the start: the asset versions held then, the
+  items in open sell orders and open contracts of the group (in escrow, so
+  not in the asset list), and the output of jobs installed before the start
+  and delivered after it. Blueprints are left out. After the start, the rule
+  of way C. The report splits COGS into record, opening estimate and unknown
+  origin, by month.
 
 ### The two methods
 
@@ -199,6 +207,7 @@ and the owner can choose "receivables only".
 | 3 Tests | ✅ `test/ledgerReplay.test.ts` (the replay, the mapping, Units, Money, I-6) |
 | 9 Gate 4 | waits for the owner. Known cost is 23% to 37% of sales value (53% with estimates), below the 60% line, so the recommendation is stop for inventory |
 | 9a Way C | ✅ 2026-12-01, on the owner's request at gate 4: 99.7% of sales value gets a cost, but 58% to 65% of COGS is an unknown-origin estimate, and 90% of that estimate is priced before the Jita record starts (2026-08-16). [measurements.md](measurements.md) "Way C" |
+| 9b Way D | ✅ 2026-12-01: from 2026-08-16, COGS is 31% to 33% from the record, 62% to 64% opening estimate (27% in November), 5.4% to 5.6% unknown origin; most of that would go with a structure and rig bonus on the bill. [measurements.md](measurements.md) "Way D" |
 
 ### What the lab changed in this note
 
@@ -217,3 +226,11 @@ and the owner can choose "receivables only".
   (`src/ledger/replay.ts`), with `foundAt` and `originClass` in
   `src/ledger/replayEvents.ts`. Each lot and sale carries its estimated cost
   by class, so the report can split COGS by where the cost comes from.
+- Way D found three gaps at the start of a replay: items in sell orders and
+  in contracts are in escrow, not in the asset list, and a job that runs
+  over the start delivers output with no source. A stored run that starts
+  at a time must add all three to its opening stock.
+- The bill has no structure or rig bonus, so the replay takes about 5% too
+  much input (`--material-factor` tests it). A stored run needs the rig
+  and structure of each job (`corp_structure_rig`, as `asset_value_jobs()`
+  reads them).

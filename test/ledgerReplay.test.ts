@@ -399,3 +399,15 @@ test('originClass sorts minerals, other raw inputs and the rest', () => {
   assert.equal(originClass(428, 4), 'other') // intermediate reaction product
   assert.equal(originClass(null, null), 'other')
 })
+
+test('opening stock carries its estimated cost as the opening part', () => {
+  const events: ReplayEvent[] = [
+    { kind: 'in', source: 'opening', id: 'o', at: T(1), typeId: 34, units: 10, cost: 2000n, basis: 'estimate' },
+    buy('b1', T(2), 34, 10, 1000n),
+    sell('s1', T(3), 34, 15, 9000n),
+  ]
+  const r = replay(events, 'fifo')
+  assert.equal(r.sales[0].parts.opening, 2000)
+  assert.equal(r.sales[0].cost, 2500n)
+  assert.equal(replay(events, 'average').sales[0].parts.opening, 1500)
+})

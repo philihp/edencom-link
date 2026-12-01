@@ -101,14 +101,21 @@ export type Quality = { known: number; estimate: number; unknown: number }
 // of each class inside a lot, a job or a sale.
 export const ORIGIN_CLASSES = ['mineral', 'raw', 'other'] as const
 export type OriginClass = (typeof ORIGIN_CLASSES)[number]
-export type Parts = { mineral: number; raw: number; other: number }
-const NO_PARTS: Parts = { mineral: 0, raw: 0, other: 0 }
+// `opening` is the estimated cost of opening stock (an `estimate` in event).
+export type Parts = { opening: number; mineral: number; raw: number; other: number }
+const NO_PARTS: Parts = { opening: 0, mineral: 0, raw: 0, other: 0 }
 const addParts = (a: Parts, b: Parts): Parts => ({
+  opening: a.opening + b.opening,
   mineral: a.mineral + b.mineral,
   raw: a.raw + b.raw,
   other: a.other + b.other,
 })
-const scaleParts = (p: Parts, f: number): Parts => ({ mineral: p.mineral * f, raw: p.raw * f, other: p.other * f })
+const scaleParts = (p: Parts, f: number): Parts => ({
+  opening: p.opening * f,
+  mineral: p.mineral * f,
+  raw: p.raw * f,
+  other: p.other * f,
+})
 
 // The way C lookup: the Jita split (ISK a unit) of units of a type that went
 // out of an empty pool at `at`, the class of the type, and the rule that set
@@ -399,7 +406,8 @@ const takeOut = (
 // ── events ─────────────────────────────────────────────────────────────────
 
 const applyIn = (state: State, method: Method, e: InEvent) => {
-  putIn(state, method, e.typeId, e.units, e.cost, qualityOf(e.basis))
+  const parts = e.basis === 'estimate' ? { ...NO_PARTS, opening: Number(e.cost) } : NO_PARTS
+  putIn(state, method, e.typeId, e.units, e.cost, qualityOf(e.basis), parts)
   state.lines += 1
 }
 

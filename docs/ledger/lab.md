@@ -129,8 +129,12 @@ in a call, with a pause, stopped on the first error. It keeps them in
 `lab/ledger-copy/stage4-public.json`, so a second run reads nothing from
 production.
 
-`measure` runs six replays: ways A, B and C, each with FIFO and moving
-average. For way C it first replays way A to find the units that go out of
+`measure` runs eight replays: ways A, B, C and D, each with FIFO and moving
+average. Way D starts at 2026-08-16 09:00 UTC; its opening stock reads the
+asset versions, the sell orders and the contracts open at that time.
+`--trace <type id>` prints the way D events of one type with the running
+units to stderr. `--material-factor <f>` (a test only) makes every job take
+f of its bill. For ways C and D it first replays way A to find the units that go out of
 an empty pool and the time each was found, then reads the Jita split at those
 times (with the `exact` flag of `market_price_at()`) and the SDE group and
 category of those types with the anon key, into the same cache file.

@@ -199,10 +199,99 @@ What this means for gate 4: way C gives a cost to 99.7% of sales value, but
 book from after the time found. The margins of the sample are therefore
 only as good as the Jita split of the inputs.
 
+### Way D (2026-12-01): way C from the start of the Jita price record
+
+Asked at gate 4 after way C. Way D starts at **2026-08-16 09:00 UTC**, the
+first whole hour after the first Jita capture (08:03 UTC), so every price is
+exact. Events before the start are not replayed, and sales before it are
+out of scope (930.75 B ISK of sales value is in scope). After the start, the
+rule of way C applies; a unit found before the start is priced at the start
+(rule "start").
+
+**Opening stock** (marked "opening estimate", at the Jita split of the start
+hour; 948.0 B ISK, 2,624 types; blueprints are left out, because a copy
+would take the price of the original):
+
+- the asset versions held at the start;
+- **the items in open sell orders** (220,343 units of 70 types; character
+  orders only, the copy has no corporation orders);
+- **the items in open contracts** issued by the group (87 units of 3 types);
+- **work in progress**: 128 jobs installed before the start and delivered
+  after it. Their output goes in at delivery, at the Jita split of the start
+  (75.0 B ISK).
+
+The first run of way D had only the asset versions. Then the unknown origin
+of "all other types" was 26.1% of COGS. The three additions took it to
+1.7%: items in a sell order or a contract are in escrow and are not in the
+asset list, and the output of a job that ran over the start had no source.
+These are gaps in the start of the replay, not finds.
+
+1. **Cost of goods sold by source** (FIFO / moving average):
+
+   | | FIFO | Moving average |
+   | :-- | --: | --: |
+   | COGS | 885.4 B | 881.9 B |
+   | From the record | 30.6% | 32.6% |
+   | Opening estimate | 64.0% | 61.8% |
+   | Unknown origin after the start | 5.4% | 5.6% |
+   | of which raw minerals | 0.0% | 0.0% |
+   | of which other raw inputs | 3.8% | 3.9% |
+   | of which all other types | 1.7% | 1.7% |
+
+   **How fast the opening estimate leaves the pool** (share of the month's
+   COGS, FIFO; moving average within 6 points):
+
+   | Month | From the record | Opening estimate | Unknown origin |
+   | :-- | --: | --: | --: |
+   | 2026-08 (from the 16th) | 1.3% | 98.7% | 0.0% |
+   | 2026-09 | 7.8% | 91.3% | 0.9% |
+   | 2026-10 | 37.1% | 53.8% | 9.1% |
+   | 2026-11 | 64.5% | 27.0% | 8.5% |
+
+   The opening share falls by about half each month after September. Hulls
+   and components take longest (they leave through long build chains).
+2. **Prices before the record:** 0.0% of the fill cost (87.8 B ISK, 656
+   fills); 1 of 3,768 opening types.
+3. **Unknown origin after the start, all other types** (the 20 largest are
+   in the report below). The top 5, and why they have no source row:
+   - **Crystalline Carbonide Armor Plate** (2.0 B), **Photon
+     Microprocessor** (1.8 B), **Photonic Metamaterials** (1.4 B) and
+     **Crystalline Carbonide** (1.0 B, 5th by ISK after a blueprint):
+     intermediates and components made by our own jobs. The replay takes
+     the bill after ME but **with no structure or rig bonus** (the copy has
+     no rigs), so it takes more input than the job used. For Crystalline
+     Carbonide the replayed pool goes further below the asset snapshot each
+     month: 6 M units on 2026-09-20, 8 M on 2026-10-01 (4.3 M replayed,
+     12.7 M held), 18 M on 2026-11-20. A
+     test with every bill at 95% (`--material-factor 0.95`, a stand-in for
+     the bonuses) takes the unknown origin of all other types from 1.7% to
+     0.3% of COGS and removes these types from the top 20.
+   - **Avalanche Blueprint** (1.1 B, 1 unit): a blueprint copy made by a
+     copy job (activity 5, not replayed) in a corporation outside the
+     group, and sold by contract. Blueprints are also left out of the
+     opening stock.
+   - After them: an Ansiblex Jump Bridge (1.0 B, 1 unit, no asset arrival
+     in the copy) and the moon materials of the reactions (Neo Mercurite,
+     Hexite, Thulium Hafnite), which are the same bonus effect one step
+     down.
+4. **Margin sample** (the 20 types of way C, sales after the start): in the
+   report below, with the opening and unknown-origin shares of each cost.
+   Ragnarok has no sale after the start. Of the other 19, 10 have a
+   negative FIFO margin. The hulls and components that sold soon after the
+   start have 90% to 100% of their cost from the opening estimate.
+5. **Checks:** Units and Money hold for 2,684 of 2,684 types in both runs,
+   and I-6 gives the same checksum. Unit agreement (I-13): 46.6%, 51.1% and
+   69.1% of sales value at 1%, 2% and 5% (way A: 26.3%, 33.7%, 41.9%).
+
+What this means for gate 4: from 2026-08-16, the cost is 31% to 33% from
+the record and 62% to 64% from an exact opening estimate, and the opening
+share falls each month (27% in November). The unknown origin is 5.4% to
+5.6%, and most of it would go with a structure and rig bonus on the bill.
+
 ### The lab report
 
-The output of `pnpm run ledger-lab-stage4 -- measure` on 2026-12-01 (ways A,
-B and C), as it was printed. The checksums are new, because each sale now
+The output of `pnpm run ledger-lab-stage4 -- measure` on 2026-12-01 (ways A
+to D), as it was printed. The checksums are new, because each sale now
 carries its estimate parts.
 
 #### Known cost
@@ -215,6 +304,8 @@ carries its estimate parts.
 | B average | 1609.23 B | 30.7% | 22.0% | 47.3% |
 | C fifo | 1609.23 B | 30.9% | 68.9% | 0.3% |
 | C average | 1609.23 B | 37.1% | 62.6% | 0.3% |
+| D fifo | 930.75 B | 27.9% | 72.1% | 0.0% |
+| D average | 930.75 B | 30.2% | 69.8% | 0.0% |
 
 ##### By channel
 
@@ -232,6 +323,10 @@ carries its estimate parts.
 | C fifo contract | 604.31 B | 35.5% | 64.4% | 0.1% |
 | C average market | 1004.92 B | 30.4% | 69.2% | 0.4% |
 | C average contract | 604.31 B | 48.3% | 51.6% | 0.1% |
+| D fifo market | 526.63 B | 13.2% | 86.8% | 0.0% |
+| D fifo contract | 404.12 B | 47.0% | 52.9% | 0.1% |
+| D average market | 526.63 B | 14.7% | 85.3% | 0.0% |
+| D average contract | 404.12 B | 50.3% | 49.6% | 0.1% |
 
 ##### By month (FIFO)
 
@@ -263,11 +358,11 @@ carries its estimate parts.
 
 Share of sales value in types that agree (FIFO; units do not depend on the method):
 
-| Limit | Way A | Way B | Way C |
-| :-- | --: | --: | --: |
-| 1% | 26.3% | 19.2% | 26.3% |
-| 2% | 33.7% | 19.3% | 33.9% |
-| 5% | 41.9% | 26.5% | 42.1% |
+| Limit | Way A | Way B | Way C | Way D |
+| :-- | --: | --: | --: | --: |
+| 1% | 26.3% | 19.2% | 26.3% | 46.6% |
+| 2% | 33.7% | 19.3% | 33.9% | 51.1% |
+| 5% | 41.9% | 26.5% | 42.1% | 69.1% |
 
 The 50 types with most sales value (way B, limit 2%):
 
@@ -522,6 +617,92 @@ Cost put in by the fill: 1,256,235.8 M (raw minerals 153,702.0 M, other raw inpu
 | Mackinaw | 22,180.8 M | 23,763.3 M | -1,582.5 M | 66.4% | 23,503.8 M | -1,323.0 M | 63.8% | 0.0% |
 | Vargur | 22,013.9 M | 21,954.2 M | 59.7 M | 57.0% | 21,915.4 M | 98.5 M | 58.1% | 0.0% |
 
+#### Way D: way C from the start of the Jita price record
+
+Start 2026-08-16T09:00:00.000Z. Opening stock: 2624 of 3768 types held (the rest are blueprints or have no price), 948,007.9 M; 1 opening prices before the record. Of it, open sell orders: 220343 units of 70 types; open contracts: 87 units of 3 types. Work in progress (jobs installed before the start): 128 jobs, 75,044.7 M at delivery.
+Fills by rule: FIFO asset 616 (83,001.3 M), event 1 (1,031.6 M), start 39 (3,794.3 M); moving average asset 616 (83,001.3 M), event 1 (1,031.6 M), start 39 (3,794.3 M).
+Fill cost at an inexact (earliest) price: FIFO 0.0% of 87,827.2 M; moving average 0.0% of 87,827.2 M.
+
+##### Share of sales value
+
+| Run | Sales value | All cost from the record | In part from estimates | Some units with no cost |
+| :-- | --: | --: | --: | --: |
+| D fifo | 930.75 B | 0.1% | 99.9% | 0.0% |
+| D average | 930.75 B | 0.0% | 100.0% | 0.0% |
+| D fifo 2026-08 | 101.99 B | 0.1% | 99.7% | 0.3% |
+| D fifo 2026-09 | 279.56 B | 0.0% | 100.0% | 0.0% |
+| D fifo 2026-10 | 322.40 B | 0.0% | 100.0% | 0.0% |
+| D fifo 2026-11 | 226.81 B | 0.2% | 99.8% | 0.0% |
+| D average 2026-08 | 101.99 B | 0.0% | 99.7% | 0.3% |
+| D average 2026-09 | 279.56 B | 0.0% | 100.0% | 0.0% |
+| D average 2026-10 | 322.40 B | 0.0% | 100.0% | 0.0% |
+| D average 2026-11 | 226.81 B | 0.0% | 100.0% | 0.0% |
+
+##### Cost of goods sold, by where the cost comes from
+
+| Run | COGS | From the record | Opening estimate | Unknown origin | Raw minerals | Other raw inputs | All other types |
+| :-- | --: | --: | --: | --: | --: | --: | --: |
+| D fifo | 885,397.4 M | 30.6% | 64.0% | 5.4% | 0.0% | 3.8% | 1.7% |
+| D average | 881,946.3 M | 32.6% | 61.8% | 5.6% | 0.0% | 3.9% | 1.7% |
+| D fifo 2026-08 | 98,798.9 M | 1.3% | 98.7% | 0.0% | 0.0% | 0.0% | 0.0% |
+| D fifo 2026-09 | 274,433.6 M | 7.8% | 91.3% | 0.9% | 0.0% | 0.4% | 0.5% |
+| D fifo 2026-10 | 298,132.3 M | 37.1% | 53.8% | 9.1% | 0.0% | 5.6% | 3.5% |
+| D fifo 2026-11 | 214,032.7 M | 64.5% | 27.0% | 8.5% | 0.0% | 7.3% | 1.3% |
+| D average 2026-08 | 98,506.6 M | 1.6% | 98.4% | 0.0% | 0.0% | 0.0% | 0.0% |
+| D average 2026-09 | 270,710.5 M | 12.7% | 85.7% | 1.6% | 0.0% | 0.9% | 0.7% |
+| D average 2026-10 | 299,615.9 M | 38.6% | 52.9% | 8.6% | 0.0% | 5.2% | 3.4% |
+| D average 2026-11 | 213,113.4 M | 63.6% | 27.3% | 9.1% | 0.0% | 7.7% | 1.4% |
+
+##### Unknown origin after the start, all other types: the 20 largest
+
+| Type id | Type | Units filled | Cost filled |
+| :-- | :-- | --: | --: |
+| 11545 | Crystalline Carbonide Armor Plate | 296099 | 1,987.4 M |
+| 11541 | Photon Microprocessor | 51726 | 1,762.9 M |
+| 33359 | Photonic Metamaterials | 155434 | 1,444.4 M |
+| 81054 | Avalanche Blueprint | 1 | 1,052.1 M |
+| 16670 | Crystalline Carbonide | 13220750 | 1,049.2 M |
+| 35841 | Ansiblex Jump Bridge | 1 | 1,031.6 M |
+| 17317 | Fermionic Condensates | 15876 | 750.5 M |
+| 11556 | Pulse Shield Emitter | 21405 | 695.7 M |
+| 57484 | Genetic Structure Repairer | 122 | 689.6 M |
+| 57481 | Genetic Lock Preserver | 122 | 657.4 M |
+| 57474 | Radar-FTL Interlink Communicator | 7 | 635.7 M |
+| 57464 | Isotropic Neofullerene Beta-6 | 485 | 619.7 M |
+| 57465 | Isotropic Neofullerene Gamma-9 | 556 | 591.1 M |
+| 11553 | Oscillator Capacitor Unit | 16435 | 571.7 M |
+| 30309 | Graphene Nanoribbons | 16675 | 563.8 M |
+| 57476 | Magnetometric-FTL Interlink Communicator | 7 | 546.9 M |
+| 16681 | Nanotransistors | 149127 | 533.9 M |
+| 57463 | Isotropic Neofullerene Alpha-3 | 484 | 508.0 M |
+| 16680 | Phenolic Composites | 530296 | 472.7 M |
+| 57485 | Genetic Mutation Inhibitor | 122 | 463.9 M |
+
+##### Margin sample (way D; the 20 types of the way C sample)
+
+| Type | Revenue net of fees | Cost FIFO | Margin FIFO | Opening share FIFO | Unknown-origin share FIFO | Cost average | Margin average | Opening share average | Unknown-origin share average |
+| :-- | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| Hydrogen Fuel Block | 127,661.8 M | 114,873.6 M | 12,788.2 M | 46.9% | 0.6% | 114,895.0 M | 12,766.8 M | 45.8% | 0.6% |
+| Ishtar | 118,912.9 M | 128,430.7 M | -9,517.8 M | 51.2% | 4.8% | 126,189.0 M | -7,276.1 M | 49.7% | 4.8% |
+| Ragnarok | 0.0 M | 0.0 M | 0.0 M | – | – | 0.0 M | 0.0 M | – | – |
+| Ladar-FTL Interlink Communicator | 38,975.6 M | 33,845.4 M | 5,130.2 M | 42.1% | 25.2% | 33,950.1 M | 5,025.5 M | 42.8% | 25.8% |
+| Radar-FTL Interlink Communicator | 42,301.0 M | 35,855.7 M | 6,445.3 M | 38.0% | 26.6% | 36,102.3 M | 6,198.7 M | 38.7% | 26.8% |
+| Gravimetric-FTL Interlink Communicator | 37,560.8 M | 33,776.3 M | 3,784.5 M | 51.1% | 20.2% | 34,036.6 M | 3,524.2 M | 50.4% | 19.3% |
+| Phoenix Navy Issue | 44,407.4 M | 40,979.9 M | 3,427.5 M | 99.7% | 0.0% | 40,979.9 M | 3,427.5 M | 99.7% | 0.0% |
+| Standup L-Set Reactor Efficiency II | 58,720.0 M | 66,819.3 M | -8,099.3 M | 6.9% | 0.0% | 66,878.3 M | -8,158.3 M | 6.4% | 0.0% |
+| Magnetometric-FTL Interlink Communicator | 33,892.2 M | 30,959.2 M | 2,933.0 M | 57.7% | 21.6% | 30,993.4 M | 2,898.8 M | 57.4% | 20.2% |
+| Aeon | 42,914.2 M | 43,493.8 M | -579.6 M | 89.0% | 1.8% | 42,540.6 M | 373.6 M | 83.2% | 3.9% |
+| Deluge | 20,231.6 M | 20,797.0 M | -565.5 M | 82.3% | 0.4% | 20,719.5 M | -487.9 M | 79.3% | 0.5% |
+| Phoenix | 17,416.6 M | 18,368.0 M | -951.4 M | 100.0% | 0.0% | 18,368.0 M | -951.4 M | 100.0% | 0.0% |
+| Neurolink Protection Cell | 31,071.8 M | 30,417.8 M | 654.1 M | 90.5% | 1.2% | 30,839.7 M | 232.1 M | 88.1% | 1.4% |
+| Enhanced Neurolink Protection Cell | 34,750.0 M | 34,317.0 M | 433.0 M | 49.3% | 3.4% | 33,561.1 M | 1,188.9 M | 35.1% | 4.3% |
+| G-O Trigger Neurolink Conduit | 13,160.0 M | 13,682.9 M | -522.9 M | 97.6% | 0.5% | 13,662.4 M | -502.4 M | 97.2% | 0.5% |
+| Hulk | 12,870.5 M | 14,083.1 M | -1,212.6 M | 70.9% | 1.9% | 13,976.7 M | -1,106.3 M | 68.4% | 3.2% |
+| U-C Trigger Neurolink Conduit | 17,183.2 M | 15,824.4 M | 1,358.8 M | 98.7% | 0.0% | 16,418.6 M | 764.6 M | 96.9% | 0.0% |
+| Nidhoggur | 3,743.0 M | 4,382.0 M | -639.0 M | 100.0% | 0.0% | 4,382.0 M | -639.0 M | 100.0% | 0.0% |
+| Mackinaw | 5,691.0 M | 6,172.2 M | -481.2 M | 82.6% | 4.9% | 6,173.4 M | -482.4 M | 82.5% | 5.2% |
+| Vargur | 8,083.9 M | 8,221.3 M | -137.4 M | 66.3% | 2.5% | 8,166.6 M | -82.7 M | 63.6% | 1.2% |
+
 #### Run
 
 | Events (way B) | Count |
@@ -536,14 +717,16 @@ Cost put in by the fill: 1,256,235.8 M (raw minerals 153,702.0 M, other raw inpu
 
 | Run | Events | Time (ms) | Peak lots | Entries | Lines | Units check | Money check | I-6 |
 | :-- | --: | --: | --: | --: | --: | --: | --: | :-- |
-| A fifo | 29005 | 57 | 4793 | 29005 | 103092 | 809/809 | 809/809 | same checksum |
-| A average | 29005 | 41 | 648 | 29005 | 90903 | 809/809 | 809/809 | same checksum |
-| B fifo | 33986 | 85 | 9772 | 33986 | 113662 | 3859/3859 | 3859/3859 | same checksum |
-| B average | 33986 | 63 | 3774 | 33986 | 100865 | 3859/3859 | 3859/3859 | same checksum |
-| C fifo | 29005 | 100 | 4794 | 29005 | 119387 | 809/809 | 809/809 | same checksum |
-| C average | 29005 | 73 | 648 | 29005 | 107198 | 809/809 | 809/809 | same checksum |
+| A fifo | 29005 | 40 | 4793 | 29005 | 103092 | 809/809 | 809/809 | same checksum |
+| A average | 29005 | 33 | 648 | 29005 | 90903 | 809/809 | 809/809 | same checksum |
+| B fifo | 33986 | 88 | 9772 | 33986 | 113662 | 3859/3859 | 3859/3859 | same checksum |
+| B average | 33986 | 58 | 3774 | 33986 | 100865 | 3859/3859 | 3859/3859 | same checksum |
+| C fifo | 29005 | 94 | 4794 | 29005 | 119387 | 809/809 | 809/809 | same checksum |
+| C average | 29005 | 79 | 648 | 29005 | 107198 | 809/809 | 809/809 | same checksum |
+| D fifo | 14089 | 25 | 5861 | 14089 | 43986 | 2684/2684 | 2684/2684 | same checksum |
+| D average | 14089 | 24 | 2638 | 14089 | 39660 | 2684/2684 | 2684/2684 | same checksum |
 
-Total measure time 4.8 s.
-Checksums: A fifo 9ed32ab946a7, A average aca33ecaebb3, B fifo 00a408b1c307, B average 4798ab04a411, C fifo ab62b9022722, C average 4791bc3202c0.
+Total measure time 5.8 s.
+Checksums: A fifo 1d45bbbb6109, A average 2b290375f372, B fifo 025ca4b4ef68, B average 1bdee93e3aab, C fifo b136c6123109, C average b34c43b849a3, D fifo 93c0542a9521, D average 2e24df595d12.
 Gross sold (the same in each run): 1609233144934.88 ISK.
 
