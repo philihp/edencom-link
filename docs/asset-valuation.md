@@ -48,14 +48,36 @@ For one owner (a registration, or a corporation) and one UTC day:
 - A day that ends before the price record begins (Tritanium's first Jita
   capture) is skipped, never stored as zero, so the chart has no false crash.
 
-- **Industry jobs** (manufacturing and reactions) installed and not yet
-  delivered at the moment: `(1 − done) × inputs + done × output`, where `done`
-  is the share of the job's duration passed. The inputs are the SDE bill at
-  the blueprint's ME with the lift rounding (reactions ME 0), the output the
-  product × runs, both at the same price. **No install fee**: it is spent. A
-  job counts until its completed date (a delivered job's output is back in
-  the hangar), once for the corporation when both extracts list it, and not at
-  all when a line has no price (`unpriced_jobs`).
+- **Industry jobs** (manufacturing and reactions), `asset_value_jobs()`:
+  `(1 − p) × (inputs + fee) + p × output`, where `p` is the share of the
+  job's duration passed, kept in [0, 1], and stopped at `pause_date` while
+  paused. Inputs leave the hangar and the fee leaves the wallet at install,
+  so net worth stays flat on install and a profitable job climbs in a
+  straight line while it runs.
+  - **inputs**: what the job consumed: each line of the SDE bill after the
+    blueprint's ME, the structure's role bonus (engineering complex
+    building, refinery reacting: 1%), and the best fitted material rig that
+    covers the product (T1 2%, T2 2.4%) times the system's security
+    multiplier (highsec ×1, lowsec ×1.9, nullsec and wormholes ×2.1), with
+    the game's rounding. Rig coverage is the vendored eveship.fit table,
+    copied into `industry_material_rig` (`test/industryMaterialRig.test.ts`
+    keeps them equal). Only structures we scan have rigs on record.
+  - **output**: runs × units per run (SDE) at the price.
+  - **fee**: ESI's `cost`. When it is null, `EIV × (cost index × hull bonus
+    + facility tax + 4% SCC)`: EIV is the ME0 bill at CCP's adjusted price
+    at install, the index the system's at install. The facility tax is 0.25%
+    in an NPC station, else the account's own rate (`/settings/tax`) in a
+    structure of one of the owner's corporations, else its public rate.
+  - By status at the moment: running or paused, the rule; ready (done, not
+    delivered), the output; delivered, out (the output is in the hangar);
+    cancelled or reverted, out (EVE returns neither materials nor fee). A
+    job is out from its `completed_date`, so a past day before the cancel
+    still counts it as running.
+  - Copying, invention and research: 0 from install to delivery.
+  - A job both extracts list counts once, for the corporation. A job whose
+    product or a material has no price is left out and counted
+    (`unpriced_jobs`). Inputs and output take the moment's price; the rule
+    in TypeScript is `src/app/asset/jobValue.ts` (tested).
 - **Market orders** open at the moment (character orders; a corp order is
   filed under the character that placed it): a sell order's units left at the
   price (not its asking price), a buy order's escrow.
@@ -87,8 +109,9 @@ Service role only. Recompute, never increment: a re-run replaces the day.
   this ships, again after migration `20261126202934` (the jobs, orders,
   contracts and wallet parts), which leaves the earlier rows at zero for
   those parts, again after `20261127091204` (a moved item counted for
-  the owner that gave it), and again after `20261130071545` (the price
-  guard against one listing).
+  the owner that gave it), again after `20261130071545` (the price
+  guard against one listing), and again after `20261130080258` (jobs
+  with their fee and real inputs).
 
 ## The page
 
