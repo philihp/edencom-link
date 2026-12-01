@@ -119,6 +119,10 @@ const ORDER_VERSION = [
   'valid_until',
 ]
 
+const ASSET_VERSION = ['item_id', 'type_id', 'quantity', 'is_singleton', 'is_current', 'valid_from', 'valid_until']
+
+const BLUEPRINT_VERSION = ['item_id', 'type_id', 'material_efficiency', 'is_current', 'valid_from', 'valid_until']
+
 // The registration rows of the account: the first read, which finds the
 // owners. Only the ids; no names.
 export const REGISTRATION_COLUMNS = ['id', 'character_id', 'corporation_id', 'is_main'] as const
@@ -180,6 +184,40 @@ export const TABLES: readonly TableSpec[] = [
     partition: 'registration',
     keys: ['id'],
   },
+  // Stage 4 (docs/ledger/stage-4.md "The copy"): the asset versions of the
+  // two hangars, with no place and no name; the mining ledger; the blueprint
+  // versions, for the ME of the blueprint of each job. `id` is copied only
+  // as the keyset key.
+  {
+    table: 'character_asset_version',
+    columns: ['id', 'registration_id', ...ASSET_VERSION],
+    partition: 'registration',
+    keys: ['id'],
+  },
+  {
+    table: 'corp_asset_version',
+    columns: ['id', 'corporation_id', ...ASSET_VERSION],
+    partition: 'corporation',
+    keys: ['id'],
+  },
+  {
+    table: 'character_mining',
+    columns: ['registration_id', 'date', 'solar_system_id', 'type_id', 'quantity'],
+    partition: 'registration',
+    keys: ['date', 'solar_system_id', 'type_id'],
+  },
+  {
+    table: 'character_blueprint_over_time',
+    columns: ['id', 'registration_id', ...BLUEPRINT_VERSION],
+    partition: 'registration',
+    keys: ['id'],
+  },
+  {
+    table: 'corp_blueprint_over_time',
+    columns: ['id', 'corporation_id', ...BLUEPRINT_VERSION],
+    partition: 'corporation',
+    keys: ['id'],
+  },
 ]
 
 // A corporation has seven wallet divisions, 1 to 7.
@@ -208,18 +246,29 @@ export const valuesOf = (spec: TableSpec, row: Record<string, unknown>): Record<
   spec.columns === 'raw' ? { doc: row } : row
 
 // The keyset filter for the page after `last`, as one of the two forms
-// PostgREST takes: a `gt` on one key, or an `or` filter for two keys,
-// `a > A or (a = A and b > B)`. Null for the first page.
+// PostgREST takes: a `gt` on one key, or an `or` filter for more keys,
+// `a > A or (a = A and (b > B or (b = B and c > C)))`. Null for the first page.
 export type Keyset = { gt: [string, string | number] } | { or: string } | null
+
+// The inner terms of the `or` filter for keys [first, ...rest].
+const keysetTerms = (keys: readonly string[], last: Record<string, unknown>): string => {
+  const [first, ...rest] = keys
+  const value = String(last[first])
+  if (rest.length === 0) return `${first}.gt.${value}`
+  const tail = rest.length === 1 ? keysetTerms(rest, last) : `or(${keysetTerms(rest, last)})`
+  return `${first}.gt.${value},and(${first}.eq.${value},${tail})`
+}
 
 export const keysetAfter = (keys: readonly string[], last: Record<string, unknown> | null): Keyset => {
   if (last === null) return null
-  const [first, second] = keys
-  if (second === undefined) return { gt: [first, last[first] as string | number] }
-  const a = String(last[first])
-  const b = String(last[second])
-  return { or: `${first}.gt.${a},and(${first}.eq.${a},${second}.gt.${b})` }
+  const [first] = keys
+  if (keys.length === 1) return { gt: [first, last[first] as string | number] }
+  return { or: keysetTerms(keys, last) }
 }
+
+// The pages a partition of `rows` rows takes: a full last page is followed
+// by one empty page.
+export const pagesOf = (rows: number, pageSize = 1000): number => Math.floor(rows / pageSize) + 1
 
 // The psql script that loads a copy into the lab schema: one `\copy` for each
 // file, registration first. `dir` is where src/ledger/labCopy.ts wrote them.
