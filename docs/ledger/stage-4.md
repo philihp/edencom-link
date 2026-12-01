@@ -182,6 +182,20 @@ and the owner can choose "receivables only".
 | Step | State |
 | :--- | :---- |
 | 1 Design note | ✅ this file, 2026-11-30 |
-| 2 Lab | not started. The copy needs the account id from the owner |
-| 3 Tests | not started |
-| 9 Gate 4 | waits for the report |
+| 2 Lab | ✅ 2026-12-01: copy of 2,846 pages (not narrowed), report in [measurements.md](measurements.md) "Stage 4" |
+| 3 Tests | ✅ `test/ledgerReplay.test.ts` (the replay, the mapping, Units, Money, I-6) |
+| 9 Gate 4 | waits for the owner. Known cost is 23% to 37% of sales value (53% with estimates), below the 60% line, so the recommendation is stop for inventory |
+
+### What the lab changed in this note
+
+- A contract item with no Jita book (a supercarrier or titan hull) takes the
+  Chancellor `hull_price` when the price of the contract is divided over its
+  items, as the app does.
+- PI exports are not replayed: their types come from asset places, and the
+  copy has no place. The report gives the export tax total only.
+- `setup` turns the contract documents into typed tables with keys
+  (`ledger_lab.s4_contract*`): one query over 1.5 million item documents
+  took minutes.
+- The report adds the known share by channel (market, contract) and "where
+  the unknown cost starts": the types that went out of an empty pool, by
+  value.

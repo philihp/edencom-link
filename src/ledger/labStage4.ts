@@ -44,7 +44,16 @@ import {
 
 import { splitPrice } from '../app/industry/lift.ts'
 import { formatCents } from './money.ts'
-import { checkAll, poolUnitsOf, replay, type Method, type ReplayEvent, type ReplayResult, type Sale } from './replay.ts'
+import {
+  checkAll,
+  poolUnitsOf,
+  replay,
+  type Method,
+  type ReplayEvent,
+  type ReplayResult,
+  type Sale,
+  type TypeTotals,
+} from './replay.ts'
 import {
   eventsOf,
   priceKey,
@@ -122,61 +131,81 @@ const tradesOf = (url: string): TradeRow[] => {
 }
 
 // Each contract once (a contract can be in several tables of the copy), with
-// its current status and its items. Only item exchanges and auctions.
-const CONTRACTS_SQL = `
+// its current status and its items. Only item exchanges and auctions that
+// finished, with a party in the group (contractSide decides the rest).
+// Each contract once (a contract can be in several tables of the copy), with
+// its current status and its items, as typed tables with indexes. The copy
+// keeps contracts as JSON documents; reading 1.5 million item documents in
+// one query with a join on the JSON took minutes, so `setup` makes these.
+export const CONTRACT_TABLES_SQL = `
+create table ledger_lab.s4_contract as
+select distinct on ((doc->>'contract_id')::bigint)
+       (doc->>'contract_id')::bigint as contract_id,
+       doc->>'type' as type,
+       coalesce((doc->>'for_corporation')::boolean, false) as for_corporation,
+       (doc->>'issuer_id')::bigint as issuer_id,
+       (doc->>'issuer_corporation_id')::bigint as issuer_corporation_id,
+       nullif((doc->>'acceptor_id')::bigint, 0) as acceptor_id,
+       doc->>'price' as price,
+       doc->>'reward' as reward,
+       doc->>'date_accepted' as date_accepted,
+       doc->>'date_completed' as date_completed
+from (
+  select doc, 1 as pref from ledger_lab.raw_corp_contract
+  union all
+  select doc, 2 from ledger_lab.raw_character_contract
+) x
+where doc->>'type' in ('item_exchange', 'auction')
+order by (doc->>'contract_id')::bigint, pref;
+alter table ledger_lab.s4_contract add primary key (contract_id);
+create table ledger_lab.s4_contract_status as
+select distinct on ((doc->>'contract_id')::bigint) (doc->>'contract_id')::bigint as contract_id, doc->>'status' as status
+from (
+  select doc from ledger_lab.raw_character_contract_status_over_time
+  union all
+  select doc from ledger_lab.raw_corp_contract_status_over_time
+) s
+where (doc->>'is_current')::boolean
+order by (doc->>'contract_id')::bigint, (doc->>'valid_from')::timestamptz desc;
+alter table ledger_lab.s4_contract_status add primary key (contract_id);
+create table ledger_lab.s4_contract_item as
+select distinct on ((doc->>'contract_id')::bigint, (doc->>'record_id')::bigint)
+       (doc->>'contract_id')::bigint as contract_id, (doc->>'record_id')::bigint as record_id,
+       (doc->>'type_id')::bigint as type_id, (doc->>'quantity')::bigint as quantity,
+       (doc->>'is_included')::boolean as is_included
+from (
+  select doc from ledger_lab.raw_character_contract_item
+  union all
+  select doc from ledger_lab.raw_corp_contract_item
+) i
+order by (doc->>'contract_id')::bigint, (doc->>'record_id')::bigint;
+alter table ledger_lab.s4_contract_item add primary key (contract_id, record_id);`
+
+// The finished item exchanges and auctions with a party in the group
+// (contractSide decides the rest).
+const contractsSql = (g: GroupRow) => `
 with c as (
-  select distinct on ((doc->>'contract_id')::bigint) doc
-  from (
-    select doc, 1 as pref from ledger_lab.raw_corp_contract
-    union all
-    select doc, 2 from ledger_lab.raw_character_contract
-  ) x
-  where doc->>'type' in ('item_exchange', 'auction')
-  order by (doc->>'contract_id')::bigint, pref
-),
-st as (
-  select distinct on ((doc->>'contract_id')::bigint) (doc->>'contract_id')::bigint as contract_id, doc->>'status' as status
-  from (
-    select doc from ledger_lab.raw_character_contract_status_over_time
-    union all
-    select doc from ledger_lab.raw_corp_contract_status_over_time
-  ) s
-  where (doc->>'is_current')::boolean
-  order by (doc->>'contract_id')::bigint, (doc->>'valid_from')::timestamptz desc
-),
-items as (
-  select distinct on ((doc->>'contract_id')::bigint, (doc->>'record_id')::bigint)
-         (doc->>'contract_id')::bigint as contract_id, (doc->>'record_id')::bigint as record_id, doc
-  from (
-    select doc from ledger_lab.raw_character_contract_item
-    union all
-    select doc from ledger_lab.raw_corp_contract_item
-  ) i
-  order by (doc->>'contract_id')::bigint, (doc->>'record_id')::bigint
+  select c.*
+  from ledger_lab.s4_contract c
+  join ledger_lab.s4_contract_status st using (contract_id)
+  where st.status = 'finished'
+    and (c.issuer_id = any (${arrayOf(g.characterIds, 'bigint')})
+      or c.issuer_corporation_id = any (${arrayOf(g.corporationIds, 'bigint')})
+      or c.acceptor_id = any (${arrayOf([...g.characterIds, ...g.corporationIds], 'bigint')}))
 )
 select coalesce(json_agg(json_build_object(
-  'contract_id', (c.doc->>'contract_id')::bigint,
-  'type', c.doc->>'type',
-  'status', st.status,
-  'for_corporation', coalesce((c.doc->>'for_corporation')::boolean, false),
-  'issuer_id', (c.doc->>'issuer_id')::bigint,
-  'issuer_corporation_id', (c.doc->>'issuer_corporation_id')::bigint,
-  'acceptor_id', nullif((c.doc->>'acceptor_id')::bigint, 0),
-  'price', c.doc->>'price',
-  'reward', c.doc->>'reward',
-  'date_accepted', c.doc->>'date_accepted',
-  'date_completed', c.doc->>'date_completed',
+  'contract_id', c.contract_id, 'type', c.type, 'status', 'finished',
+  'for_corporation', c.for_corporation, 'issuer_id', c.issuer_id,
+  'issuer_corporation_id', c.issuer_corporation_id, 'acceptor_id', c.acceptor_id,
+  'price', c.price, 'reward', c.reward,
+  'date_accepted', c.date_accepted, 'date_completed', c.date_completed,
   'items', coalesce((
-    select json_agg(json_build_object(
-      'type_id', (i.doc->>'type_id')::bigint,
-      'quantity', (i.doc->>'quantity')::bigint,
-      'is_included', (i.doc->>'is_included')::boolean
-    ) order by i.record_id)
-    from items i where i.contract_id = (c.doc->>'contract_id')::bigint
+    select json_agg(json_build_object('type_id', i.type_id, 'quantity', i.quantity, 'is_included', i.is_included)
+                    order by i.record_id)
+    from ledger_lab.s4_contract_item i where i.contract_id = c.contract_id
   ), '[]')
 )), '[]')
-from c
-left join st on st.contract_id = (c.doc->>'contract_id')::bigint`
+from c`
 
 // Each delivered manufacturing or reaction job once: the corporation's row
 // when the corporation is in the group, else the character's.
@@ -386,12 +415,21 @@ const publicData = async (
     filter(([key]) => !(key in cache.prices), probes)
   )
   if (missingProbes.length > 0) Object.assign(cache.prices, await fetchPrices(client(), missingProbes))
+  const hullReads = cache.hulls === undefined ? 1 : 0
+  if (cache.hulls === undefined) {
+    const { data, error } = await client().from('hull_price').select('type_id, price')
+    if (error) throw new Error(`hull_price: ${error.message} — stopped`)
+    cache.hulls = Object.fromEntries(
+      map((r: { type_id: number; price: number }) => [String(r.type_id), Number(r.price)], data ?? [])
+    )
+  }
   const missingNames = filter((id: number) => cache.names[String(id)] === undefined, typeIdsToName())
   if (missingNames.length > 0) Object.assign(cache.names, await fetchNames(client(), missingNames))
   writeFileSync(file, JSON.stringify(cache))
   return {
     cache,
     reads:
+      hullReads +
       Math.ceil(missingBills.length / 200) +
       Math.ceil(missingProbes.length / PROBES_PER_CALL) +
       Math.ceil(missingNames.length / 500),
@@ -440,7 +478,35 @@ const knownCostSection = (runs: Record<string, ReplayResult>): string[] => {
       ),
     ['A fifo', 'B fifo']
   )
-  return ['## Known cost', '', ...header, ...totals, '', '### By month (FIFO)', '', ...header, ...byMonth, '']
+  const byChannel = chain(
+    (label: string) =>
+      map(
+        (source: string) =>
+          splitLine(
+            `${label} ${source}`,
+            splitTotal(filter((s: Sale) => s.id.startsWith(`${source}:`), sold(runs[label])))
+          ),
+        ['market', 'contract']
+      ),
+    keys(runs)
+  )
+  return [
+    '## Known cost',
+    '',
+    ...header,
+    ...totals,
+    '',
+    '### By channel',
+    '',
+    ...header,
+    ...byChannel,
+    '',
+    '### By month (FIFO)',
+    '',
+    ...header,
+    ...byMonth,
+    '',
+  ]
 }
 
 type TypeRow = { typeId: number; value: number }
@@ -575,6 +641,33 @@ const marginSection = (runs: Record<string, ReplayResult>, name: (typeId: number
   ]
 }
 
+// Where the unknown cost starts: the types whose units went out of an empty
+// pool (a job input or a sale with no source), by their value.
+const unsourcedSection = (runs: Record<string, ReplayResult>, name: (typeId: number) => string): string[] => {
+  const rows = (label: string) =>
+    sortWith(
+      [descend(([, t]: [string, TypeTotals]) => t.unsourcedValue), ascend(([k]: [string, TypeTotals]) => Number(k))],
+      toPairs(runs[label].types)
+    )
+  const total = (label: string) => sum(map(([, t]: [string, TypeTotals]) => t.unsourcedValue, rows(label)))
+  return [
+    '## Where the unknown cost starts',
+    '',
+    `Units out of an empty pool, at their Jita value (job input) or sale price: way A ${(total('A fifo') / 1e9).toFixed(1)} B ISK, way B ${(total('B fifo') / 1e9).toFixed(1)} B ISK.`,
+    '',
+    '| Type | Way A units | Way A value | Way B units | Way B value |',
+    '| :-- | --: | --: | --: | --: |',
+    ...map(
+      ([k, t]: [string, TypeTotals]) => {
+        const b = runs['B fifo'].types[k]
+        return `| ${name(Number(k))} | ${t.unitsUnsourced} | ${(t.unsourcedValue / 1e9).toFixed(2)} B | ${b?.unitsUnsourced ?? 0} | ${((b?.unsourcedValue ?? 0) / 1e9).toFixed(2)} B |`
+      },
+      take(25, rows('A fifo'))
+    ),
+    '',
+  ]
+}
+
 const runSection = (
   events: Record<string, ReplayEvent[]>,
   runs: Record<string, ReplayResult>,
@@ -617,7 +710,7 @@ const measure = async (url: string, dir: string) => {
   const copy: Copy = {
     group: { characterIds: map(Number, group.characterIds), corporationIds: map(Number, group.corporationIds) },
     trades: tradesOf(url),
-    contracts: queryJson<ContractRow[]>(url, CONTRACTS_SQL),
+    contracts: queryJson<ContractRow[]>(url, contractsSql(group)),
     jobs: queryJson<JobRow[]>(url, jobsSql(group.corporationIds)),
     mining: queryJson<MiningRow[]>(url, miningSql(group.registrationIds)),
     opening: queryJson<OpeningRow[]>(url, openingSql(group)),
@@ -629,10 +722,15 @@ const measure = async (url: string, dir: string) => {
 
   const blueprintTypeIds = uniq(map((j: JobRow) => Number(j.blueprint_type_id), copy.jobs))
   const { cache, reads } = await publicData(resolve(dir, 'stage4-public.json'), copy, blueprintTypeIds, () =>
-    uniq([...map((t: { type_id: number }) => Number(t.type_id), copy.trades), ...map(Number, keys(snapshot))])
+    uniq([
+      ...map((t: { type_id: number }) => Number(t.type_id), copy.trades),
+      ...map(Number, keys(snapshot)),
+      ...chain((c: ContractRow) => map((i) => Number(i.type_id), c.items), copy.contracts),
+      ...chain((j: JobRow) => (j.product_type_id === null ? [] : [Number(j.product_type_id)]), copy.jobs),
+    ])
   )
   const lookups: Lookups = {
-    priceOf: (typeId, at) => cache.prices[priceKey(typeId, at)] ?? null,
+    priceOf: (typeId, at) => cache.hulls?.[String(typeId)] ?? cache.prices[priceKey(typeId, at)] ?? null,
     billsOf: (id) => cache.bills[String(id)] ?? [],
     meOf: (id) => meOf[id] ?? 0,
   }
@@ -670,6 +768,7 @@ const measure = async (url: string, dir: string) => {
     ...agreementSection(runs, snapshot, name),
     ...methodSection(runs, name),
     ...marginSection(runs, name),
+    ...unsourcedSection(runs, name),
     ...runSection(events, runs, times, checksums),
     `Total measure time ${((performance.now() - started) / 1000).toFixed(1)} s.`,
     `Checksums: ${map((l: string) => `${l} ${runs[l].checksum.slice(0, 12)}`, keys(runs)).join(', ')}.`,
@@ -684,7 +783,8 @@ const stage4Url = (raw: string | undefined): string => stage2Url(raw ?? LOCAL_ST
 const commands: Record<string, (url: string) => void | Promise<void>> = {
   setup: (url) => {
     const dir = flag('--dir') ?? 'lab/ledger-copy'
-    runSetup(url, setupSql(dir, stage3Extra(dir)))
+    const extra = stage3Extra(dir)
+    runSetup(url, setupSql(dir, { shapes: extra.shapes, after: [...extra.after, CONTRACT_TABLES_SQL] }))
   },
   measure: (url) => measure(url, flag('--dir') ?? 'lab/ledger-copy'),
 }
