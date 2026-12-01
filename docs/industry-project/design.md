@@ -1,9 +1,9 @@
 # Industry projects: a group build tracker
 
 Status: the owner accepted the design on 2026-12-01 and answered every
-question of section 12. Stage 1 (the two scopes) is in the same PR as
-this document. A **(Q n)** mark in the text points to the question that
-settled that rule.
+question of section 12. Stage 1 (the two scopes) and stage 2 (projects
+and the bill) are built. A **(Q n)** mark in the text points to the
+question that settled that rule.
 
 Mock-ups: the "Industry projects" design canvas,
 https://claude.ai/artifact/LyTYFo291z6gvWtNnqN1b6 (private to the owner).
@@ -163,8 +163,15 @@ tentative and locks nothing. The row says "bought, not built" so pilots
 know that.
 
 Pure module `src/app/industry/project/bill.ts` (choices rule, ME limit,
-needs), tested. The MCP tool's cost mapping moves to a shared module and
-both use it.
+needs), tested. The bonus values that `cost()` takes are in one shared
+module, `src/app/blueprint/costBonuses.ts`, and the MCP blueprint tools
+and the bill both use it.
+
+The write check of `industry_project` holds the altcorp rule in the
+database: `corporation_id` is null, or a corporation that a character of
+the caller directs (a `corp-assets` pull by a character that is in it
+today). The later stages read that corporation's freelance jobs for the
+project, so the rule must not rest on the page alone.
 
 ## 4. Freelance jobs: the extract
 
@@ -757,6 +764,7 @@ industry_project (
 industry_project_need (
   project_id uuid references industry_project on delete cascade,
   type_id bigint,
+  base_quantity bigint not null,         -- one run at ME 0, from the SDE
   quantity bigint not null,              -- the stored bill
   buildable boolean not null,
   position int not null,

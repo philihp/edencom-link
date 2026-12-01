@@ -241,6 +241,7 @@ export const IndustryView = ({
         <div className={styles.headerRight}>
           <span className={styles.headerLinks}>
             <Link href="/industry/planner">planner &raquo;</Link>
+            <Link href="/industry/project">projects &raquo;</Link>
           </span>
           <span className={styles.headerControl}>
             <span className={styles.headerControlLabel}>Window</span>

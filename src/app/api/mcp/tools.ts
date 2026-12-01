@@ -18,6 +18,7 @@ import { prop, uniq, uniqBy } from 'ramda'
 import { match } from 'ts-pattern'
 import { z } from 'zod'
 
+import { RIG_BONUS, ROLE_BONUS, SEC_MULTIPLIER } from '@/app/blueprint/costBonuses'
 import { isMaterialRig, rigAppliesToProduct } from '@/app/blueprint/rigs'
 import { ACTIVITY_NAMES } from '@/app/industry/jobFields'
 import { hullPricedAppraisal } from '@/app/api/appraisal/pricedLines'
@@ -209,14 +210,10 @@ type ModifierArgs = {
   structure_id?: string
 }
 
-// The exact multipliers eve-industry's cost() expects, per its README's table.
-// The library exports only cost() itself, so mapping game state onto these
-// values stays our job — but the values are written once, here, rather than
-// inline at each of the two paths (explicit tool args, and a resolved structure)
-// that has to produce them.
-const ROLE_BONUS = { none: 0, upwell: 0.01 } as const
-const RIG_BONUS = { none: 0, t1: 0.02, t2: 0.024 } as const
-const SEC_MULTIPLIER = { highsec: 1, lowsec: 1.9, nullsec: 2.1 } as const
+// The exact multipliers eve-industry's cost() expects (ROLE_BONUS, RIG_BONUS,
+// SEC_MULTIPLIER) live in src/app/blueprint/costBonuses.ts, shared with the
+// industry project bill. Both paths here (explicit tool args, and a resolved
+// structure) map game state onto those values.
 
 // The three material-reduction bonuses eve-industry's cost() takes, already
 // mapped to its literal-union types. The casts are safe: the enum-backed
