@@ -1,7 +1,8 @@
 # The ledger lab
 
 Status: built 2026-11-17 (stage 0 of [plan.md](plan.md)); run on 2026-11-17
-(stage 0), 2026-11-22 (stage 2) and 2026-11-29 (stage 3). The owner decided on 2026-11-17 that a
+(stage 0), 2026-11-22 (stage 2), 2026-11-29 (stage 3) and 2026-12-01
+(stage 4). The owner decided on 2026-11-17 that a
 copy from production is OK at any time.
 
 The lab is a copy of one account's wallet, contract and industry job rows in
@@ -25,6 +26,8 @@ wallet tables (guard C1).
 | `docs/ledger/lab/stage-2-measure.sql` | Stage 2: the checks I-3, I-4, I-5, I-7, the parallel runs and the read time. Reads only. |
 | `src/ledger/labStage3.ts` | Stage 3: the stage 2 lab with the transaction tables and the order versions, and the stage 3 migration on top. |
 | `docs/ledger/lab/stage-3-measure.sql` | Stage 3: link coverage, I-8, the fee rules T1 and B1, the fee identity, the parallel run and the read time. Reads only. |
+| `src/ledger/labStage4.ts` | Stage 4: the stage 3 lab with the asset, mining and blueprint copies; `measure` runs the replay and prints the report. |
+| `src/ledger/replay.ts`, `src/ledger/replayEvents.ts` | Stage 4: the pure replay (FIFO and moving average) and the mapping from copied rows to events. Tested. |
 
 ## Steps
 
@@ -96,6 +99,45 @@ pnpm run ledger-lab-stage3 -- measure    # prints the stage 3 checks
 
 The database is `LAB_STAGE3_DATABASE_URL`, else `ledger_stage3` on the
 Supabase local stack, with the same guard as stage 2.
+
+## Stage 4
+
+Stage 4 replays the group's inventory with FIFO and with moving average
+([stage-4.md](stage-4.md)). The copy needs the stage 3 tables, and also the
+asset versions (owner, item, type, quantity, singleton, the version times; no
+place and no name), the mining ledger and the blueprint versions:
+
+```sh
+pnpm run ledger-lab-copy -- --user <account uuid> --confirm --dry-run \
+  --tables character_asset_version,corp_asset_version,character_mining,character_blueprint_over_time,corp_blueprint_over_time
+pnpm run ledger-lab-copy -- --user <account uuid> --confirm      # every table
+pnpm run ledger-lab-stage4 -- setup      # makes the database ledger_stage4 and loads lab/ledger-copy
+pnpm run ledger-lab-stage4 -- measure    # prints the stage 4 report
+```
+
+`--dry-run` now counts the rows of each partition and prints the pages that
+the copy would read. If the count is above about 3,000 pages, narrow the copy
+(stage-4.md "The copy").
+
+The database is `LAB_STAGE4_DATABASE_URL`, else `ledger_stage4` on the
+Supabase local stack, with the same guard as stage 2. `measure` reads the copy
+as the lab account (`ledger_group()`, and `ledger_sales()` for the fees of
+each trade). It reads the public SDE bills, the Jita price history and the
+type names from production with the anon key (`NEXT_PUBLIC_SUPABASE_URL`,
+`NEXT_PUBLIC_SUPABASE_ANON_KEY`): one call at a time, at most 200 price probes
+in a call, with a pause, stopped on the first error. It keeps them in
+`lab/ledger-copy/stage4-public.json`, so a second run reads nothing from
+production.
+
+`measure` runs eight replays: ways A, B, C and D, each with FIFO and moving
+average. Way D starts at 2026-08-16 09:00 UTC; its opening stock reads the
+asset versions, the sell orders and the contracts open at that time.
+`--trace <type id>` prints the way D events of one type with the running
+units to stderr. `--material-factor <f>` (a test only) makes every job take
+f of its bill. For ways C and D it first replays way A to find the units that go out of
+an empty pool and the time each was found, then reads the Jita split at those
+times (with the `exact` flag of `market_price_at()`) and the SDE group and
+category of those types with the anon key, into the same cache file.
 
 ## Load on production
 
