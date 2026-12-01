@@ -3,7 +3,8 @@
 //   pnpm run ledger-lab-copy -- --user <account uuid> --confirm [--out lab/ledger-copy] [--pause-ms 300] [--dry-run]
 //                                [--tables a,b,c]
 //
-// --tables copies only the named tables. Each other table gets a file with the
+// --dry-run counts the rows of each partition and prints the pages; it copies
+// nothing. --tables copies only the named tables. Each other table gets a file with the
 // header line only, so that the load still runs; the manifest lists them under
 // `skipped`.
 //
@@ -37,6 +38,7 @@ import {
   csvColumnsOf,
   keysetAfter,
   labTableOf,
+  pagesOf,
   partitionsOf,
   selectOf,
   valuesOf,
@@ -133,6 +135,41 @@ const copyTable = async (spec: TableSpec, owners: Owners): Promise<[string, numb
   return [spec.table, counts]
 }
 
+// --dry-run: count the rows of each partition (one exact count on the owner
+// index, with the pause), and print the pages the copy would read. It copies
+// nothing.
+const countPartition = async (spec: TableSpec, partition: Partition): Promise<number> => {
+  const filtered = reduce(
+    (query: any, [column, value]: [string, string | number]) => query.eq(column, value),
+    client.from(spec.table).select(spec.keys[0], { count: 'exact', head: true }),
+    toPairs(partition)
+  )
+  const { count, error } = await filtered
+  if (error) throw new Error(`${spec.table} ${JSON.stringify(partition)}: ${error.message} — count stopped`)
+  await sleep(pauseMs)
+  return count ?? 0
+}
+
+const countTable = async (spec: TableSpec, owners: Owners): Promise<number> => {
+  const counts = await reduce(
+    async (acc: Promise<number[]>, partition: Partition) => [...(await acc), await countPartition(spec, partition)],
+    Promise.resolve([]),
+    partitionsOf(spec, owners)
+  )
+  const pages = reduce((n, rows: number) => n + pagesOf(rows), 0, counts)
+  console.log(`${spec.table}: ${reduce((n, rows: number) => n + rows, 0, counts)} rows, ${pages} pages`)
+  return pages
+}
+
+const countAll = async (owners: Owners) => {
+  const pages = await reduce(
+    async (sum: Promise<number>, spec: TableSpec) => (await sum) + (wanted(spec) ? await countTable(spec, owners) : 0),
+    Promise.resolve(0),
+    TABLES
+  )
+  console.log(`dry run: ${pages} pages in all; nothing copied`)
+}
+
 const main = async () => {
   const { data: registrations, error } = await client
     .from('registration')
@@ -150,7 +187,7 @@ const main = async () => {
     `account: ${owners.registrationIds.length} characters, ${owners.corporationIds.length} corporations; ` +
       `${reduce((n, spec) => n + (wanted(spec) ? partitionsOf(spec, owners).length : 0), 0, TABLES)} partitions`
   )
-  if (dryRun) return
+  if (dryRun) return countAll(owners)
   rmSync(outDir, { recursive: true, force: true })
   mkdirSync(outDir, { recursive: true })
   writeFileSync(
