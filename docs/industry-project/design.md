@@ -124,8 +124,8 @@ Facts that shape the design:
 
 ## 3. The bill
 
-A project stores: the blueprint, the runs, the ME, and the structure
-bonuses. The needs are computed once and **stored**, so a later SDE change
+A project stores: the blueprint, the ME, and the structure bonuses. A
+project is always **one run** of the blueprint (Q 2, answered). The needs are computed once and **stored**, so a later SDE change
 does not move a running project.
 
 - **Blueprint choices.** One rule, from the SDE: the blueprints whose
@@ -134,23 +134,32 @@ does not move a running project.
   Palatine Keepstar is not a choice.
 - **ME.** 0 to 10. When the blueprint has no `research_material` activity,
   the control is fixed at 0.
-- **Runs.** A field, default 1 **(Q 2)**.
-- **Structure.** Fixed for the first version: a Sotiyo (role bonus 1%)
-  with the Tech II material rig that covers the product, in nullsec
-  (2.4% × 2.1 = 5.04%). Together about 5.99% **(Q 1)**. The three values
-  are stored on the project row, so a later version can let the maker pick
-  a real structure, the way MCP `blueprint_for_product` takes
-  `structure_id`.
-- **Rounding.** The game's: `max(runs, ceil(round(runs × base × (1 − ME) × (1 − role) × (1 − rig × sec), 2)))`,
+- **Structure.** Fixed for the first version: a Sotiyo with the Tech II
+  material rig that covers the product, in nullsec. The site does no
+  bonus arithmetic of its own (Q 1, answered): it gives the structure,
+  the rig and the security class to `cost()` of the `eve-industry` npm
+  module, and the module decides how the bonuses stack. With the values
+  of today (role bonus 1%, rig 2.4% × 2.1 = 5.04%) the module gives about
+  5.99% together; the page shows the percent that comes out of the
+  module, not a constant. The three inputs are stored on the project row,
+  so a later version can let the maker pick a real structure, the way MCP
+  `blueprint_for_product` takes `structure_id`.
+- **Rounding.** The game's, for one run:
+  `max(1, ceil(round(base × (1 − ME) × (1 − role) × (1 − rig × sec), 2)))`,
   which is what `cost()` does.
 
 Example, Keepstar, ME 10: Structure Market Network 800 → 677, Structure
 Medical Center 200 → 170, Structure Laboratory 80 → 68, Structure
 Acceleration Coils 8 → 7.
 
-Every material of the blueprint is a **need**. A material that no
-blueprint makes (Marines and Janitor on a structure) is marked "buy, not
-build". It can still have a freelance job **(Q 3)**.
+Every material of the blueprint is a **need**, and every need is filled
+the same way: through freelance jobs (Q 3, answered). A material that no
+blueprint makes (Marines and Janitor on a structure) is a need like the
+others: it gets a freelance job, pilots buy it and deliver it, and they
+get the credit. The only difference is the build check: there is no
+industry job that makes a Marine, so a call for such a need is always
+tentative and locks nothing. The row says "bought, not built" so pilots
+know that.
 
 Pure module `src/app/industry/project/bill.ts` (choices rule, ME limit,
 needs), tested. The MCP tool's cost mapping moves to a shared module and
@@ -311,7 +320,7 @@ pull, so it needs nothing from the contributor.
 The large bar at the top of a project (addition 11) counts **units** (the
 owner's rule, 2026-12-01), over the components that pilots build (the
 needs with `buildable`). A material that is bought (Marines, Janitor) is
-not in the bar; it has its row in the component list.
+not in the bar **(Q 13)**; it has its row in the component list.
 
 ```
 whole      = Σ R(T)
@@ -391,8 +400,12 @@ A **build job** of the account, for a need's type T:
     corporation of a project. The alliance's large corporation, where the
     pilot is only a member, never counts as a whole; there, only the jobs
     that the pilot's characters installed count.
-- in status active, paused or ready, or delivered at most **7 days** ago
-  **(Q 6)**. The 7 days are the time to haul the items to the office.
+- in status active, paused or ready (Q 6a, answered). `ready` is a job
+  that is finished but whose items the pilot did not take out yet; it
+  keeps its lock for as long as that takes. When the job's status goes to
+  `delivered` (the pilot pressed Deliver on the industry job), the lock is
+  released. The pilot is expected to deliver the items to the freelance
+  job at once.
 
 Its units are `runs × product quantity`.
 
@@ -437,10 +450,13 @@ open         = max(0, R − D − Σ locked)       what anyone can still call
 - When two builds together are more than `R − D`, the build job with the
   earlier `start_date` is locked first. The later pilot's extra is shown
   as surplus. The start date decides, not the time the site saw the job.
-- A delivery lowers `locked` and raises `D` by the same amount, so `open`
-  does not move.
-- A build that ended more than 7 days ago with no delivery stops counting.
-  Its units go back to tentative and can be pushed out.
+- When the industry job goes to `delivered`, its units leave `locked` and
+  go back to the tentative part of the call. The delivery to the freelance
+  job then raises `C` and `D`. There is no hold between the two: until
+  the site sees the freelance delivery, the units are open and another
+  pilot's build can take them. `corp-freelance-jobs` runs each hour, so
+  the page can show this gap for up to an hour after a delivery in game;
+  the refresh button closes it.
 
 The owner's example: 79 needed. A calls 50 with 50 in build: locked 50,
 open 29. B, C and D each call 29: all tentative. C starts a job of 29:
@@ -547,14 +563,14 @@ the `/industry` header strip and `industry.module.css`.
   and ME, a bar (delivered, in build, called, open), components done of
   total, contributors, the share state, the age.
 - **Shared with you**: the same tiles, with the owner's corporation.
-- **New project** (one `.primary` button): blueprint, ME, runs, the
+- **New project** (one `.primary` button): blueprint, ME, the
   altcorp (only when the account has more than one), a name. The bill
   shows below the form as the choices change, before the save.
 - The two grant notices of section 9, above the lists, when they apply.
 
 ### `/industry/project/[projectId]`
 
-- **Identity strip**: name, blueprint, ME, the structure assumption, runs,
+- **Identity strip**: name, blueprint, ME, the structure assumption,
   the corporation, Share, Refresh, freshness.
 - **Overall progress** (addition 11): directly below the strip, the large
   four-part bar of section 6 in units, the percent delivered as the
@@ -713,7 +729,6 @@ industry_project (
   corporation_id bigint,                 -- the altcorp whose freelance jobs feed it; null = none
   name text not null,
   blueprint_type_id bigint not null, product_type_id bigint not null,
-  runs int not null default 1,
   material_efficiency smallint not null check (material_efficiency between 0 and 10),
   role_bonus numeric not null, rig_bonus numeric not null, security_multiplier numeric not null,
   status text not null default 'open' check (status in ('open', 'done')),
@@ -739,24 +754,22 @@ corporations with an open project.
 Each has a recommended answer. The build follows the recommendation when
 the owner says nothing against it.
 
-1. **Structure bonus.** Fixed at Sotiyo role bonus 1% plus the Tech II rig
-   in nullsec 5.04% (about 5.99% together), or only the rig's 5.04%?
-   Recommended: both, since these hulls are built in a Sotiyo.
-2. **Runs.** A runs field (default 1), or always one run? Recommended: a
-   field.
-3. **Materials nobody builds** (Marines, Janitor). Show them as needs,
-   marked "buy"? Recommended: yes.
-4. **Several jobs on one need, and the fill rule.** A need can hold
-   several freelance jobs, and a new job goes to the oldest project whose
-   need is not yet covered by its jobs' targets. Recommended: yes. The
-   strict reading ("always the oldest project") sends every job of a type
-   to one project.
-5. **Jobs that name an item group or several types.** Not linkable, shown
-   with the reason. Recommended: yes.
-6. **Calls.** (a) A finished build holds its lock for 7 days before
-   delivery. (b) A pushed-out call stays on the page, struck through,
-   until its pilot changes it. (c) Between two builds, the earlier job
-   start wins. Recommended: all three.
+1. **Structure bonus.** Answered (philihp, 2026-12-01): the
+   `eve-industry` npm module decides how the bonuses stack. The site gives
+   it the Sotiyo, the Tech II rig and nullsec.
+2. **Runs.** Answered: always one run. No runs field.
+3. **Materials nobody builds** (Marines, Janitor). Answered: they come in
+   through freelance jobs, as the components do.
+4. **Several jobs on one need, and the fill rule.** Answered: yes. A need
+   can hold several freelance jobs, and a new job goes to the oldest
+   project whose need is not yet covered by its jobs' targets.
+5. **Jobs that name an item group or several types.** Answered: not
+   linkable, shown with the reason.
+6. **Calls.** (a) Answered: a build keeps its lock until the industry job
+   is delivered, then the lock is released; no 7-day hold. Still open:
+   (b) a pushed-out call stays on the page, struck through, until its
+   pilot changes it; (c) between two builds, the earlier job start wins.
+   Recommended: both.
 7. **Alts and altcorps.** A build by any character of the account, or by
    an altcorp of the account (the owner's rule), counts for the call, and
    a delivery by any of its characters counts as the account's. The page
