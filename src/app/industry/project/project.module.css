@@ -338,6 +338,38 @@
   color: var(--danger);
 }
 
+/* ── Freelance jobs: the grant warning, the refresh button, the job rows ─ */
+
+.notice {
+  margin: 10px 14px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  border: 1px solid var(--warn);
+  border-left-width: 3px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--warn) 12%, var(--paper-raised));
+}
+
+/* On the list page the warning stands alone, not inside a panel. */
+.notices .notice {
+  margin: 0 0 10px;
+}
+
+.refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.refresh button {
+  margin: 0;
+}
+
+.jobRow {
+  grid-template-columns: minmax(180px, 1.1fr) minmax(280px, 2.2fr) 170px 120px;
+  min-width: 780px;
+}
+
 /* ── Owner controls on the project page ──────────────────────────────── */
 
 .controls {

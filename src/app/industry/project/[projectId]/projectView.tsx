@@ -10,12 +10,14 @@ import type { Project } from '../load'
 import { billValue, costToBuy, needParts, overallParts, share, type NeedCounts } from '../progress'
 import { ProgressBar, ProgressLegend } from '../progressBar'
 import styles from '../project.module.css'
+import { FreelancePanel, type FreelanceView } from './freelancePanel'
 import { ProjectControls } from './projectControls'
 
 // One project as a page: the identity strip, the overall bar in units with
 // the product image, the number tiles, the component rows, and the owner's
 // controls. Plain data in, so the page that loads it decides who the viewer
-// is. Stage 2 of the design: no freelance job is read yet, so nothing is
+// is. Stage 3 of the design: the corporation's freelance jobs are read and
+// listed for the owner, but none is linked to a need yet, so nothing is
 // delivered and every unit is open; the later stages fill the same bars.
 
 type ProjectViewProps = {
@@ -28,9 +30,12 @@ type ProjectViewProps = {
   corporationName: string | null
   // The viewer made the project, so the controls show.
   isOwner: boolean
+  // The freelance jobs of the project's corporation, for the owner; null for
+  // a project with no corporation.
+  freelance: FreelanceView | null
 }
 
-export const ProjectView = ({ project, names, prices, corporationName, isOwner }: ProjectViewProps) => {
+export const ProjectView = ({ project, names, prices, corporationName, isOwner, freelance }: ProjectViewProps) => {
   const rows = map((need) => {
     const counts: NeedCounts = {
       quantity: need.quantity,
@@ -164,10 +169,15 @@ export const ProjectView = ({ project, names, prices, corporationName, isOwner }
         </div>
         <div className={industryStyles.panelFoot}>
           <span>
-            Freelance jobs, deliveries and calls come in the next stages. Until then every unit shows as open.
+            No freelance job is linked to a component yet: the link, the deliveries and the calls come in the next
+            stages. Until then every unit shows as open.
           </span>
         </div>
       </section>
+
+      {isOwner && freelance ? (
+        <FreelancePanel projectId={project.id} open={project.status === 'open'} freelance={freelance} names={names} />
+      ) : null}
 
       {isOwner ? (
         <section className={`${industryStyles.panel} ${industryStyles.listPanel}`}>

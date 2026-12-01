@@ -3,13 +3,15 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { map } from 'ramda'
+import { match } from 'ts-pattern'
 
 import { createClient } from '@/utils/supabase/server'
 
 import { establishedUser } from '../../account/lib/establishedUser'
+import { dispatchFreelanceJobs } from '../../character/dispatchRefresh'
 import { ASSUMPTION, billNeeds, parseMe, parseName } from './bill'
 import { loadChoices } from './choices'
-import { isProjectId, loadAltcorps } from './load'
+import { isProjectId, loadAltcorps, loadOwnProject } from './load'
 
 // Every write is on the cookie session; RLS pins each row to the caller, and
 // the user_id filters below are belt and braces.
@@ -160,4 +162,26 @@ export const deleteProject = async (id: string): Promise<ActionResult> => {
   if (error) return { error: error.message }
   revalidatePath(LIST)
   redirect(LIST)
+}
+
+// Read the freelance jobs of the project's corporation now: the refresh
+// button of the project page. It starts the same workflow as the hourly run,
+// for this one corporation. Only the owner of an OPEN project can ask, since
+// the hourly run pulls a corporation for the same reason and no other.
+export const refreshFreelanceJobs = async (id: string): Promise<ActionResult> => {
+  if (!isProjectId(id)) return { error: 'No such project.' }
+  const { supabase, userId } = await requireUser()
+  const project = await loadOwnProject(supabase, userId, id)
+  if (!project) return { error: 'No such project.' }
+  if (project.corporationId == null) return { error: 'This project has no corporation to read freelance jobs from.' }
+  if (project.status !== 'open') return { error: 'Open the project again to read its freelance jobs.' }
+  const outcome = await dispatchFreelanceJobs(userId, project.corporationId)
+  revalidatePath(pageOf(id))
+  return match(outcome)
+    .with('started', (): ActionResult => ({ ok: 'Reading the freelance jobs now. Load the page again in a minute.' }))
+    .with('covered', (): ActionResult => ({ ok: 'A pull ran in the last ten minutes, or is running now.' }))
+    .with('no-character', (): ActionResult => ({
+      error: 'None of your characters is in the corporation of this project now.',
+    }))
+    .exhaustive()
 }

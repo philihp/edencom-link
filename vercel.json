@@ -58,6 +58,10 @@
       "schedule": "52 */6 * * *"
     },
     {
+      "path": "/api/cron/corp-freelance-jobs",
+      "schedule": "16 * * * *"
+    },
+    {
       "path": "/api/cron/corp-industry-jobs",
       "schedule": "47 */6 * * *"
     },

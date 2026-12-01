@@ -46,6 +46,11 @@ export type JobEntry = {
   // (the default — character-status runs whichever endpoints the token
   // carries) or 'all', for a job that needs every one of its scopes.
   grantRule?: 'any' | 'all'
+  // The job runs only where something asks for it (corp-freelance-jobs: only
+  // for a corporation with an open industry project). A fire that reached
+  // none of the caller's corporations is then not a missed run, so the column
+  // never reads "overdue".
+  onlyOnNeed?: boolean
 }
 
 export const JOBS: readonly JobEntry[] = [
@@ -185,6 +190,17 @@ export const JOBS: readonly JobEntry[] = [
     section: 'corporation',
     kickable: 'always',
     scopes: ['esi-corporations.read_structures.v1'],
+  },
+  // Freelance jobs, for the industry projects (docs/industry-project/design.md
+  // section 4). Hourly, and only for a corporation with an open project; its
+  // refresh button is on the project page, not here.
+  {
+    job: 'corp-freelance-jobs',
+    label: 'freelance',
+    section: 'corporation',
+    kickable: 'never',
+    scopes: ['esi-corporations.read_freelance_jobs.v1'],
+    onlyOnNeed: true,
   },
   // The two remaining daily whole-corp pulls a per-character fan-out would only
   // ever redo once per character, so they're scheduled-only (see dispatchRefresh.ts).

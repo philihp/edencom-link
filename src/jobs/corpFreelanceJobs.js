@@ -1,0 +1,330 @@
+// corp-freelance-jobs: the freelance jobs of a corporation and who delivered
+// what to each (docs/industry-project/design.md section 4), for the industry
+// projects at /industry/project.
+//
+//   GET /corporations/{id}/freelance-jobs                    → corp_freelance_job
+//   GET /freelance-jobs/{job_id}                             → its detail columns
+//   GET /corporations/{id}/freelance-jobs/{job_id}/participants
+//                                                → corp_freelance_job_participant
+//
+// One pull per corporation, with the token of a character that holds the
+// Project Manager or Director role (forEachCorporation: a refusal for the role
+// is a skip, and the next character of the group gets a turn). When no
+// character could pull the corporation, the PUBLIC listing is read with no
+// token: public jobs and their progress, no ACL-protected job and no
+// participant. The project page then shows progress with no names.
+//
+// The job runs only for corporations that have an open project (the workflow
+// decides that), and writes only what changed: a job row when its listing row
+// moved, a detail when the job changed since the stored detail, a participant
+// when the delivered count, the state or the name changed. Nothing is deleted.
+//
+// The two corporation routes share one ESI rate limit of 300 tokens per 15
+// minutes for each character (a good answer costs 2), so a run spends at most
+// MANAGER_CALL_BUDGET calls on them. What does not fit waits for the next
+// run, active jobs first.
+
+import { randomInt } from 'node:crypto'
+
+import { filter, forEach, indexBy, map, prop, reduce, splitEvery } from 'ramda'
+
+import {
+  corpFreelanceJobParticipants,
+  corpFreelanceJobs,
+  FREELANCE_PAGE_LIMIT,
+  freelanceJob,
+  publicFreelanceJobs,
+} from '../esi.js'
+import { groupRegistrationIdsByCorporation, recordHeartbeat, sudoSupabase } from '../supabase.js'
+import {
+  changedParticipants,
+  detailFields,
+  lastById,
+  listingChanged,
+  listingFields,
+  needsDetail,
+  needsParticipants,
+  nextCursor,
+  planFetches,
+  pullUnits,
+} from './freelanceJobFields.js'
+import { cli, forEachCorporation, forEachSequential } from './lib.js'
+import { ranRecently } from './ranRecently.js'
+
+const TAG = 'corp-freelance-jobs'
+export const SCOPE = 'esi-corporations.read_freelance_jobs.v1'
+
+// Calls to the two corporation routes in one run for one corporation: 60
+// calls are 120 of the 300 tokens, so a refresh pressed just after a
+// scheduled run still fits in the same quarter of an hour.
+const MANAGER_CALL_BUDGET = 60
+// Pages of the public listing in one run for one corporation.
+const MAX_PUBLIC_PAGES = 100
+// Details read in one run for one corporation. The detail route is in the
+// public group (12,000 tokens per 15 minutes); the cap only bounds the first
+// run for a corporation with a long history.
+const MAX_DETAIL_FETCHES = 100
+const UPSERT_CHUNK = 500
+const READ_PAGE = 1000
+
+// Drain a cursor listing from its start: `fetchPage(after)` answers one page,
+// `pick` takes the rows out of it. Tail-recursive, one page per step. Answers
+// the rows, the count of calls made, and `whole`: false when the listing was
+// cut at `maxPages` with more to read.
+const drain = async (fetchPage, pick, maxPages, after = '0', rows = [], pages = 1) => {
+  const json = await fetchPage(after)
+  const page = pick(json) ?? []
+  forEach((row) => rows.push(row), page)
+  const next = nextCursor({ count: page.length, limit: FREELANCE_PAGE_LIMIT, cursor: json?.cursor, after })
+  if (next === null) return { rows, pages, whole: true }
+  if (pages >= maxPages) return { rows, pages, whole: false }
+  return drain(fetchPage, pick, maxPages, next, rows, pages + 1)
+}
+
+// Every stored row a query matches, past PostgREST's row cap. `page(from, to)`
+// answers one range of the query, in a fixed order.
+const readAll = async (page, from = 0, acc = []) => {
+  const { data, error } = await page(from, from + READ_PAGE - 1)
+  if (error) throw error
+  forEach((row) => acc.push(row), data ?? [])
+  return (data ?? []).length < READ_PAGE ? acc : readAll(page, from + READ_PAGE, acc)
+}
+
+const storedJobs = (corporation_id) =>
+  readAll((from, to) =>
+    sudoSupabase
+      .from('corp_freelance_job')
+      .select('job_id, state, progress_current, last_modified, detail_modified, participants_modified')
+      .eq('corporation_id', corporation_id)
+      .order('job_id')
+      .range(from, to)
+  )
+
+const storedParticipants = (job_id) =>
+  readAll((from, to) =>
+    sudoSupabase
+      .from('corp_freelance_job_participant')
+      .select('character_id, name, state, contributed')
+      .eq('job_id', job_id)
+      .order('character_id')
+      .range(from, to)
+  )
+
+const upsertChunks = (table, onConflict, rows) =>
+  forEachSequential(splitEvery(UPSERT_CHUNK, rows), async (chunk) => {
+    const { error } = await sudoSupabase.from(table).upsert(chunk, { onConflict })
+    if (error) throw error
+  })
+
+const stampJob = async (job_id, columns) => {
+  const { error } = await sudoSupabase.from('corp_freelance_job').update(columns).eq('job_id', job_id)
+  if (error) throw error
+}
+
+// ESI says the job cannot be read with this token, or is gone. It will not
+// become readable, so the row is stamped and not asked about again until the
+// job changes.
+const isUnreadable = (e) => e?.status === 403 || e?.status === 404
+
+// Write the listing rows that changed. Only the listing columns are in the
+// payload, so the detail columns of a stored row stay.
+const writeListing = async (corporation_id, storedById, listed, observedAt) => {
+  const changed = filter((job) => listingChanged(storedById[job.id], job), listed)
+  await upsertChunks('corp_freelance_job', 'job_id', map(listingFields(corporation_id, observedAt), changed))
+  return changed.length
+}
+
+const NO_DETAILS = { read: 0, unreadable: 0, failed: 0 }
+
+// Read the detail of each job that changed since the detail we hold. One
+// failed job does not stop the others; it is asked about again next run.
+const syncDetails = ({ access_token, storedById, listed, ctx }) =>
+  reduce(
+    (settled, job) =>
+      settled.then(async (counts) => {
+        try {
+          const detail = await freelanceJob(job.id, access_token)
+          await stampJob(job.id, detailFields(detail, job.last_modified))
+          return { ...counts, read: counts.read + 1 }
+        } catch (e) {
+          if (isUnreadable(e)) {
+            await stampJob(job.id, { detail_modified: job.last_modified }).catch(() => {})
+            return { ...counts, unreadable: counts.unreadable + 1 }
+          }
+          console.error(`[${TAG}] ${ctx}: job ${job.id} detail FAILED message=${e?.message}`)
+          return { ...counts, failed: counts.failed + 1 }
+        }
+      }),
+    Promise.resolve(NO_DETAILS),
+    planFetches(needsDetail, storedById, listed, MAX_DETAIL_FETCHES)
+  )
+
+// The participants of one job: read, compared with the stored rows, and the
+// changed ones written. Answers the calls made, the rows written, and whether
+// the list was read whole. The job is stamped only when it was, and only
+// after the rows committed.
+const syncJobParticipants = async ({ access_token, corporation_id, job, maxPages }) => {
+  const { rows, pages, whole } = await drain(
+    (after) => corpFreelanceJobParticipants(access_token, corporation_id, job.id, after),
+    prop('participants'),
+    maxPages
+  )
+  const observedAt = new Date().toISOString()
+  const storedByCharacter = indexBy(prop('character_id'), await storedParticipants(job.id))
+  const changed = changedParticipants({ job_id: job.id, corporation_id, observedAt }, storedByCharacter, rows)
+  await upsertChunks('corp_freelance_job_participant', 'job_id,character_id', changed)
+  if (whole) await stampJob(job.id, { participants_modified: job.last_modified })
+  return { pages, written: changed.length, whole }
+}
+
+const NO_PARTICIPANTS = { read: 0, written: 0, waiting: 0, failed: 0 }
+
+// Read the participants of each active job, and of each finished job that
+// changed since its participants were read, while the call budget lasts. The
+// jobs go in order, each after the one before, and the budget that is left
+// goes from one to the next.
+const syncParticipants = ({ access_token, corporation_id, storedById, listed, budget, ctx }) =>
+  reduce(
+    (settled, job) =>
+      settled.then(async ({ left, counts }) => {
+        if (left <= 0) return { left, counts: { ...counts, waiting: counts.waiting + 1 } }
+        try {
+          const { pages, written, whole } = await syncJobParticipants({
+            access_token,
+            corporation_id,
+            job,
+            maxPages: left,
+          })
+          return {
+            left: left - pages,
+            counts: {
+              ...counts,
+              read: counts.read + Number(whole),
+              waiting: counts.waiting + Number(!whole),
+              written: counts.written + written,
+            },
+          }
+        } catch (e) {
+          if (isUnreadable(e)) {
+            await stampJob(job.id, { participants_modified: job.last_modified }).catch(() => {})
+            return { left: left - 1, counts }
+          }
+          console.error(`[${TAG}] ${ctx}: job ${job.id} participants FAILED message=${e?.message}`)
+          return { left: left - 1, counts: { ...counts, failed: counts.failed + 1 } }
+        }
+      }),
+    Promise.resolve({ left: budget, counts: NO_PARTICIPANTS }),
+    planFetches(needsParticipants, storedById, listed, listed.length)
+  ).then(prop('counts'))
+
+// One corporation, with the token of a manager. The listing is not caught: a
+// refusal for the role must reach forEachCorporation, which records the skip.
+const pullAsManager = async ({ access_token, corporation_id, ctx }) => {
+  const { rows, pages, whole } = await drain(
+    (after) => corpFreelanceJobs(access_token, corporation_id, after),
+    prop('freelance_jobs'),
+    MANAGER_CALL_BUDGET
+  )
+  if (!whole)
+    console.warn(`[${TAG}] ${ctx}: the listing was cut at ${pages} pages; the jobs that changed last are not in it`)
+  const listed = lastById(rows)
+  const observedAt = new Date().toISOString()
+  const storedById = indexBy(prop('job_id'), await storedJobs(corporation_id))
+  const written = await writeListing(corporation_id, storedById, listed, observedAt)
+  const details = await syncDetails({ access_token, storedById, listed, ctx })
+  const participants = await syncParticipants({
+    access_token,
+    corporation_id,
+    storedById,
+    listed,
+    budget: MANAGER_CALL_BUDGET - pages,
+    ctx,
+  })
+  console.log(
+    `[${TAG}] ${ctx}: corp ${corporation_id} ${listed.length} jobs in ${pages} page(s), ${written} written; ` +
+      `details ${details.read} read, ${details.unreadable} unreadable, ${details.failed} failed; ` +
+      `participants of ${participants.read} jobs read, ${participants.written} rows written, ` +
+      `${participants.waiting} jobs wait for the next run, ${participants.failed} failed`
+  )
+}
+
+// One corporation, with no token: its public jobs and their details.
+const pullPublic = async (corporation_id) => {
+  const ctx = `corp=${corporation_id} (public)`
+  const { rows, pages, whole } = await drain(
+    (after) => publicFreelanceJobs(corporation_id, after),
+    prop('freelance_jobs'),
+    MAX_PUBLIC_PAGES
+  )
+  if (!whole)
+    console.warn(`[${TAG}] ${ctx}: the listing was cut at ${pages} pages; the jobs that changed last are not in it`)
+  const listed = lastById(rows)
+  const observedAt = new Date().toISOString()
+  const storedById = indexBy(prop('job_id'), await storedJobs(corporation_id))
+  const written = await writeListing(corporation_id, storedById, listed, observedAt)
+  const details = await syncDetails({ storedById, listed, ctx })
+  console.log(
+    `[${TAG}] ${ctx}: ${listed.length} public jobs in ${pages} page(s), ${written} written; ` +
+      `details ${details.read} read, ${details.unreadable} unreadable, ${details.failed} failed`
+  )
+}
+
+// The public pull with its own heartbeat pair. The row names the corporation
+// and no character, which is how a reader tells it from a manager's pull.
+// `userId` (the owner of the corporation's oldest open project) keeps the row
+// out of the rows that every signed-in account reads.
+const runPublic = async (corporationId, userId) => {
+  if (await ranRecently(TAG, { corporationId })) {
+    console.log(`[${TAG}] corp ${corporationId} ran within the last five minutes, not again`)
+    return { ran: 0, skippedRecent: 1 }
+  }
+  const runId = randomInt(1, 2 ** 48)
+  const owner = { runId, corporationId, userId: userId ?? null }
+  await recordHeartbeat(TAG, 'start', owner)
+  try {
+    await pullPublic(corporationId)
+    await recordHeartbeat(TAG, 'end', { ...owner, ok: true })
+    return { ran: 1, skippedRecent: 0 }
+  } catch (e) {
+    await recordHeartbeat(TAG, 'end', { ...owner, ok: false, error: e?.message ?? e })
+    throw e
+  }
+}
+
+const NOTHING = { ran: 0, skippedRecent: 0, seenCorps: new Set() }
+
+const pulled = (summary, corporationId) => map(Number, [...summary.seenCorps]).includes(Number(corporationId))
+
+// Pull one corporation: with the token of each of `registrationIds` in turn
+// until one holds the role, then, if none did, the public listing.
+// `corporationId` is the corporation the caller means; the manager pull reads
+// whichever corporation ESI says the character is in now, so a character that
+// moved does not pull its old corporation with a token that cannot.
+//
+// With no corporationId (the CLI) it runs every character that holds the
+// scope, and no public pull.
+export const runCorpFreelanceJobs = async ({ corporationId, registrationIds, userId } = {}) => {
+  const asManager =
+    corporationId == null || (registrationIds ?? []).length > 0
+      ? await forEachCorporation(TAG, { scope: SCOPE, registrationIds }, pullAsManager)
+      : NOTHING
+  if (corporationId == null || pulled(asManager, corporationId)) return asManager
+  const asPublic = await runPublic(corporationId, userId)
+  return { ran: asManager.ran + asPublic.ran, skippedRecent: asManager.skippedRecent + asPublic.skippedRecent }
+}
+
+// The units of a scheduled run: one per corporation with an open project
+// (pullUnits). Read by the workflow's first step.
+export const enumerateFreelanceCorporations = async () => {
+  const { data, error } = await sudoSupabase
+    .from('industry_project')
+    .select('corporation_id, user_id')
+    .eq('status', 'open')
+    .not('corporation_id', 'is', null)
+    .order('created_at')
+  if (error) throw error
+  const { byCorp } = await groupRegistrationIdsByCorporation([SCOPE])
+  return pullUnits(data ?? [], new Map(map(([id, ids]) => [Number(id), ids], [...byCorp])))
+}
+
+cli(import.meta.url, TAG, runCorpFreelanceJobs)
