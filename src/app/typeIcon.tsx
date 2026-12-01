@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import {
   iconUrl,
-  iconVariation,
+  openingVariation,
   parseVariations,
   pickVariation,
   preferenceFor,
@@ -76,7 +76,7 @@ const resolveVariation = (
   isBlueprintCopy: boolean | null | undefined
 ): IconVariation => {
   const known = readVariations(id)
-  return (known && pickVariation(known, preference)) || iconVariation(categoryID, isBlueprintCopy)
+  return (known && pickVariation(known, preference)) || openingVariation(preference, categoryID, isBlueprintCopy)
 }
 
 // The item icon CCP's image server serves for a type id.

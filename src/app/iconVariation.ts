@@ -73,6 +73,18 @@ export const iconVariation = (
   return 'icon'
 }
 
+// The opening guess for one icon: the category's, except for a caller that
+// leads with "render". A render is never the house choice, so a caller that
+// asks for one first knows the type is a hull or a structure, which has one —
+// and "icon" never 400s for such a type, so without this the correction would
+// never run and the render would never show. A type with no render 400s once
+// and the component corrects itself from the real list, as for any wrong guess.
+export const openingVariation = (
+  preference: readonly IconVariation[],
+  categoryID: number | null | undefined,
+  isBlueprintCopy?: boolean | null
+): IconVariation => (preference[0] === 'render' ? 'render' : iconVariation(categoryID, isBlueprintCopy))
+
 // The image variation for a blueprint stack: originals and copies have distinct
 // artwork, and neither answers to "icon".
 export const blueprintIcon = (isCopy: boolean | null | undefined): IconVariation => (isCopy ? 'bpc' : 'bp')

@@ -4,6 +4,7 @@ import { describe, it } from 'node:test'
 import {
   blueprintIcon,
   iconVariation,
+  openingVariation,
   parseVariations,
   pickVariation,
   preferenceFor,
@@ -123,5 +124,27 @@ describe('blueprintIcon', () => {
     assert.equal(blueprintIcon(false), 'bp')
     assert.equal(blueprintIcon(null), 'bp')
     assert.equal(blueprintIcon(undefined), 'bp')
+  })
+})
+
+describe('openingVariation', () => {
+  it('follows the category when the caller leads with nothing or with an icon', () => {
+    assert.equal(openingVariation(preferenceFor(), 6), 'icon')
+    assert.equal(openingVariation(preferenceFor('icon'), 6), 'icon')
+    assert.equal(openingVariation(preferenceFor(), 9), 'bp')
+    assert.equal(openingVariation(preferenceFor('bp'), 9, true), 'bpc')
+    assert.equal(openingVariation(preferenceFor(), 34), 'relic')
+  })
+
+  it('opens with the render for a caller that leads with it', () => {
+    // A hull or a structure has both, and "icon" would never 400 there, so the
+    // correction that finds the render would never run.
+    assert.equal(openingVariation(preferenceFor('render'), 6), 'render')
+    assert.equal(openingVariation(preferenceFor(['render', 'icon']), 65), 'render')
+    assert.ok(SHIP.includes(openingVariation(preferenceFor('render'), 6)))
+  })
+
+  it('does not open with a render that only trails the list', () => {
+    assert.equal(openingVariation(preferenceFor(['icon', 'render']), 6), 'icon')
   })
 })

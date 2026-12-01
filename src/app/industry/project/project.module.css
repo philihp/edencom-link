@@ -1,0 +1,395 @@
+/* /industry/project — group builds (docs/industry-project/design.md). The
+   header strip and the panels come from ../industry.module.css; this sheet
+   holds what the project pages add: the tiles, the bars and the bill rows. */
+
+.sectionTitle {
+  font-size: 13px;
+  margin: 18px 0 10px;
+}
+
+.note {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.empty {
+  padding: 14px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+/* ── Project tiles (the list page) ───────────────────────────────────── */
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 12px;
+}
+
+.projectTile {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px;
+  background: var(--paper-raised);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.projectTile:hover {
+  border-color: var(--link);
+}
+
+.projectTileBody {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.projectTileHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.projectName {
+  font-size: 14px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.projectMeta {
+  font-size: 12px;
+  color: var(--ink-soft);
+  margin: 3px 0 10px;
+}
+
+.projectCounts {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.tag {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.tagGood {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+/* ── Bars ────────────────────────────────────────────────────────────── */
+/* Four parts in one order everywhere: delivered, in build, called, open.
+   Open is the track itself. */
+
+.bar {
+  display: flex;
+  width: 100%;
+  min-width: 120px;
+  height: 10px;
+  overflow: hidden;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+
+.barLarge {
+  height: 22px;
+  border-radius: 4px;
+}
+
+.delivered {
+  background: var(--ok);
+}
+
+.inBuild {
+  background: var(--accent);
+}
+
+.called {
+  background: repeating-linear-gradient(135deg, var(--ink-faint) 0 3px, var(--line) 3px 6px);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+}
+
+.key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+}
+
+.swatchOpen {
+  background: var(--paper);
+}
+
+/* ── Overall progress (the project page) ─────────────────────────────── */
+
+.overall {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  padding: 16px 14px;
+}
+
+.overallBody {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.headline {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.percent {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.toBuy {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.productImage {
+  flex: 0 0 auto;
+  width: 112px;
+  height: 112px;
+  overflow: hidden;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+/* ── Number tiles ────────────────────────────────────────────────────── */
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.stat {
+  padding: 10px 12px;
+  background: var(--paper-raised);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+}
+
+.statKey {
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.statValue {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 17px;
+  font-weight: 600;
+  margin-top: 3px;
+}
+
+.statNote {
+  font-size: 11px;
+  color: var(--ink-faint);
+  margin-top: 2px;
+}
+
+/* ── Rows: the components of a project, the bill of the form ─────────── */
+
+.scroll {
+  overflow-x: auto;
+}
+
+.row {
+  display: grid;
+  column-gap: 12px;
+  align-items: center;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 12.5px;
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.rowHead {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+
+.needRow {
+  grid-template-columns: minmax(240px, 1.6fr) 72px 72px 110px minmax(160px, 1.2fr) 72px 110px;
+  min-width: 900px;
+}
+
+/* The name column gives way on a narrow screen, so the two numbers stay. */
+.billRow {
+  grid-template-columns: minmax(0, 1fr) 60px 60px;
+}
+
+.component {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.componentName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.num {
+  text-align: right;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+/* ── The new project form ────────────────────────────────────────────── */
+
+.formColumns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-start;
+  padding: 14px;
+}
+
+.formFields {
+  flex: 1 1 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.field select,
+.field input {
+  width: 100%;
+}
+
+.fieldNote {
+  font-size: 11.5px;
+  color: var(--ink-faint);
+}
+
+.formBill {
+  flex: 2 1 420px;
+  min-width: 0;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.error {
+  font-size: 12px;
+  color: var(--danger);
+}
+
+/* ── Owner controls on the project page ──────────────────────────────── */
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  font-size: 12px;
+}
+
+.controls button {
+  margin: 0;
+}
+
+.renameForm {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.dialog {
+  max-width: 420px;
+  padding: 18px;
+  color: var(--ink);
+  background: var(--paper-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+@media (max-width: 640px) {
+  .overall {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .productImage {
+    align-self: center;
+  }
+}
