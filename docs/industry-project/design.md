@@ -361,6 +361,13 @@ cost to buy), tested.
 
 A **call** is a pilot's statement: "I will deliver Q of this component".
 
+A call and its lock are **a courtesy, best effort** (the owner's rule,
+2026-12-01). They tell the other pilots what is taken, and they limit what
+the page lets another pilot call. They do not stop a delivery: the
+freelance job in game takes the first units that arrive, from any pilot,
+and that pilot gets the credit. The page says this in the call dialog, so
+no pilot reads a lock as a promise.
+
 ```sql
 industry_project_call (
   id uuid primary key,
