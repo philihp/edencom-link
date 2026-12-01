@@ -441,6 +441,11 @@ open         = max(0, R − D − Σ locked)       what anyone can still call
 
 - A pilot can call, or raise a call, up to `open` plus the pilot's own
   locked part.
+- **A delivery needs no call** (the owner's rule, 2026-12-01). A pilot who
+  delivers to the freelance job with no call, and with no build that the
+  site saw, gets the same place in the progress and the same credit: `D`
+  rises, `open` falls for everyone, and tentative calls that no longer
+  fit are pushed out. A call is only a notice to the other pilots.
 - Tentative parts reserve nothing. Any number of pilots can each call up
   to `open`.
 - When a build is seen, its units move from tentative to locked and `open`
@@ -473,7 +478,7 @@ per corporation, coalesced), so a build is seen in about a minute. The
 call shows the age of the job data with the usual freshness dot.
 
 Pure module `src/app/industry/project/calls.ts` (build allocation, locked,
-tentative, open, pushed out, precedence), tested hard: the arithmetic is
+tentative, open, pushed out, over-build), tested hard: the arithmetic is
 the feature. Calls are written by server actions on the cookie session
 under RLS (own rows; insert checked by a function that tests the sign-up
 and the open quantity). The page computes the state at read time and
