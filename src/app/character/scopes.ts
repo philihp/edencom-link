@@ -70,6 +70,12 @@ export const esiScopes: EsiScope[] = [
     without: 'what this character’s planetary colonies extract will not be estimated.',
   },
   {
+    scope: 'esi-characters.read_freelance_jobs.v1',
+    name: 'Freelance jobs',
+    why: 'Reads the freelance jobs this character signed up for and what it delivered to them, so an industry project can show the sign-up at once and let the character call a quantity.',
+    without: 'a sign-up by this character shows on an industry project only after the next corporation pull.',
+  },
+  {
     scope: 'esi-markets.read_character_orders.v1',
     name: 'Market orders',
     why: 'Shows this character’s open buy and sell orders.',
@@ -122,6 +128,12 @@ export const esiScopes: EsiScope[] = [
     name: 'Corporation moon mining',
     why: 'Reads the mining ledger of your corporation’s refineries — who mined which moon ore there, and how much. Requires the Accountant or Director role in game.',
     without: 'moon mining at your corporation’s refineries will not be tracked.',
+  },
+  {
+    scope: 'esi-corporations.read_freelance_jobs.v1',
+    name: 'Corporation freelance jobs',
+    why: 'Reads your corporation’s freelance jobs, their progress and who delivered what, so an industry project can count each delivery and name each contributor. Requires the Project Manager or Director role in game.',
+    without: 'an industry project of this corporation shows public progress only, with no contributor names.',
   },
   {
     scope: 'esi-location.read_location.v1',

@@ -1,8 +1,9 @@
 # Industry projects: a group build tracker
 
-Status: design, written 2026-11-30. Nothing is built. Section 12 has the
-questions for the owner. Where a question is open, the text gives the
-recommended answer and marks it **(Q n)**.
+Status: the owner accepted the design on 2026-12-01 and answered every
+question of section 12. Stage 1 (the two scopes) is in the same PR as
+this document. A **(Q n)** mark in the text points to the question that
+settled that rule.
 
 Mock-ups: the "Industry projects" design canvas,
 https://claude.ai/artifact/LyTYFo291z6gvWtNnqN1b6 (private to the owner).
@@ -713,8 +714,10 @@ top-up order.
 
 Each is one PR. Each leaves the site working.
 
-1. **Scopes.** The two scopes in `scopes.ts`, the registry column, this
-   document.
+1. **Scopes.** The two scopes in `scopes.ts`, and this document (PR
+   #1370). Nothing pulls them yet. The registry column of each scope
+   comes with its extract, since a column with no job behind it would show
+   a pull that never runs.
 2. **Projects and the bill.** `industry_project`, `industry_project_need`,
    `bill.ts`, both pages for the owner only, with the product image and
    the component icons. No ESI.
