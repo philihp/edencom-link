@@ -15,7 +15,11 @@
 // the Jita price history from production with the ANON key (one page or 200
 // probes at a time, with a pause, stopped on the first error, kept in
 // <dir>/stage4-public.json so that a second run reads nothing), and runs the
-// pure replay (src/ledger/replay.ts): FIFO and moving average, ways A and B.
+// pure replay (src/ledger/replay.ts): FIFO and moving average, ways A, B and
+// C. Way C is way A with the fill of src/ledger/replay.ts: units that go out
+// of an empty pool go in first at the Jita split at the time they were found
+// (foundAt over the group's asset arrivals), with the exact flag of
+// market_price_at() kept, and the class of each type from the SDE.
 // It prints totals and counts only; types by name, no character and no
 // corporation.
 import { execFileSync } from 'node:child_process'
@@ -46,9 +50,13 @@ import { splitPrice } from '../app/industry/lift.ts'
 import { formatCents } from './money.ts'
 import {
   checkAll,
+  ORIGIN_CLASSES,
   poolUnitsOf,
   replay,
+  type Fill,
   type Method,
+  type OriginClass,
+  type Parts,
   type ReplayEvent,
   type ReplayResult,
   type Sale,
@@ -56,6 +64,9 @@ import {
 } from './replay.ts'
 import {
   eventsOf,
+  foundAt,
+  hourOf,
+  originClass,
   priceKey,
   probesOf,
   type Bill,
@@ -282,6 +293,31 @@ select coalesce(json_object_agg(type_id, units), '{}') from (
   select type_id, sum(quantity) as units from v where is_current group by type_id
 ) x`
 
+// Way C: the arrivals of each type in the group's assets, oldest first, in
+// epoch ms. An arrival is the first version of a stack, or a version whose
+// quantity grew.
+const arrivalsSql = (g: GroupRow) => `
+with v as (
+  select registration_id::text as owner_key, item_id, type_id, coalesce(quantity, 1) as quantity, valid_from
+  from ledger_lab.character_asset_version
+  where registration_id = any (${arrayOf(g.registrationIds, 'uuid')})
+  union all
+  select corporation_id::text, item_id, type_id, coalesce(quantity, 1), valid_from
+  from ledger_lab.corp_asset_version
+  where corporation_id = any (${arrayOf(g.corporationIds, 'bigint')})
+),
+a as (
+  select type_id, valid_from, quantity,
+         lag(quantity) over (partition by owner_key, item_id order by valid_from) as prev
+  from v
+)
+select coalesce(json_object_agg(type_id, ts), '{}') from (
+  select type_id, array_agg(distinct (extract(epoch from valid_from) * 1000)::bigint
+                            order by (extract(epoch from valid_from) * 1000)::bigint) as ts
+  from a where prev is null or quantity > prev
+  group by type_id
+) x`
+
 // Counts of the copy and the first day of each source, for the report.
 const sizeSql = (g: GroupRow) => `
 select json_build_object(
@@ -305,6 +341,11 @@ type PublicCache = {
   prices: Record<string, number | null>
   names: Record<string, string>
   hulls?: Record<string, number>
+  // Way C: the Jita split at the time found, with the exact flag of
+  // market_price_at() (false: the time is before the record, the earliest
+  // version was used); and the class of each type.
+  fills?: Record<string, { price: number | null; exact: boolean }>
+  classes?: Record<string, OriginClass>
 }
 
 const anon = () => {
@@ -385,6 +426,84 @@ const fetchPrices = async (
     }, chunk)
   })
   return Object.fromEntries(pages.flat())
+}
+
+type FillAt = PriceAt & { exact: boolean | null }
+
+const fetchFillPrices = async (
+  client: ReturnType<typeof anon>,
+  probes: { type_id: number; as_of: string }[]
+): Promise<Record<string, { price: number | null; exact: boolean }>> => {
+  const pages = await inTurn(splitEvery(PROBES_PER_CALL, probes), async (chunk) => {
+    const { data, error } = await client.rpc('market_price_at', { market_id: 'jita', probes: chunk })
+    if (error) throw new Error(`market_price_at: ${error.message} — stopped`)
+    const byKey = new Map(
+      map((p: FillAt) => [priceKey(Number(p.type_id), Date.parse(p.as_of)), p] as const, (data ?? []) as FillAt[])
+    )
+    return map((p) => {
+      const key = priceKey(p.type_id, Date.parse(p.as_of))
+      const found = byKey.get(key)
+      const price =
+        found === undefined
+          ? null
+          : splitPrice(
+              found.buy_max == null ? null : Number(found.buy_max),
+              found.sell_min == null ? null : Number(found.sell_min)
+            )
+      return [key, { price, exact: found?.exact !== false }] as [string, { price: number | null; exact: boolean }]
+    }, chunk)
+  })
+  return Object.fromEntries(pages.flat())
+}
+
+const fetchClasses = async (
+  client: ReturnType<typeof anon>,
+  typeIds: number[]
+): Promise<Record<string, OriginClass>> => {
+  const pages = await inTurn(splitEvery(500, typeIds), async (chunk) => {
+    const { data, error } = await client
+      .from('sde_named_type')
+      .select('type_id, group_id, category_id')
+      .in('type_id', chunk)
+    if (error) throw new Error(`sde_named_type: ${error.message} — stopped`)
+    type Row = { type_id: number; group_id: number | null; category_id: number | null }
+    const seen = new Map(map((r: Row) => [Number(r.type_id), r] as const, (data ?? []) as Row[]))
+    return map((id: number) => {
+      const r = seen.get(id)
+      return [String(id), originClass(r?.group_id ?? null, r?.category_id ?? null)] as [string, OriginClass]
+    }, chunk)
+  })
+  return Object.fromEntries(pages.flat())
+}
+
+// Way C: the prices at the times found, the classes and the names of the
+// filled types; what is not in the cache is read, then the cache is written.
+const fillData = async (
+  file: string,
+  cache: PublicCache,
+  probes: { type_id: number; as_of: string }[],
+  typeIds: number[]
+): Promise<number> => {
+  const client = anon()
+  cache.fills ??= {}
+  cache.classes ??= {}
+  const fills = cache.fills
+  const classes = cache.classes
+  const missingProbes = filter(
+    (p: { type_id: number; as_of: string }) => !(priceKey(p.type_id, Date.parse(p.as_of)) in fills),
+    probes
+  )
+  if (missingProbes.length > 0) Object.assign(fills, await fetchFillPrices(client, missingProbes))
+  const missingClasses = filter((id: number) => classes[String(id)] === undefined, typeIds)
+  if (missingClasses.length > 0) Object.assign(classes, await fetchClasses(client, missingClasses))
+  const missingNames = filter((id: number) => cache.names[String(id)] === undefined, typeIds)
+  if (missingNames.length > 0) Object.assign(cache.names, await fetchNames(client, missingNames))
+  writeFileSync(file, JSON.stringify(cache))
+  return (
+    Math.ceil(missingProbes.length / PROBES_PER_CALL) +
+    Math.ceil(missingClasses.length / 500) +
+    Math.ceil(missingNames.length / 500)
+  )
 }
 
 const fetchNames = async (client: ReturnType<typeof anon>, typeIds: number[]): Promise<Record<string, string>> => {
@@ -481,7 +600,7 @@ const knownCostSection = (runs: Record<string, ReplayResult>): string[] => {
           splitLine(`${label} ${m}`, splitTotal(filter((s: Sale) => monthOf(s.at) === m, sold(runs[label])))),
         months
       ),
-    ['A fifo', 'B fifo']
+    ['A fifo', 'B fifo', 'C fifo']
   )
   const byChannel = chain(
     (label: string) =>
@@ -535,7 +654,7 @@ const agreementSection = (
 ): string[] => {
   const ranked = valueByType(runs['B fifo'])
   const whole = sum(map((t: TypeRow) => t.value, ranked))
-  const share = (way: 'A' | 'B', limit: number) => {
+  const share = (way: 'A' | 'B' | 'C', limit: number) => {
     const r = runs[`${way} fifo`]
     const pools = poolUnitsOf(r)
     const good = filter((t: TypeRow) => {
@@ -557,9 +676,12 @@ const agreementSection = (
     '',
     'Share of sales value in types that agree (FIFO; units do not depend on the method):',
     '',
-    '| Limit | Way A | Way B |',
-    '| :-- | --: | --: |',
-    ...map((l: number) => `| ${l * 100}% | ${share('A', l)} | ${share('B', l)} |`, [0.01, 0.02, 0.05]),
+    '| Limit | Way A | Way B | Way C |',
+    '| :-- | --: | --: | --: |',
+    ...map(
+      (l: number) => `| ${l * 100}% | ${share('A', l)} | ${share('B', l)} | ${share('C', l)} |`,
+      [0.01, 0.02, 0.05]
+    ),
     '',
     'The 50 types with most sales value (way B, limit 2%):',
     '',
@@ -658,7 +780,7 @@ const unsourcedSection = (runs: Record<string, ReplayResult>, name: (typeId: num
   return [
     '## Where the unknown cost starts',
     '',
-    `Units out of an empty pool, at their Jita value (job input) or sale price: way A ${(total('A fifo') / 1e9).toFixed(1)} B ISK, way B ${(total('B fifo') / 1e9).toFixed(1)} B ISK.`,
+    `Units out of an empty pool, at their Jita value (job input) or sale price: way A ${(total('A fifo') / 1e9).toFixed(1)} B ISK, way B ${(total('B fifo') / 1e9).toFixed(1)} B ISK, way C (what the fill could not price) ${(total('C fifo') / 1e9).toFixed(1)} B ISK.`,
     '',
     '| Type | Way A units | Way A value | Way B units | Way B value |',
     '| :-- | --: | --: | --: | --: |',
@@ -669,6 +791,114 @@ const unsourcedSection = (runs: Record<string, ReplayResult>, name: (typeId: num
       },
       take(25, rows('A fifo'))
     ),
+    '',
+  ]
+}
+
+// ── way C ──────────────────────────────────────────────────────────────────
+
+// The bucket of a sale by its units: all from the record (and own
+// production), some from unknown-origin estimates, or some with no cost.
+type Bucket = 'record' | 'origin' | 'none'
+const bucketOf = (s: Sale): Bucket => {
+  const u = s.units === 0 ? 1 : s.units
+  if (s.unknown / u > 0.005) return 'none'
+  if (s.estimate / u > 0.005) return 'origin'
+  return 'record'
+}
+const revenueOf = (sales: readonly Sale[]): number => sum(map((s: Sale) => Number(s.revenue) / 100, sales))
+
+const bucketLine = (label: string, sales: readonly Sale[]): string => {
+  const whole = revenueOf(sales)
+  const of = (b: Bucket) => pct(revenueOf(filter((s: Sale) => bucketOf(s) === b, sales)), whole)
+  return `| ${label} | ${(whole / 1e9).toFixed(2)} B | ${of('record')} | ${of('origin')} | ${of('none')} |`
+}
+
+const partsOf = (sales: readonly Sale[]): Parts =>
+  reduce(
+    (a: Parts, s: Sale) => ({
+      mineral: a.mineral + s.parts.mineral,
+      raw: a.raw + s.parts.raw,
+      other: a.other + s.parts.other,
+    }),
+    { mineral: 0, raw: 0, other: 0 },
+    sales
+  )
+const estimateOf = (p: Parts): number => sum(map((c: OriginClass) => p[c], ORIGIN_CLASSES))
+
+const cogsLine = (label: string, sales: readonly Sale[]): string => {
+  const cost = Number(reduce((a: bigint, s: Sale) => a + s.cost, 0n, sales))
+  const p = partsOf(sales)
+  const est = estimateOf(p)
+  return `| ${label} | ${isk(BigInt(Math.round(cost)))} | ${pct(cost - est, cost)} | ${pct(est, cost)} | ${pct(p.mineral, cost)} | ${pct(p.raw, cost)} | ${pct(p.other, cost)} |`
+}
+
+const wayCSection = (
+  runs: Record<string, ReplayResult>,
+  name: (typeId: number) => string,
+  classOf: (typeId: number) => OriginClass
+): string[] => {
+  const labels = ['C fifo', 'C average']
+  const months = uniq(map((s: Sale) => monthOf(s.at), sold(runs['C fifo']))).sort()
+  const inMonth = (label: string, m: string) => filter((s: Sale) => monthOf(s.at) === m, sold(runs[label]))
+  const filled = sortWith(
+    [descend(([, t]: [string, TypeTotals]) => t.costFilled), ascend(([k]: [string, TypeTotals]) => Number(k))],
+    filter(([, t]: [string, TypeTotals]) => t.unitsFilled > 0, toPairs(runs['C fifo'].types))
+  )
+  const filledTotal = reduce((a: bigint, [, t]: [string, TypeTotals]) => a + t.costFilled, 0n, filled)
+  const byClass = (c: OriginClass) =>
+    reduce((a: bigint, [k, t]: [string, TypeTotals]) => (classOf(Number(k)) === c ? a + t.costFilled : a), 0n, filled)
+  const rules = (label: string) =>
+    map(([rule, r]) => `${rule} ${r.fills} (${isk(r.cost)})`, toPairs(runs[label].fillRules)).join(', ') || 'none'
+  const top = take(20, valueByType(runs['C fifo']))
+  const marginLine = (t: TypeRow) => {
+    const pick = (s: Sale) => s.typeId === t.typeId
+    const one = (label: string) => {
+      const sales = filter(pick, sold(runs[label]))
+      const cost = reduce((a: bigint, s: Sale) => a + s.cost, 0n, sales)
+      const est = estimateOf(partsOf(sales))
+      const none = sum(map((s: Sale) => s.unknown, sales)) / Math.max(1, sum(map((s: Sale) => s.units, sales)))
+      return { net: reduce((a: bigint, s: Sale) => a + s.net, 0n, sales), cost, est: pct(est, Number(cost)), none }
+    }
+    const f = one('C fifo')
+    const a = one('C average')
+    return `| ${name(t.typeId)} | ${isk(f.net)} | ${isk(f.cost)} | ${isk(f.net - f.cost)} | ${f.est} | ${isk(a.cost)} | ${isk(a.net - a.cost)} | ${a.est} | ${(100 * f.none).toFixed(1)}% |`
+  }
+  return [
+    '## Way C: unknown origin at the Jita split',
+    '',
+    `Fills by the rule of the time found: FIFO ${rules('C fifo')}; moving average ${rules('C average')}.`,
+    `Cost put in by the fill: ${isk(filledTotal)} (raw minerals ${isk(byClass('mineral'))}, other raw inputs ${isk(byClass('raw'))}, all other types ${isk(byClass('other'))}).`,
+    '',
+    '### Share of sales value',
+    '',
+    '| Run | Sales value | All cost from the record | In part from unknown-origin units | Some units with no cost |',
+    '| :-- | --: | --: | --: | --: |',
+    ...map((l: string) => bucketLine(l, sold(runs[l])), labels),
+    ...chain((l: string) => map((m: string) => bucketLine(`${l} ${m}`, inMonth(l, m)), months), labels),
+    '',
+    '### Cost of goods sold, by where the cost comes from',
+    '',
+    '| Run | COGS | From the record | From unknown-origin estimates | Raw minerals | Other raw inputs | All other types |',
+    '| :-- | --: | --: | --: | --: | --: | --: |',
+    ...map((l: string) => cogsLine(l, sold(runs[l])), labels),
+    ...chain((l: string) => map((m: string) => cogsLine(`${l} ${m}`, inMonth(l, m)), months), labels),
+    '',
+    '### The 20 types with most unknown-origin ISK',
+    '',
+    '| Type | Class | Units filled | Cost filled |',
+    '| :-- | :-- | --: | --: |',
+    ...map(
+      ([k, t]: [string, TypeTotals]) =>
+        `| ${name(Number(k))} | ${classOf(Number(k))} | ${t.unitsFilled} | ${isk(t.costFilled)} |`,
+      take(20, filled)
+    ),
+    '',
+    '### Margin sample (way C)',
+    '',
+    '| Type | Revenue net of fees | Cost FIFO | Margin FIFO | Estimate share FIFO | Cost average | Margin average | Estimate share average | Units with no cost |',
+    '| :-- | --: | --: | --: | --: | --: | --: | --: | --: |',
+    ...map(marginLine, top),
     '',
   ]
 }
@@ -742,15 +972,45 @@ const measure = async (url: string, dir: string) => {
   const name = (typeId: number) => cache.names[String(typeId)] ?? `#${typeId}`
 
   const events = { A: eventsOf(copy, lookups, 'A'), B: eventsOf(copy, lookups, 'B') }
-  const labels = chain(
-    (w: 'A' | 'B') => map((m: Method) => [`${w} ${m}`, w, m] as const, ['fifo', 'average'] as Method[]),
-    ['A', 'B'] as const
-  )
-  const timed = map(([label, w, m]) => {
+
+  // Way C. First a replay that only records the times found (no fill), so
+  // that the prices at those times can be read; the units that go short do
+  // not depend on the fill, as a filled unit goes out at once.
+  const arrivals = queryJson<Record<string, number[]>>(url, arrivalsSql(group))
+  const arrivalsOf = (typeId: number) => arrivals[String(typeId)] ?? []
+  const asked = new Map<string, { type_id: number; as_of: string }>()
+  const record: Fill = (typeId, at) => {
+    const found = foundAt(arrivalsOf(typeId), at)
+    asked.set(priceKey(typeId, found.at), { type_id: typeId, as_of: new Date(hourOf(found.at)).toISOString() })
+    return null
+  }
+  replay(events.A, 'fifo', record)
+  replay(events.A, 'average', record)
+  const filledTypes = uniq(map((p) => p.type_id, [...asked.values()]))
+  const fillReads = await fillData(resolve(dir, 'stage4-public.json'), cache, [...asked.values()], filledTypes)
+  const fill: Fill = (typeId, at) => {
+    const found = foundAt(arrivalsOf(typeId), at)
+    const hull = cache.hulls?.[String(typeId)]
+    const fp = cache.fills?.[priceKey(typeId, found.at)]
+    const price = hull ?? fp?.price ?? null
+    if (price === null) return null
+    const early = hull === undefined && fp?.exact === false ? ', earliest price' : ''
+    return { price, cls: cache.classes?.[String(typeId)] ?? 'other', rule: `${found.rule}${early}` }
+  }
+
+  type Run = readonly [string, ReplayEvent[], Method, Fill | null]
+  const labels: Run[] = [
+    ...chain(
+      (w: 'A' | 'B') => map((m: Method) => [`${w} ${m}`, events[w], m, null] as Run, ['fifo', 'average'] as Method[]),
+      ['A', 'B'] as const
+    ),
+    ...map((m: Method) => [`C ${m}`, events.A, m, fill] as Run, ['fifo', 'average'] as Method[]),
+  ]
+  const timed = map(([label, evs, m, f]: Run) => {
     const t0 = performance.now()
-    const result = replay(events[w], m)
+    const result = replay(evs, m, f)
     const t1 = performance.now()
-    const again = replay(events[w], m)
+    const again = replay(evs, m, f)
     return { label, result, ms: t1 - t0, same: again.checksum === result.checksum }
   }, labels)
   const runs = Object.fromEntries(map((t) => [t.label, t.result], timed)) as Record<string, ReplayResult>
@@ -765,7 +1025,7 @@ const measure = async (url: string, dir: string) => {
     `Copy: ${copy.trades.length} trades, ${copy.contracts.length} item exchange or auction contracts, ${copy.jobs.length} delivered jobs (${noBill} with no SDE bill), ${copy.mining.length} mining rows, ${size.asset_versions} asset versions, ${size.blueprint_versions} blueprint versions.`,
     `Group: ${group.registrationIds.length} characters, ${group.corporationIds.length} corporations.`,
     `First trade ${String(size.first_trade).slice(0, 10)}, first asset version ${String(size.first_asset).slice(0, 10)}, first mining day ${String(size.first_mining).slice(0, 10)}.`,
-    `Public reads this run: ${reads} calls; Jita probes ${keys(cache.prices).length} (${unpriced} with no price).`,
+    `Public reads this run: ${reads + fillReads} calls; Jita probes ${keys(cache.prices).length} (${unpriced} with no price); way C probes at the time found ${asked.size} (${filter((k: string) => (cache.fills?.[k]?.price ?? null) === null, [...asked.keys()]).length} with no price, ${filter((k: string) => cache.fills?.[k]?.exact === false, [...asked.keys()]).length} before the price record).`,
     `PI export tax in the copy (not replayed, the copy has no place): ${Number(size.pi_export_tax).toLocaleString('en-US')} ISK.`,
     `Lab reads ${readMs.toFixed(0)} ms.`,
     '',
@@ -774,6 +1034,7 @@ const measure = async (url: string, dir: string) => {
     ...methodSection(runs, name),
     ...marginSection(runs, name),
     ...unsourcedSection(runs, name),
+    ...wayCSection(runs, name, (t) => cache.classes?.[String(t)] ?? 'other'),
     ...runSection(events, runs, times, checksums),
     `Total measure time ${((performance.now() - started) / 1000).toFixed(1)} s.`,
     `Checksums: ${map((l: string) => `${l} ${runs[l].checksum.slice(0, 12)}`, keys(runs)).join(', ')}.`,

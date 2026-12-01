@@ -10,7 +10,7 @@ import { chain, filter, map, reduce, sum } from 'ramda'
 
 import { materialQuantity } from '../app/industry/lift.ts'
 import { toCents, type Isk } from './money.ts'
-import type { InEvent, JobInput, OutEvent, ReplayEvent } from './replay.ts'
+import type { InEvent, JobInput, OriginClass, OutEvent, ReplayEvent } from './replay.ts'
 
 const HOUR = 3_600_000
 
@@ -338,3 +338,33 @@ export const probesOf = (
 }
 
 export const totalUnits = (rows: readonly { units: number }[]): number => sum(map((r) => r.units, rows))
+
+// ── way C: unknown origin at the Jita split ────────────────────────────────
+
+// The time found of units that went out of an empty pool: the newest arrival
+// of the type in the group's assets (a stack's first version, or a version
+// whose quantity grew) at or before `at`, else `at` itself. `arrivals` is
+// sorted, oldest first.
+export const foundAt = (arrivals: readonly number[], at: number): { at: number; rule: 'asset' | 'event' } => {
+  const last = (lo: number, hi: number): number => {
+    if (lo >= hi) return lo - 1
+    const mid = (lo + hi) >> 1
+    return arrivals[mid] <= at ? last(mid + 1, hi) : last(lo, mid)
+  }
+  const i = last(0, arrivals.length)
+  return i >= 0 ? { at: arrivals[i], rule: 'asset' } : { at, rule: 'event' }
+}
+
+// The class of a type for the COGS split of way C, from its SDE group and
+// category: raw minerals (group 18); other raw inputs (ice products with the
+// isotopes, moon materials, gas and fullerenes raw or compressed, planetary
+// resources and commodities, ore); all other types.
+const MINERAL_GROUP = 18
+const RAW_GROUPS = new Set([423, 427, 711, 4168])
+const RAW_CATEGORIES = new Set([25, 42, 43])
+export const originClass = (groupId: number | null, categoryId: number | null): OriginClass =>
+  groupId === MINERAL_GROUP
+    ? 'mineral'
+    : (groupId !== null && RAW_GROUPS.has(groupId)) || (categoryId !== null && RAW_CATEGORIES.has(categoryId))
+      ? 'raw'
+      : 'other'

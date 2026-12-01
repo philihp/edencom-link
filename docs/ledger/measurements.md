@@ -129,9 +129,81 @@ of stage 4 (no reprocessing, no compression, no PI types, an empty mining
 ledger). Way B helps only for goods held on 2026-06-01, and FIFO takes those
 estimated lots first.
 
+### Way C (2026-12-01): unknown origin at the Jita split
+
+Asked by the owner at gate 4: find the missing inputs. Way C is way A with
+one change. When units go out of an empty pool (a sale, a job input, a
+contract), they first go into the pool at the Jita split at the time they
+were found, marked "estimate", and then go out at that cost. A type with no
+Jita price stays unknown (10 of 3,498 probes).
+
+**The time found.** The newest arrival of the type in the group's assets at
+or before the event: the first version of a stack, or a version whose
+quantity grew. If the copy has no such arrival, the time of the event.
+
+| Rule | Fills | Cost put in |
+| :--- | ---: | ---: |
+| Asset arrival, price in the record | 1,437 | 127.6 B ISK |
+| Asset arrival, before the price record | 4,312 | 282.4 B ISK |
+| Event time, price in the record | 8 | 1.9 B ISK |
+| Event time, before the price record | 9,507 | 844.3 B ISK |
+| **All** | **15,264** | **1,256.2 B ISK** |
+
+**Caution: the Jita price record starts on 2026-08-16.** A time before that
+takes the earliest version (`market_price_at()` gives `exact: false`), so it
+uses a later book. This is true for 90% of the estimated cost (1,126.7 B of
+1,256.2 B ISK). The event-time rule applies most often because the trades
+start on 2026-05-01 and the assets on 2026-06-01.
+
+The cost put in by class: raw minerals 153.7 B, other raw inputs (isotopes,
+fullerenes, gas, moon materials, PI, ore) 493.7 B, all other types 608.9 B
+ISK. The largest class is not raw input: reaction intermediates (Lorentz
+Fluid), capital and structure components (Nano Regulation Gate, Isotropic
+Deposition Guide, Capital Jump Bridge Array) and some hulls also go out with
+no source.
+
+1. **Share of sales value** (1,609 B ISK):
+
+   | | FIFO | Moving average |
+   | :-- | --: | --: |
+   | All cost from the record | 0.5% | 0.2% |
+   | Cost in part from unknown-origin units | 99.2% | 99.5% |
+   | Some units with no cost | 0.3% | 0.3% |
+   | By value: known / estimate / unknown | 30.9% / 68.9% / 0.3% | 37.1% / 62.6% / 0.3% |
+
+   Almost every sale has some estimate in its cost, because most products
+   use a raw input with no source. Per month, see the report below.
+2. **Cost of goods sold, by where the cost comes from:**
+
+   | | FIFO | Moving average |
+   | :-- | --: | --: |
+   | COGS | 1,463.0 B | 1,440.2 B |
+   | From the record | 35.5% | 41.9% |
+   | From unknown-origin estimates | 64.5% | 58.1% |
+   | of which raw minerals | 7.8% | 6.2% |
+   | of which other raw inputs | 26.2% | 24.3% |
+   | of which all other types | 30.6% | 27.6% |
+
+   The share from the record goes up with time: FIFO 9.5% in 2026-05,
+   40.4% in 2026-08, 58.3% in 2026-10, 42.1% in 2026-11.
+3. **The 20 types with most unknown-origin ISK** and 4. **the margin
+   sample** are in the report below ("Way C").
+5. **Checks.** Units and Money hold for 809 of 809 types in both runs, and
+   two replays give the same checksum (I-6). Unit agreement (I-13) at 1%,
+   2% and 5%: 26.3%, 33.9%, 42.1% of sales value. A filled unit goes out at
+   once, so the end pools are the same as in way A; the small change is
+   from the limit, which grows with the units moved.
+
+What this means for gate 4: way C gives a cost to 99.7% of sales value, but
+58% to 65% of that cost is an estimate, and 90% of the estimate uses a Jita
+book from after the time found. The margins of the sample are therefore
+only as good as the Jita split of the inputs.
+
 ### The lab report
 
-The output of `pnpm run ledger-lab-stage4 -- measure`, as it was printed.
+The output of `pnpm run ledger-lab-stage4 -- measure` on 2026-12-01 (ways A,
+B and C), as it was printed. The checksums are new, because each sale now
+carries its estimate parts.
 
 #### Known cost
 
@@ -141,6 +213,8 @@ The output of `pnpm run ledger-lab-stage4 -- measure`, as it was printed.
 | A average | 1609.23 B | 37.1% | 0.0% | 62.9% |
 | B fifo | 1609.23 B | 23.0% | 20.1% | 56.9% |
 | B average | 1609.23 B | 30.7% | 22.0% | 47.3% |
+| C fifo | 1609.23 B | 30.9% | 68.9% | 0.3% |
+| C average | 1609.23 B | 37.1% | 62.6% | 0.3% |
 
 ##### By channel
 
@@ -154,6 +228,10 @@ The output of `pnpm run ledger-lab-stage4 -- measure`, as it was printed.
 | B fifo contract | 604.31 B | 27.8% | 18.0% | 54.2% |
 | B average market | 1004.92 B | 24.6% | 19.3% | 56.0% |
 | B average contract | 604.31 B | 40.9% | 26.5% | 32.7% |
+| C fifo market | 1004.92 B | 28.1% | 71.6% | 0.4% |
+| C fifo contract | 604.31 B | 35.5% | 64.4% | 0.1% |
+| C average market | 1004.92 B | 30.4% | 69.2% | 0.4% |
+| C average contract | 604.31 B | 48.3% | 51.6% | 0.1% |
 
 ##### By month (FIFO)
 
@@ -173,16 +251,23 @@ The output of `pnpm run ledger-lab-stage4 -- measure`, as it was printed.
 | B fifo 2026-09 | 279.56 B | 33.1% | 30.8% | 36.0% |
 | B fifo 2026-10 | 322.40 B | 39.6% | 32.7% | 27.8% |
 | B fifo 2026-11 | 226.81 B | 38.0% | 17.0% | 45.0% |
+| C fifo 2026-05 | 160.65 B | 0.8% | 99.2% | 0.0% |
+| C fifo 2026-06 | 97.29 B | 4.3% | 95.7% | 0.0% |
+| C fifo 2026-07 | 329.65 B | 7.5% | 91.3% | 1.2% |
+| C fifo 2026-08 | 192.88 B | 33.5% | 66.4% | 0.1% |
+| C fifo 2026-09 | 279.56 B | 46.8% | 53.2% | 0.0% |
+| C fifo 2026-10 | 322.40 B | 53.4% | 46.6% | 0.0% |
+| C fifo 2026-11 | 226.81 B | 43.6% | 56.4% | 0.0% |
 
 #### Unit agreement (I-13)
 
 Share of sales value in types that agree (FIFO; units do not depend on the method):
 
-| Limit | Way A | Way B |
-| :-- | --: | --: |
-| 1% | 26.3% | 19.2% |
-| 2% | 33.7% | 19.3% |
-| 5% | 41.9% | 26.5% |
+| Limit | Way A | Way B | Way C |
+| :-- | --: | --: | --: |
+| 1% | 26.3% | 19.2% | 26.3% |
+| 2% | 33.7% | 19.3% | 33.9% |
+| 5% | 41.9% | 26.5% | 42.1% |
 
 The 50 types with most sales value (way B, limit 2%):
 
@@ -310,7 +395,7 @@ The 50 types with most sales value (way B, limit 2%):
 
 #### Where the unknown cost starts
 
-Units out of an empty pool, at their Jita value (job input) or sale price: way A 1265.0 B ISK, way B 1049.2 B ISK.
+Units out of an empty pool, at their Jita value (job input) or sale price: way A 1265.0 B ISK, way B 1049.2 B ISK, way C (what the fill could not price) 4.2 B ISK.
 
 | Type | Way A units | Way A value | Way B units | Way B value |
 | :-- | --: | --: | --: | --: |
@@ -340,6 +425,103 @@ Units out of an empty pool, at their Jita value (job input) or sale price: way A
 | Reinforced Carbon Fiber | 3642541 | 12.58 B | 2495447 | 8.62 B |
 | Azure Mykoserocin | 212280 | 12.42 B | 188321 | 11.04 B |
 
+#### Way C: unknown origin at the Jita split
+
+Fills by the rule of the time found: FIFO asset 1437 (127,638.4 M), asset, earliest price 4312 (282,383.2 M), event 8 (1,894.7 M), event, earliest price 9507 (844,319.5 M); moving average asset 1437 (127,638.4 M), asset, earliest price 4312 (282,383.2 M), event 8 (1,894.7 M), event, earliest price 9507 (844,319.5 M).
+Cost put in by the fill: 1,256,235.8 M (raw minerals 153,702.0 M, other raw inputs 493,676.1 M, all other types 608,857.7 M).
+
+##### Share of sales value
+
+| Run | Sales value | All cost from the record | In part from unknown-origin units | Some units with no cost |
+| :-- | --: | --: | --: | --: |
+| C fifo | 1609.23 B | 0.5% | 99.2% | 0.3% |
+| C average | 1609.23 B | 0.2% | 99.5% | 0.3% |
+| C fifo 2026-05 | 160.65 B | 0.4% | 99.6% | 0.0% |
+| C fifo 2026-06 | 97.29 B | 0.0% | 100.0% | 0.0% |
+| C fifo 2026-07 | 329.65 B | 0.3% | 98.4% | 1.2% |
+| C fifo 2026-08 | 192.88 B | 0.1% | 99.7% | 0.1% |
+| C fifo 2026-09 | 279.56 B | 0.7% | 99.3% | 0.0% |
+| C fifo 2026-10 | 322.40 B | 1.1% | 98.9% | 0.0% |
+| C fifo 2026-11 | 226.81 B | 0.3% | 99.7% | 0.0% |
+| C average 2026-05 | 160.65 B | 0.4% | 99.6% | 0.0% |
+| C average 2026-06 | 97.29 B | 0.0% | 100.0% | 0.0% |
+| C average 2026-07 | 329.65 B | 0.3% | 98.4% | 1.2% |
+| C average 2026-08 | 192.88 B | 0.1% | 99.7% | 0.1% |
+| C average 2026-09 | 279.56 B | 0.1% | 99.9% | 0.0% |
+| C average 2026-10 | 322.40 B | 0.3% | 99.7% | 0.0% |
+| C average 2026-11 | 226.81 B | 0.0% | 100.0% | 0.0% |
+
+##### Cost of goods sold, by where the cost comes from
+
+| Run | COGS | From the record | From unknown-origin estimates | Raw minerals | Other raw inputs | All other types |
+| :-- | --: | --: | --: | --: | --: | --: |
+| C fifo | 1,462,957.8 M | 35.5% | 64.5% | 7.8% | 26.2% | 30.6% |
+| C average | 1,440,154.4 M | 41.9% | 58.1% | 6.2% | 24.3% | 27.6% |
+| C fifo 2026-05 | 147,729.5 M | 9.5% | 90.5% | 7.5% | 24.5% | 58.6% |
+| C fifo 2026-06 | 86,299.7 M | 15.0% | 85.0% | 6.4% | 32.7% | 45.9% |
+| C fifo 2026-07 | 316,221.6 M | 15.5% | 84.5% | 20.3% | 30.9% | 33.3% |
+| C fifo 2026-08 | 163,324.4 M | 40.4% | 59.6% | 6.0% | 34.3% | 19.3% |
+| C fifo 2026-09 | 250,368.8 M | 48.3% | 51.7% | 4.1% | 26.4% | 21.1% |
+| C fifo 2026-10 | 285,417.2 M | 58.3% | 41.7% | 2.9% | 23.1% | 15.7% |
+| C fifo 2026-11 | 213,596.6 M | 42.1% | 57.9% | 2.2% | 15.3% | 40.5% |
+| C average 2026-05 | 147,042.3 M | 12.7% | 87.3% | 7.3% | 28.5% | 51.5% |
+| C average 2026-06 | 85,872.4 M | 17.7% | 82.3% | 6.0% | 30.7% | 45.6% |
+| C average 2026-07 | 309,418.6 M | 24.7% | 75.3% | 14.4% | 26.9% | 34.0% |
+| C average 2026-08 | 159,898.7 M | 46.9% | 53.1% | 4.7% | 28.0% | 20.4% |
+| C average 2026-09 | 246,605.5 M | 52.5% | 47.5% | 3.6% | 24.9% | 18.9% |
+| C average 2026-10 | 285,150.8 M | 59.5% | 40.5% | 2.8% | 20.0% | 17.7% |
+| C average 2026-11 | 206,166.0 M | 57.6% | 42.4% | 2.1% | 17.4% | 22.9% |
+
+##### The 20 types with most unknown-origin ISK
+
+| Type | Class | Units filled | Cost filled |
+| :-- | :-- | --: | --: |
+| Lorentz Fluid | other | 20259 | 48,834.3 M |
+| Hydrogen Isotopes | raw | 85020040 | 46,569.7 M |
+| Pyerite | mineral | 2333669347 | 42,449.4 M |
+| Fullerite-C540 | raw | 791465 | 38,487.5 M |
+| Fullerite-C32 | raw | 1880289 | 35,921.4 M |
+| Isogen | mineral | 143559427 | 27,261.9 M |
+| Fullerite-C28 | raw | 2092889 | 27,041.9 M |
+| Mexallon | mineral | 506540441 | 26,643.8 M |
+| Nano Regulation Gate | other | 63 | 25,108.8 M |
+| Fullerite-C320 | raw | 732628 | 24,278.3 M |
+| Strontium Clathrates | raw | 4846179 | 21,127.8 M |
+| Coolant | raw | 1975156 | 20,922.3 M |
+| Isotropic Deposition Guide | other | 1713 | 20,754.5 M |
+| Capital Jump Bridge Array | other | 590 | 19,843.6 M |
+| Malachite Mykoserocin | raw | 179200 | 17,705.0 M |
+| Zydrine | mineral | 14698946 | 17,480.9 M |
+| Vermillion Mykoserocin | raw | 209591 | 17,315.3 M |
+| Megacyte | mineral | 5570013 | 14,590.6 M |
+| Genetic Safeguard Filter | other | 145 | 13,988.2 M |
+| Phoenix Navy Issue | other | 4 | 13,964.0 M |
+
+##### Margin sample (way C)
+
+| Type | Revenue net of fees | Cost FIFO | Margin FIFO | Estimate share FIFO | Cost average | Margin average | Estimate share average | Units with no cost |
+| :-- | --: | --: | --: | --: | --: | --: | --: | --: |
+| Hydrogen Fuel Block | 170,356.8 M | 155,035.3 M | 15,321.5 M | 71.4% | 152,733.8 M | 17,623.0 M | 53.8% | 0.0% |
+| Ishtar | 153,317.1 M | 159,671.5 M | -6,354.4 M | 27.0% | 158,631.8 M | -5,314.7 M | 26.8% | 0.0% |
+| Ragnarok | 127,900.9 M | 146,597.5 M | -18,696.6 M | 91.6% | 140,299.4 M | -12,398.6 M | 80.4% | 0.0% |
+| Ladar-FTL Interlink Communicator | 70,184.9 M | 56,918.2 M | 13,266.8 M | 56.6% | 57,308.9 M | 12,876.0 M | 56.1% | 0.0% |
+| Radar-FTL Interlink Communicator | 69,122.7 M | 56,360.5 M | 12,762.2 M | 57.0% | 56,673.6 M | 12,449.1 M | 54.6% | 0.0% |
+| Gravimetric-FTL Interlink Communicator | 60,287.1 M | 49,816.6 M | 10,470.5 M | 59.2% | 49,565.0 M | 10,722.1 M | 59.0% | 0.0% |
+| Phoenix Navy Issue | 59,563.0 M | 40,098.6 M | 19,464.5 M | 64.9% | 39,588.4 M | 19,974.6 M | 65.7% | 0.0% |
+| Standup L-Set Reactor Efficiency II | 58,720.0 M | 67,416.1 M | -8,696.1 M | 94.1% | 61,732.7 M | -3,012.7 M | 42.2% | 0.0% |
+| Magnetometric-FTL Interlink Communicator | 51,989.7 M | 45,266.0 M | 6,723.8 M | 66.6% | 45,074.4 M | 6,915.4 M | 65.0% | 0.0% |
+| Aeon | 42,914.2 M | 40,484.7 M | 2,429.6 M | 67.2% | 39,918.1 M | 2,996.1 M | 53.6% | 0.0% |
+| Deluge | 36,242.0 M | 34,339.7 M | 1,902.3 M | 57.0% | 34,149.4 M | 2,092.6 M | 56.8% | 0.0% |
+| Phoenix | 34,719.9 M | 24,022.3 M | 10,697.6 M | 78.9% | 24,231.7 M | 10,488.3 M | 75.0% | 0.0% |
+| Neurolink Protection Cell | 34,425.3 M | 30,664.2 M | 3,761.1 M | 27.2% | 30,605.8 M | 3,819.5 M | 29.1% | 0.0% |
+| Enhanced Neurolink Protection Cell | 34,750.0 M | 33,764.6 M | 985.4 M | 16.8% | 34,057.9 M | 692.1 M | 27.9% | 0.0% |
+| G-O Trigger Neurolink Conduit | 31,531.0 M | 31,266.4 M | 264.6 M | 85.4% | 31,280.3 M | 250.7 M | 85.8% | 0.0% |
+| Hulk | 30,558.6 M | 32,649.9 M | -2,091.2 M | 61.7% | 32,399.4 M | -1,840.7 M | 59.9% | 0.0% |
+| U-C Trigger Neurolink Conduit | 30,488.4 M | 27,358.6 M | 3,129.8 M | 78.3% | 26,925.2 M | 3,563.2 M | 79.9% | 0.0% |
+| Nidhoggur | 25,813.6 M | 23,868.2 M | 1,945.4 M | 82.9% | 23,426.5 M | 2,387.1 M | 82.2% | 0.0% |
+| Mackinaw | 22,180.8 M | 23,763.3 M | -1,582.5 M | 66.4% | 23,503.8 M | -1,323.0 M | 63.8% | 0.0% |
+| Vargur | 22,013.9 M | 21,954.2 M | 59.7 M | 57.0% | 21,915.4 M | 98.5 M | 58.1% | 0.0% |
+
 #### Run
 
 | Events (way B) | Count |
@@ -354,12 +536,14 @@ Units out of an empty pool, at their Jita value (job input) or sale price: way A
 
 | Run | Events | Time (ms) | Peak lots | Entries | Lines | Units check | Money check | I-6 |
 | :-- | --: | --: | --: | --: | --: | --: | --: | :-- |
-| A fifo | 29005 | 200 | 4793 | 29005 | 103092 | 809/809 | 809/809 | same checksum |
-| A average | 29005 | 67 | 648 | 29005 | 90903 | 809/809 | 809/809 | same checksum |
-| B fifo | 33986 | 96 | 9772 | 33986 | 113662 | 3859/3859 | 3859/3859 | same checksum |
-| B average | 33986 | 89 | 3774 | 33986 | 100865 | 3859/3859 | 3859/3859 | same checksum |
+| A fifo | 29005 | 57 | 4793 | 29005 | 103092 | 809/809 | 809/809 | same checksum |
+| A average | 29005 | 41 | 648 | 29005 | 90903 | 809/809 | 809/809 | same checksum |
+| B fifo | 33986 | 85 | 9772 | 33986 | 113662 | 3859/3859 | 3859/3859 | same checksum |
+| B average | 33986 | 63 | 3774 | 33986 | 100865 | 3859/3859 | 3859/3859 | same checksum |
+| C fifo | 29005 | 100 | 4794 | 29005 | 119387 | 809/809 | 809/809 | same checksum |
+| C average | 29005 | 73 | 648 | 29005 | 107198 | 809/809 | 809/809 | same checksum |
 
-Total measure time 4.2 s.
-Checksums: A fifo 72af338007f0, A average d35787a90af4, B fifo ec78aa4caa7c, B average cd9ad350e975.
-Gross sold: 1,609,233,144,934.88 ISK (market and contract, the same in each run).
+Total measure time 4.8 s.
+Checksums: A fifo 9ed32ab946a7, A average aca33ecaebb3, B fifo 00a408b1c307, B average 4798ab04a411, C fifo ab62b9022722, C average 4791bc3202c0.
+Gross sold (the same in each run): 1609233144934.88 ISK.
 

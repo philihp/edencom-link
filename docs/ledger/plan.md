@@ -523,3 +523,4 @@ the gates of stages 1 to 3 do not stop it.
 | 1 Design note | ✅ 2026-11-30 |
 | 2 Lab, 3 Tests | ✅ 2026-12-01: [measurements.md](measurements.md) "Stage 4" |
 | 9 Gate 4 | waits for the owner: go or stop for inventory, the cost method, opening stock, the I-13 limit. Known cost is 23% to 37% of sales value (53% with estimates), below the 60% line: the recommendation is stop, or receivables only |
+| 9a Way C | ✅ 2026-12-01 (owner: find the missing inputs): unknown-origin units at the Jita split give a cost to 99.7% of sales value; 58% to 65% of COGS is that estimate, mostly priced before the Jita record (2026-08-16) |

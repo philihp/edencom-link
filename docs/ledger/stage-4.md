@@ -76,6 +76,19 @@ contract older than the record. Way A makes them unknown. Way B does not see
 them at all after the first snapshot. The unit agreement (below) shows how
 large this is.
 
+- **C. Unknown origin at the Jita split** (added at gate 4, 2026-12-01, on
+  the owner's request). Way A, but a unit that goes out with no unit in the
+  pool goes into the pool first at the Jita split at the time it was found,
+  marked "estimate", and goes out at that cost. The time found is the newest
+  arrival of the type in the group's assets at or before the event (a new
+  stack, or a stack that grew), else the time of the event. The price is
+  `market_price_at()` at that hour; before the price record, the earliest
+  version, flagged. A type with no Jita price stays unknown. The report
+  splits the estimated cost by class: raw minerals, other raw inputs, all
+  other types. The owner's rule: an input comes from a buy in Jita or
+  C-J6MT, a contract (bought or given), or rarely a find; a raw mineral with
+  no source could have been mined, so the Jita split is its cost.
+
 ### The two methods
 
 - **FIFO:** the pool of a type is a list of lots (units, unit cost, date). A
@@ -185,6 +198,7 @@ and the owner can choose "receivables only".
 | 2 Lab | ✅ 2026-12-01: copy of 2,846 pages (not narrowed), report in [measurements.md](measurements.md) "Stage 4" |
 | 3 Tests | ✅ `test/ledgerReplay.test.ts` (the replay, the mapping, Units, Money, I-6) |
 | 9 Gate 4 | waits for the owner. Known cost is 23% to 37% of sales value (53% with estimates), below the 60% line, so the recommendation is stop for inventory |
+| 9a Way C | ✅ 2026-12-01, on the owner's request at gate 4: 99.7% of sales value gets a cost, but 58% to 65% of COGS is an unknown-origin estimate, and 90% of that estimate is priced before the Jita record starts (2026-08-16). [measurements.md](measurements.md) "Way C" |
 
 ### What the lab changed in this note
 
@@ -199,3 +213,7 @@ and the owner can choose "receivables only".
 - The report adds the known share by channel (market, contract) and "where
   the unknown cost starts": the types that went out of an empty pool, by
   value.
+- Way C (above) is in the replay as a pure `fill` lookup
+  (`src/ledger/replay.ts`), with `foundAt` and `originClass` in
+  `src/ledger/replayEvents.ts`. Each lot and sale carries its estimated cost
+  by class, so the report can split COGS by where the cost comes from.

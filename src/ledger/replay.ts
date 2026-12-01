@@ -25,6 +25,15 @@
 // that of its inputs, weighted by their Jita value at the install hour.
 // Quality is a share for the report, never money, so it is a float.
 //
+// Way C (docs/ledger/stage-4.md "Way C"): the replay can take a `fill`
+// lookup. When units go out of an empty pool and the lookup gives a price for
+// the type, those units first go into the pool at that price (the Jita split
+// at the time they were found), with the quality `estimate`, and then go out
+// at that cost. The lot also carries the estimated cost by the class of the
+// type that was filled (`parts`), so that the cost of a job's output and of a
+// sale can say how much of it is an estimate and of which class. The lookup
+// must be pure (a table read); then the replay is pure too.
+//
 // Pure: the same events give the same result and the same checksum (I-6).
 // The state inside one run is mutated in place (the accepted exception of
 // CLAUDE.md for large accumulators); nothing outside the call sees it.
@@ -88,10 +97,29 @@ export type ReplayEvent = InEvent | OutEvent | ConsumeEvent | ProduceEvent
 
 export type Quality = { known: number; estimate: number; unknown: number }
 
-type Lot = { units: number; cost: bigint; quality: Quality }
+// Way C: the class of a filled type, and the estimated cost (cents, a float)
+// of each class inside a lot, a job or a sale.
+export const ORIGIN_CLASSES = ['mineral', 'raw', 'other'] as const
+export type OriginClass = (typeof ORIGIN_CLASSES)[number]
+export type Parts = { mineral: number; raw: number; other: number }
+const NO_PARTS: Parts = { mineral: 0, raw: 0, other: 0 }
+const addParts = (a: Parts, b: Parts): Parts => ({
+  mineral: a.mineral + b.mineral,
+  raw: a.raw + b.raw,
+  other: a.other + b.other,
+})
+const scaleParts = (p: Parts, f: number): Parts => ({ mineral: p.mineral * f, raw: p.raw * f, other: p.other * f })
+
+// The way C lookup: the Jita split (ISK a unit) of units of a type that went
+// out of an empty pool at `at`, the class of the type, and the rule that set
+// the time found. Null: no price, the units stay unknown.
+export type Filled = { price: number; cls: OriginClass; rule: string }
+export type Fill = (typeId: number, at: number) => Filled | null
+
+type Lot = { units: number; cost: bigint; quality: Quality; parts: Parts }
 
 // What went out in one take: the cost and the units of each quality.
-type Taken = { cost: bigint; known: number; estimate: number; unknown: number; slices: number }
+type Taken = { cost: bigint; known: number; estimate: number; unknown: number; parts: Parts; slices: number }
 
 export type Sale = {
   id: string
@@ -105,6 +133,8 @@ export type Sale = {
   known: number
   estimate: number
   unknown: number
+  // Way C: the estimated cost (cents, a float) inside `cost`, by class.
+  parts: Parts
 }
 
 export type TypeTotals = {
@@ -115,6 +145,9 @@ export type TypeTotals = {
   // Those units at their Jita value (a job input) or their sale price (a
   // sale), in ISK: where the unknown cost starts. A float, for the report.
   unsourcedValue: number
+  // Way C: units put in by the fill, and their cost.
+  unitsFilled: number
+  costFilled: bigint
   costIn: bigint
   costSold: bigint
   costGiven: bigint
@@ -133,6 +166,8 @@ export type ReplayResult = {
   entries: number
   lines: number
   peakLots: number
+  // Way C: how many fills each rule of the time found gave, and their cost.
+  fillRules: Record<string, { fills: number; cost: bigint }>
   checksum: string
 }
 
@@ -151,14 +186,16 @@ export const inEventOrder = (events: readonly ReplayEvent[]): ReplayEvent[] =>
 // ── pools ──────────────────────────────────────────────────────────────────
 
 type FifoPool = { lots: Lot[]; head: number }
-type AveragePool = { units: number; cost: bigint; quality: Quality }
+type AveragePool = { units: number; cost: bigint; quality: Quality; parts: Parts }
 
 type State = {
   fifo: Map<number, FifoPool>
   average: Map<number, AveragePool>
   types: Map<number, TypeTotals>
-  jobs: Map<string, { cost: bigint; known: number; estimate: number; unknown: number; weight: number }>
+  jobs: Map<string, { cost: bigint; known: number; estimate: number; unknown: number; weight: number; parts: Parts }>
   sales: Sale[]
+  fill: Fill | null
+  fillRules: Map<string, { fills: number; cost: bigint }>
   lines: number
   lots: number
   peakLots: number
@@ -169,6 +206,8 @@ const emptyTotals = (): TypeTotals => ({
   unitsOut: 0,
   unitsUnsourced: 0,
   unsourcedValue: 0,
+  unitsFilled: 0,
+  costFilled: 0n,
   costIn: 0n,
   costSold: 0n,
   costGiven: 0n,
@@ -195,7 +234,15 @@ const blend = (a: Quality, aUnits: number, b: Quality, bUnits: number): Quality 
   }
 }
 
-const putIn = (state: State, method: Method, typeId: number, units: number, cost: bigint, quality: Quality) => {
+const putIn = (
+  state: State,
+  method: Method,
+  typeId: number,
+  units: number,
+  cost: bigint,
+  quality: Quality,
+  parts: Parts = NO_PARTS
+) => {
   const totals = totalsOf(state, typeId)
   totals.unitsIn += units
   totals.costIn += cost
@@ -204,7 +251,7 @@ const putIn = (state: State, method: Method, typeId: number, units: number, cost
   state.lines += 1
   if (method === 'fifo') {
     const pool = state.fifo.get(typeId) ?? { lots: [], head: 0 }
-    pool.lots.push({ units, cost, quality })
+    pool.lots.push({ units, cost, quality, parts })
     state.fifo.set(typeId, pool)
     state.lots += 1
   } else {
@@ -213,24 +260,26 @@ const putIn = (state: State, method: Method, typeId: number, units: number, cost
     state.average.set(
       typeId,
       pool === undefined
-        ? { units, cost, quality }
+        ? { units, cost, quality, parts }
         : {
             units: pool.units + units,
             cost: pool.cost + cost,
             quality: blend(pool.quality, pool.units, quality, units),
+            parts: addParts(pool.parts, parts),
           }
     )
   }
   state.peakLots = Math.max(state.peakLots, state.lots)
 }
 
-const noneTaken = (): Taken => ({ cost: 0n, known: 0, estimate: 0, unknown: 0, slices: 0 })
+const noneTaken = (): Taken => ({ cost: 0n, known: 0, estimate: 0, unknown: 0, parts: NO_PARTS, slices: 0 })
 
-const addTaken = (taken: Taken, cost: bigint, units: number, quality: Quality): Taken => ({
+const addTaken = (taken: Taken, cost: bigint, units: number, quality: Quality, parts: Parts): Taken => ({
   cost: taken.cost + cost,
   known: taken.known + units * quality.known,
   estimate: taken.estimate + units * quality.estimate,
   unknown: taken.unknown + units * quality.unknown,
+  parts: addParts(taken.parts, parts),
   slices: taken.slices + 1,
 })
 
@@ -244,11 +293,20 @@ const takeFifo = (state: State, pool: FifoPool, units: number): { taken: Taken; 
       if (lot.units <= s.left) {
         pool.head += 1
         state.lots -= 1
-        return { left: s.left - lot.units, taken: addTaken(s.taken, lot.cost, lot.units, lot.quality) }
+        return {
+          left: s.left - lot.units,
+          taken: addTaken(s.taken, lot.cost, lot.units, lot.quality, lot.parts),
+        }
       }
       const cost = shareOf(lot.cost, s.left, lot.units)
-      pool.lots[pool.head] = { units: lot.units - s.left, cost: lot.cost - cost, quality: lot.quality }
-      return { left: 0, taken: addTaken(s.taken, cost, s.left, lot.quality) }
+      const f = s.left / lot.units
+      pool.lots[pool.head] = {
+        units: lot.units - s.left,
+        cost: lot.cost - cost,
+        quality: lot.quality,
+        parts: scaleParts(lot.parts, 1 - f),
+      }
+      return { left: 0, taken: addTaken(s.taken, cost, s.left, lot.quality, scaleParts(lot.parts, f)) }
     },
     { left: units, taken: noneTaken() }
   )
@@ -265,17 +323,69 @@ const takeAverage = (state: State, typeId: number, units: number): { taken: Take
   if (pool === undefined || pool.units === 0) return { taken: noneTaken(), short: units }
   const k = Math.min(units, pool.units)
   const cost = shareOf(pool.cost, k, pool.units)
-  state.average.set(typeId, { units: pool.units - k, cost: pool.cost - cost, quality: pool.quality })
+  const f = k / pool.units
+  state.average.set(typeId, {
+    units: pool.units - k,
+    cost: pool.cost - cost,
+    quality: pool.quality,
+    parts: k === pool.units ? NO_PARTS : scaleParts(pool.parts, 1 - f),
+  })
   if (pool.units === k) state.lots -= 1
-  return { taken: addTaken(noneTaken(), cost, k, pool.quality), short: units - k }
+  return { taken: addTaken(noneTaken(), cost, k, pool.quality, scaleParts(pool.parts, f)), short: units - k }
 }
 
-// Take units out of the pool of a type. A short take (empty pool) is unknown.
-const takeOut = (state: State, method: Method, typeId: number, units: number, unitValue: number | null): Taken => {
-  const { taken, short } =
-    method === 'fifo'
-      ? takeFifo(state, state.fifo.get(typeId) ?? { lots: [], head: 0 }, units)
-      : takeAverage(state, typeId, units)
+const takeFrom = (state: State, method: Method, typeId: number, units: number) =>
+  method === 'fifo'
+    ? takeFifo(state, state.fifo.get(typeId) ?? { lots: [], head: 0 }, units)
+    : takeAverage(state, typeId, units)
+
+const ESTIMATE: Quality = { known: 0, estimate: 1, unknown: 0 }
+
+// Way C: put the short units in at the price the fill gives, then take them.
+// With no fill or no price, the take stays short.
+const fillShort = (
+  state: State,
+  method: Method,
+  typeId: number,
+  at: number,
+  first: { taken: Taken; short: number }
+): { taken: Taken; short: number } => {
+  const filled = first.short > 0 && state.fill !== null ? state.fill(typeId, at) : null
+  if (filled === null || !Number.isFinite(filled.price) || filled.price <= 0) return first
+  const cost = BigInt(Math.round(filled.price * 100)) * BigInt(first.short)
+  const parts = { ...NO_PARTS, [filled.cls]: Number(cost) }
+  putIn(state, method, typeId, first.short, cost, ESTIMATE, parts)
+  const totals = totalsOf(state, typeId)
+  totals.unitsFilled += first.short
+  totals.costFilled += cost
+  const seen = state.fillRules.get(filled.rule) ?? { fills: 0, cost: 0n }
+  state.fillRules.set(filled.rule, { fills: seen.fills + 1, cost: seen.cost + cost })
+  const second = takeFrom(state, method, typeId, first.short)
+  const t = second.taken
+  return {
+    taken: {
+      cost: first.taken.cost + t.cost,
+      known: first.taken.known + t.known,
+      estimate: first.taken.estimate + t.estimate,
+      unknown: first.taken.unknown + t.unknown,
+      parts: addParts(first.taken.parts, t.parts),
+      slices: first.taken.slices + t.slices,
+    },
+    short: second.short,
+  }
+}
+
+// Take units out of the pool of a type. A short take (empty pool) is filled
+// (way C) or unknown.
+const takeOut = (
+  state: State,
+  method: Method,
+  typeId: number,
+  units: number,
+  unitValue: number | null,
+  at: number
+): Taken => {
+  const { taken, short } = fillShort(state, method, typeId, at, takeFrom(state, method, typeId, units))
   const totals = totalsOf(state, typeId)
   totals.unitsOut += units
   totals.unitsUnsourced += short
@@ -294,7 +404,7 @@ const applyIn = (state: State, method: Method, e: InEvent) => {
 }
 
 const applyOut = (state: State, method: Method, e: OutEvent) => {
-  const taken = takeOut(state, method, e.typeId, e.units, e.units > 0 ? Number(e.revenue) / 100 / e.units : null)
+  const taken = takeOut(state, method, e.typeId, e.units, e.units > 0 ? Number(e.revenue) / 100 / e.units : null, e.at)
   const totals = totalsOf(state, e.typeId)
   if (e.reason === 'sell') totals.costSold += taken.cost
   else totals.costGiven += taken.cost
@@ -310,6 +420,7 @@ const applyOut = (state: State, method: Method, e: OutEvent) => {
     known: taken.known,
     estimate: taken.estimate,
     unknown: taken.unknown,
+    parts: taken.parts,
   })
   state.lines += 1
 }
@@ -317,7 +428,7 @@ const applyOut = (state: State, method: Method, e: OutEvent) => {
 const applyConsume = (state: State, method: Method, e: ConsumeEvent) => {
   const job = reduce(
     (acc, input: JobInput) => {
-      const taken = takeOut(state, method, input.typeId, input.units, input.weight)
+      const taken = takeOut(state, method, input.typeId, input.units, input.weight, e.at)
       totalsOf(state, input.typeId).costConsumed += taken.cost
       // Weight each unit by its Jita value; with no price, by one.
       const w = input.weight !== null && input.weight > 0 ? input.weight : 1
@@ -327,9 +438,10 @@ const applyConsume = (state: State, method: Method, e: ConsumeEvent) => {
         estimate: acc.estimate + w * taken.estimate,
         unknown: acc.unknown + w * taken.unknown,
         weight: acc.weight + w * input.units,
+        parts: addParts(acc.parts, taken.parts),
       }
     },
-    { cost: 0n, known: 0, estimate: 0, unknown: 0, weight: 0 },
+    { cost: 0n, known: 0, estimate: 0, unknown: 0, weight: 0, parts: NO_PARTS },
     e.inputs
   )
   state.jobs.set(e.job, job)
@@ -343,7 +455,7 @@ const applyProduce = (state: State, method: Method, e: ProduceEvent) => {
     job === undefined || job.weight === 0
       ? { known: 0, estimate: 0, unknown: 1 }
       : { known: job.known / job.weight, estimate: job.estimate / job.weight, unknown: job.unknown / job.weight }
-  putIn(state, method, e.typeId, e.units, (job?.cost ?? 0n) + e.fee, quality)
+  putIn(state, method, e.typeId, e.units, (job?.cost ?? 0n) + e.fee, quality, job?.parts ?? NO_PARTS)
   state.jobs.delete(e.job)
   state.lines += 1
 }
@@ -377,8 +489,9 @@ export const checksumOf = (result: Pick<ReplayResult, 'method' | 'sales' | 'type
     .update(canonical([result.method, result.sales, toPairs(result.types)]))
     .digest('hex')
 
-// The replay: events in any order (they are sorted here), one method.
-export const replay = (events: readonly ReplayEvent[], method: Method): ReplayResult => {
+// The replay: events in any order (they are sorted here), one method, and
+// for way C a fill lookup.
+export const replay = (events: readonly ReplayEvent[], method: Method, fill: Fill | null = null): ReplayResult => {
   const ordered = inEventOrder(events)
   const state = reduce(
     applyEvent(method),
@@ -391,6 +504,8 @@ export const replay = (events: readonly ReplayEvent[], method: Method): ReplayRe
       lines: 0,
       lots: 0,
       peakLots: 0,
+      fill,
+      fillRules: new Map(),
     } as State,
     ordered
   )
@@ -402,6 +517,7 @@ export const replay = (events: readonly ReplayEvent[], method: Method): ReplayRe
     entries: ordered.length,
     lines: state.lines,
     peakLots: state.peakLots,
+    fillRules: Object.fromEntries(sortBy(([k]) => k, [...state.fillRules.entries()])),
     checksum: checksumOf(base),
   }
 }

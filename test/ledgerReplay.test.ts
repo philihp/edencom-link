@@ -3,6 +3,7 @@
 // checksum).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { map } from 'ramda'
 
 import { checkAll, moneyHolds, replay, shareOf, unitsHold, type ReplayEvent } from '../src/ledger/replay.ts'
 import {
@@ -10,6 +11,8 @@ import {
   contractEvents,
   contractSide,
   eventsOf,
+  foundAt,
+  originClass,
   jobEvents,
   tradeEvent,
   type Bill,
@@ -318,4 +321,81 @@ test('way B adds the opening stock at the Jita split; way A does not', () => {
   const b = eventsOf(copy, lookups, 'B')
   assert.equal(b.length, 2)
   assert.ok(b[0].kind === 'in' && b[0].basis === 'estimate' && b[0].cost === 1500n)
+})
+
+// ── way C: unknown origin at the Jita split ────────────────────────────────
+
+test('way C fills a short take at the price found, as an estimate', () => {
+  const fill = (typeId: number) => (typeId === 34 ? { price: 2, cls: 'mineral' as const, rule: 'asset' } : null)
+  const events: ReplayEvent[] = [buy('b1', T(1), 34, 10, 1000n), sell('s1', T(3), 34, 15, 9000n)]
+  const r = replay(events, 'fifo', fill)
+  // 10 from the record at 1.00, 5 filled at 2.00.
+  assert.equal(r.sales[0].cost, 1000n + 1000n)
+  assert.equal(r.sales[0].known, 10)
+  assert.equal(r.sales[0].estimate, 5)
+  assert.equal(r.sales[0].unknown, 0)
+  assert.equal(r.sales[0].parts.mineral, 1000)
+  assert.equal(r.types['34'].unitsFilled, 5)
+  assert.equal(r.types['34'].costFilled, 1000n)
+  assert.equal(r.types['34'].unitsUnsourced, 0)
+  assert.deepEqual(r.fillRules, { asset: { fills: 1, cost: 1000n } })
+  assert.deepEqual(checkAll(r), { types: 1, units: 1, money: 1 })
+})
+
+test('way C leaves a type with no price unknown', () => {
+  const r = replay([sell('s1', T(3), 35, 4, 400n)], 'average', () => null)
+  assert.equal(r.sales[0].unknown, 4)
+  assert.equal(r.types['35'].unitsUnsourced, 4)
+  assert.deepEqual(r.fillRules, {})
+})
+
+test('way C carries the estimate parts of the inputs into the output of a job', () => {
+  const fill = (typeId: number) =>
+    typeId === 34
+      ? { price: 1, cls: 'mineral' as const, rule: 'event' }
+      : { price: 3, cls: 'raw' as const, rule: 'event' }
+  const events: ReplayEvent[] = [
+    buy('b1', T(1), 34, 5, 500n),
+    {
+      kind: 'consume',
+      source: 'job',
+      id: 'job:1:c',
+      at: T(2),
+      job: '1',
+      inputs: [
+        { typeId: 34, units: 10, weight: 1 },
+        { typeId: 16274, units: 2, weight: 3 },
+      ],
+    },
+    { kind: 'produce', source: 'job', id: 'job:1:p', at: T(3), job: '1', typeId: 999, units: 1, fee: 100n },
+    sell('s1', T(4), 999, 1, 5000n),
+  ]
+  map(
+    (method: 'fifo' | 'average') => {
+      const r = replay(events, method, fill)
+      // 5 own at 1.00 + 5 filled at 1.00 + 2 filled at 3.00 + fee 1.00
+      assert.equal(r.sales[0].cost, 500n + 500n + 600n + 100n)
+      assert.equal(r.sales[0].parts.mineral, 500)
+      assert.equal(r.sales[0].parts.raw, 600)
+      assert.equal(checkAll(r).money, checkAll(r).types)
+      assert.equal(replay(events, method, fill).checksum, r.checksum)
+    },
+    ['fifo', 'average']
+  )
+})
+
+test('foundAt takes the newest arrival at or before the event, else the event', () => {
+  assert.deepEqual(foundAt([10, 20, 30], 25), { at: 20, rule: 'asset' })
+  assert.deepEqual(foundAt([10, 20, 30], 30), { at: 30, rule: 'asset' })
+  assert.deepEqual(foundAt([10, 20, 30], 5), { at: 5, rule: 'event' })
+  assert.deepEqual(foundAt([], 5), { at: 5, rule: 'event' })
+})
+
+test('originClass sorts minerals, other raw inputs and the rest', () => {
+  assert.equal(originClass(18, 4), 'mineral')
+  assert.equal(originClass(423, 4), 'raw') // isotopes
+  assert.equal(originClass(711, 2), 'raw') // gas, fullerenes
+  assert.equal(originClass(1034, 43), 'raw') // planetary commodity
+  assert.equal(originClass(428, 4), 'other') // intermediate reaction product
+  assert.equal(originClass(null, null), 'other')
 })

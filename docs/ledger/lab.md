@@ -129,6 +129,12 @@ in a call, with a pause, stopped on the first error. It keeps them in
 `lab/ledger-copy/stage4-public.json`, so a second run reads nothing from
 production.
 
+`measure` runs six replays: ways A, B and C, each with FIFO and moving
+average. For way C it first replays way A to find the units that go out of
+an empty pool and the time each was found, then reads the Jita split at those
+times (with the `exact` flag of `market_price_at()`) and the SDE group and
+category of those types with the anon key, into the same cache file.
+
 ## Load on production
 
 The copy reads one page of at most 1,000 rows at a time. Each page is an
