@@ -63,6 +63,16 @@ Six more, after the first mock-ups:
 15. A build counts for a call when it runs as a job of the pilot's
     **altcorp**, not only as a job of the pilot's characters.
 
+Two more, 2026-12-01:
+
+16. The overall bar counts units. Near it, the page shows the Jita split
+    price of each component: what it costs to buy.
+17. Stock is **allocated** to a project: a specific stack, or set of
+    stacks, with its place remembered. A unit that one project holds does
+    not count for another project of the same corporation. The owner's
+    example: a Sotiyo and an Athanor in build at the same time, with no
+    project underestimating what is left to build.
+
 Out of scope (philihp): how a pilot gets the component blueprints. The
 corp library gives them. This feature tracks only the delivery of
 components to the corp freelance jobs.
@@ -265,7 +275,22 @@ needs skipped, held jobs skipped, one project per job under a race).
 
 ## 6. Contributions
 
-For one need: `delivered = Σ delivered of its bound jobs`.
+For one need: `delivered D = Σ delivered of its bound jobs`.
+
+Stock that the project holds also counts (addition 17, section 10
+"Stock"). With `A` the units of stock allocated to the need:
+
+```
+in hand H = max(D, A)
+```
+
+A delivery counts at once, before an asset pull sees the items. Stock that
+did not come through a freelance job (built by the owner, bought, left
+from an older build) counts when the owner allocates it. Where the text
+below says "delivered" for the total of a need, in the bars, in `open` of
+section 7 and in "left to build", it means `H`. A unit of stock is
+allocated to one project at most, so two projects never count the same
+unit.
 
 The contributor list of a project is the participants of its bound jobs,
 grouped by character: units per component and a value
@@ -290,7 +315,7 @@ not in the bar; it has its row in the component list.
 
 ```
 whole      = Σ R(T)
-delivered  = Σ min(D(T), R(T))
+delivered  = Σ min(H(T), R(T))                 H = in hand, above
 in build   = Σ (Σ locked of T)
 called     = Σ min(Σ tentative of T, open(T))
 open       = whole − delivered − in build − called
@@ -391,7 +416,7 @@ case of one pilot in two projects.
 
 ### The arithmetic
 
-For one need: required `R`, delivered `D`. For each call `c`: quantity
+For one need: required `R`, in hand `D` (the `H` of section 6). For each call `c`: quantity
 `Q`, delivered by the account's characters to this need's jobs `C`, build
 units given to this call `B`.
 
@@ -557,50 +582,100 @@ the `/industry` header strip and `industry.module.css`.
   deliveries inside an opened component row, the call dialog, the grant
   notices. The image is `images.evetech.net/characters/{id}/portrait`, as
   on the other pages; a corporation gets no image in this version.
-- **Where the components are** (owner only, last on the page): see below.
+- **Stock** (owner only, last on the page): the stacks allocated to the
+  project and where each one is. See below.
 - **How to help** (viewer): open Opportunities in game, find the job by
   its name, commit, build, deliver to the office listed.
 
 Mutations are server actions: make, rename, close, delete, bind, unbind,
 share, call, withdraw.
 
-### Where the components are (owner only)
+### Stock: where the components are (owner only)
 
-Addition 14. The last panel of the project page, for the owner: one row
-per component, with the places that hold it now.
+Additions 14 and 17. The last panel of the project page, for the owner:
+the stock **allocated to this project**, stack by stack, with the place of
+each stack.
 
-- **Who sees it.** Only the account that owns the project. It is read on
-  the owner's cookie session under RLS, never on the service role that
-  serves a share. A share recipient, a signed-out visitor and the link
-  card get nothing of it: where the corporation keeps a Keepstar's parts
-  is not for the audience.
-- **Source.** The current assets of the project's corporation
-  (`corp_asset_filter(type_ids, null, [corporation_id])`) and of the
-  owner's characters (`character_asset_filter(type_ids, null,
-  registration_ids)`), for the types of the bill. Both give the root
-  place, its system, the hangar flag and the container, so a row reads
-  "C-J6MT · Sotiyo › office › hangar 3". `resolveLocations.ts` names the
-  places. No new table and no new extract.
-- **Columns.** Component (icon, name), delivered (from the freelance
-  jobs), found (the sum over the places), where (one line per place with
-  its quantity, largest first), note.
-- **Marks.** A place in a system that is not the system of the freelance
-  jobs' delivery office is marked "other system", with the jump count.
-  Stock that a character of the owner holds is marked with the portrait.
-  When found is less than delivered, the difference shows as "not found":
-  the items left the hangars that the site reads (moved to a character
-  with no account, or used).
-- **Summary line.** Units found of units delivered; units per main place;
-  units in other systems; units not found.
-- **Limits.** The list shows all stock of a type, and the stock is not
-  reserved for one project: with two open projects, both show it
-  **(Q 14)**. `corp-assets` runs one time each day, so the panel shows the
+```sql
+industry_project_stock (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references industry_project on delete cascade,
+  type_id bigint not null,               -- → industry_project_need
+  item_id bigint not null,               -- the asset stack
+  corporation_id bigint, registration_id uuid,     -- the holder: one of the two
+  quantity bigint not null check (quantity > 0),   -- units of the stack held for this project
+  root_location_id bigint, system_id bigint,       -- the place, as last seen
+  location_flag text, container_item_id bigint,
+  seen_at timestamptz,                   -- the asset pull that last saw the stack
+  status text not null check (status in ('held', 'lost')),
+  source text not null check (source in ('auto', 'manual')),
+  unique (project_id, item_id)
+)
+```
+
+- **One unit, one project.** For one stack, the sum of `quantity` over
+  every project is never more than the stack holds. A stack can be split
+  between projects ("120 of this stack of 170 are for the Sotiyo, 50 for
+  the Athanor"). Both writers below take a lock on the stack's holder, so
+  two writes cannot give the same units twice.
+- **Automatic.** After each `corp-assets` reconcile of a corporation with
+  an open project, the SQL function
+  `industry_project_stock_reconcile(corporation_id)` runs (best-effort,
+  as `recordAssetValue` does):
+  1. It follows each allocated stack by `item_id` and stores its place. A
+     stack that moved keeps its allocation; the place is new.
+  2. A stack that has fewer units than its allocations: the project made
+     first keeps its units, the later ones lose the difference.
+  3. A stack whose id is gone (stacked into another, split, repackaged):
+     the function looks for free units of the type with the same holder in
+     the same place, and points the allocation there. If it finds none,
+     the row stays with its last place and `status = 'lost'`.
+  4. Top-up: projects in the order they were made, for each need with
+     `A < D`, it allocates free stock of the type that the corporation
+     holds, up to `D`: first the stacks in the delivery office of the
+     need's freelance jobs, then the others, largest first. So delivered
+     units get a stack and a place with no work by the owner.
+  It never allocates more than `D` by itself: stock above the delivered
+  count can be for anything.
+- **By hand.** In the panel the owner can allocate free stock (a stack of
+  the corporation or of the owner's characters, all of it or a quantity),
+  release it, or move it to another project of the owner. This is how
+  stock that no pilot delivered counts: the Marines bought in Jita, parts
+  left from an older build. It replaces a typed "in hand" number **(Q
+  11)**, which two projects can both claim.
+- **What the panel shows.** One row per component: need, in hand,
+  allocated, then one line per stack: quantity, place ("C-J6MT · Sotiyo ›
+  office › hangar 3"), the holder's portrait when a character holds it.
+  Below the allocated lines, in a weaker colour: free stock of the type
+  with an "allocate" button, and stock that another project holds, with
+  the project's name. Marks: "other system" with the jump count (measured
+  from the delivery office), "lost" with the last place, and "not found"
+  for `D − A` when the asset pull is newer than the delivery.
+- **Summary line.** Units allocated and the count of stacks; units per
+  main place; units in other systems; units lost or not found; free units
+  of the bill's types.
+- **Who sees it.** Only the account that owns the project. RLS on the
+  table is owner-only. The panel is read on the owner's cookie session,
+  never on the service role that serves a share. A share recipient, a
+  signed-out visitor and the link card get nothing of it: where the
+  corporation keeps a Keepstar's parts is not for the audience. They see
+  only the number `H` in the bars.
+- **Source.** `corp_asset` and `character_asset` (item id, quantity,
+  parent, flag) with `corp_asset_filter()` and `character_asset_filter()`
+  for the root place and system; `resolveLocations.ts` names the places.
+  No new extract.
+- **End of a project.** Closing a project (status `done`) releases its
+  allocations: the build used the items.
+- **Limits.** `corp-assets` runs one time each day, so the panel shows the
   age of the pull and a refresh button (the existing on-demand corp job).
   Items in a pilot's hands before delivery do not show; the site reads
   only the owner's hangars.
 
-Pure module `src/app/industry/project/stock.ts` (group by type and place,
-found against delivered, the marks), tested.
+Pure module `src/app/industry/project/stock.ts` (rows by type and stack,
+the marks, the summary), tested. `test/sql/industry_project_stock.sql`:
+one unit in one project under two concurrent writers, a moved stack, a
+shrunk stack (oldest project keeps), a merged stack, a lost stack, the
+top-up order.
 
 ## 11. Stages
 
@@ -616,13 +691,16 @@ Each is one PR. Each leaves the site working.
 4. **Binding and contributions.** The binding tables, the auto-bind
    function and its SQL test, the bind dialog, progress on each need, the
    contributor list with portraits, the overall bar (delivered and open
-   parts), the owner's "where the components are" panel.
-5. **Sharing.** The share table, the dialog, `access.ts`, the card,
+   parts).
+5. **Stock.** `industry_project_stock`, the reconcile function and its SQL
+   test, the owner's stock panel with allocate, release and move, `H` in
+   the bars.
+6. **Sharing.** The share table, the dialog, `access.ts`, the card,
    "shared with you".
-6. **Calls.** The call table, `calls.ts`, the call dialog, the in-build
+7. **Calls.** The call table, `calls.ts`, the call dialog, the in-build
    and called parts of each bar and of the overall bar, pushed-out calls,
    builds from the pilot's characters and altcorps.
-7. **Later, if wanted.** `character-freelance-jobs` for the pilot-side
+8. **Later, if wanted.** `character-freelance-jobs` for the pilot-side
    sign-up check; a progress history for a burn-up chart; a real structure
    in place of the fixed assumption; GraphQL and MCP read surfaces.
 
@@ -646,7 +724,6 @@ industry_project_need (
   project_id uuid references industry_project on delete cascade,
   type_id bigint,
   quantity bigint not null,              -- the stored bill
-  quantity_on_hand bigint not null default 0,        -- (Q 11)
   buildable boolean not null,
   position int not null,
   primary key (project_id, type_id)
@@ -692,8 +769,9 @@ the owner says nothing against it.
 10. **Scopes.** Add the corporation scope and the character scope in one
     PR, so pilots re-auth once. The character scope is used only for the
     quick sign-up check. Recommended: yes.
-11. **Stock on hand.** The owner can type a quantity already in hand for a
-    component; it counts as delivered. Recommended: yes, in stage 2.
+11. **Stock on hand.** No typed "in hand" number. The owner allocates
+    real stacks to the project (section 10 "Stock"), and those count.
+    Recommended: yes; a typed number can be claimed by two projects.
 12. **Corp projects.** Corp projects (members only) also have a deliver
     method, on other ESI routes. Leave them out? Recommended: yes,
     freelance jobs only.
@@ -701,7 +779,12 @@ the owner says nothing against it.
     units, and the Jita split price of each component is shown near it.
     Still open: the bar counts only the components that pilots build, and
     leaves out the bought materials (Marines, Janitor). Recommended: yes.
-14. **Where the components are.** The owner's list shows all stock of a
-    type that the corporation and the owner's characters hold. It is not
-    reserved for one project. Recommended: yes; a "build site" that the
-    owner picks, with "at the build site" totals, can come later.
+14. **Stock.** Answered (philihp, 2026-12-01): stock is allocated to one
+    project, stack by stack, with its place remembered. Still open:
+    (a) delivered units are allocated by the site, up to the delivered
+    count, in the order the projects were made; (b) stock above that is
+    allocated only by hand; (c) a need counts `max(delivered, allocated)`.
+    Recommended: all three.
+15. **More blueprints.** The example names an Athanor. Widen the blueprint
+    list from "Keepstar, Sotiyo, titans" to every Upwell structure and
+    every titan? Recommended: yes; the bill code is the same.
