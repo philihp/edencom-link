@@ -297,10 +297,14 @@ select json_build_object(
 
 // ── reading the public data (anon key) ──────────────────────────────────────
 
+// hulls: the Chancellor-set ISK of the supercarrier and titan hulls
+// (hull_price, world-readable). They sell by contract, so no Jita book prices
+// them; the app lets this price win over the market, and so does the lab.
 type PublicCache = {
   bills: Record<string, Bill[]>
   prices: Record<string, number | null>
   names: Record<string, string>
+  hulls?: Record<string, number>
 }
 
 const anon = () => {
@@ -410,9 +414,10 @@ const publicData = async (
   if (missingBills.length > 0) Object.assign(cache.bills, await fetchBills(client(), missingBills))
   const billsOf = (id: number) => cache.bills[String(id)] ?? []
   const probes = [...probesOf(copy, billsOf).entries()]
+  type Probe = [string, { type_id: number; as_of: string }]
   const missingProbes = map(
-    ([, p]) => p,
-    filter(([key]) => !(key in cache.prices), probes)
+    ([, p]: Probe) => p,
+    filter(([key]: Probe) => !(key in cache.prices), probes)
   )
   if (missingProbes.length > 0) Object.assign(cache.prices, await fetchPrices(client(), missingProbes))
   const hullReads = cache.hulls === undefined ? 1 : 0
