@@ -350,6 +350,44 @@ The function also sets `enable_nestloop = off`: its CTEs over the view are
 estimated at one row, and with nested loops the 90-day read took 1.2 s and
 the 366-day read 14 s. The view's lateral probes still run as probes.
 
+## The unallocated broker fee below zero (measured 2026-12-01)
+
+The production check showed −1,454 M ISK of unallocated broker fees for the
+90-day read. A new lab copy (2026-12-01, 425 pages, slowest page 1.0 s) gives
+the cause. It is timing, not a double count.
+
+A broker fee is paid when the order is placed. Rule B1 puts it on the trades
+of the order, which come later. So a window takes fees that were paid before
+it, and leaves fees whose orders did not trade yet.
+
+| Window | On trades (M ISK) | Unallocated (M ISK) | Broker fees line (M ISK) |
+| :----- | ----------------: | ------------------: | -----------------------: |
+| 2026-07 | 1,751 | 3,462 | 5,213 |
+| 2026-08 | 2,660 | 1,871 | 4,531 |
+| 2026-09 | 3,828 | 828 | 4,656 |
+| 2026-10 | 5,161 | −1,767 | 3,394 |
+| 2026-11 | 2,052 | −179 | 1,872 |
+| 2026-07-13 to 2026-12-01 | 15,571 | 2,041 | 17,612 |
+
+From the start of the order history to today, the trades take 88% of the
+fees and no more. The fees paid fell each month from September, and the
+trades of October and November took fees that were paid in July to
+September. In each window the identity holds: on trades + unallocated = the
+line.
+
+Two limits for gate 3:
+
+- **The label.** "Fees no trade takes" is not correct for a figure below
+  zero. A better label is "broker fees paid in the window, less the fees on
+  its trades", or the tile shows the line of the window and the fees on its
+  trades as two figures.
+- **The fee of a trade depends a little on the window.** Step 2 of B1 divides
+  the fee of an order over its trades that are at most 90 days from the
+  window. The three months read one at a time put 11,040 M ISK on trades; the
+  90-day read puts 11,421 M ISK on the same trades (3.4% more). `/market`
+  always reads the same 90 days, so the page agrees with itself. A read with
+  another window can show another fee for the same trade.
+
 ## Status
 
 | Step | State |
@@ -362,4 +400,4 @@ the 366-day read 14 s. The view's lateral probes still run as probes.
 | 6 Production check | ✅ 2026-11-30 00:15 UTC: one read of `/market` in the owner's browser with the flag on. The page shows the broker fee and the cost of each purchase and the fee totals. No "fees are not available" line. Purchases, 30 days: 1,069 trades, broker fees ≈ 152.6 M ISK, 1,027 trades without a fee (buys from a sell order pay none). Fees that no trade takes, 2026-09-01 to 2026-12-01: −1,454 M ISK |
 | 7 Rollback | `rollback-stage-3.sql`, tested in `test/sql/ledger_sales.sql` |
 | 8 Soak | 🔧 2026-11-30 → 2026-12-07 |
-| 9 Gate 3 | waits for the soak. To judge: the fee rule, and the unallocated broker fee below zero (−1,454 M ISK in the 90-day read: trades in the window take fees of orders placed before it) |
+| 9 Gate 3 | waits for the soak. To judge: the fee rule, the label of the unallocated figure, and the window dependence of B1 (section "The unallocated broker fee below zero") |
