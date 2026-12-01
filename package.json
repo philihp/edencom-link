@@ -87,6 +87,8 @@
     "ledger-lab-stage2": "node src/ledger/labStage2.ts",
     "ledger-lab-stage3": "node src/ledger/labStage3.ts",
     "ledger-lab-stage4": "node --env-file-if-exists=.env src/ledger/labStage4.ts",
+    "ledger-lab-stage5": "node --env-file-if-exists=.env src/ledger/labStage5.ts",
+    "ledger-build": "node --env-file-if-exists=.env src/jobs/ledgerBuild.js",
     "ledger-check": "node --env-file-if-exists=.env src/jobs/ledgerCheck.ts",
     "db:new": "supabase migration new",
     "discord-notification-send": "node src/jobs/discordNotificationSend.js",
