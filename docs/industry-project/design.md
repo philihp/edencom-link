@@ -780,10 +780,9 @@ the owner says nothing against it.
     Still open: the bar counts only the components that pilots build, and
     leaves out the bought materials (Marines, Janitor). Recommended: yes.
 14. **Stock.** Answered (philihp, 2026-12-01): stock is allocated to one
-    project, stack by stack, with its place remembered. Still open:
-    (a) delivered units are allocated by the site, up to the delivered
-    count, in the order the projects were made; (b) stock above that is
-    allocated only by hand; (c) a need counts `max(delivered, allocated)`.
-    Recommended: all three.
+    project, stack by stack, with its place remembered. Units that a pilot
+    delivered to a freelance job are credited to that job, so the site
+    gives them a stack by itself. All other stock is allocated by hand.
+    A need counts `max(delivered, allocated)`.
 15. **More blueprints.** Answered (philihp, 2026-12-01): no. The list
     stays the Keepstar, the Sotiyo and every titan.
