@@ -80,7 +80,7 @@ components to the corp freelance jobs.
 | Where a component is | `corp_asset_filter()`, `character_asset_filter()` (root place, system, hangar flag, container), `resolveLocations.ts` | None |
 | Images | `TypeIcon` (`prefer` takes `render`), character portraits from `images.evetech.net/characters/{id}/portrait` | None |
 | Sharing | The Revision 3 audience row (`bpo_share`), `src/app/shareLadder.ts`, the generic `ShareDialog` (`src/app/asset/shareDialog.tsx`), `summaryCard.tsx` for the link preview | One new share table. |
-| A value for a component | `asset_value_price(type, at)`: CCP's adjusted price clamped into the Jita book | It is service-role only. The page loader calls it after access is decided. |
+| A price for a component | The **Jita split**: the middle of best bid and best ask in `market_price` (market `jita`, hourly from appraise.gnf.lt), by `splitPrice()` of `src/app/industry/lift.ts` | None. The table is world-readable. |
 
 ### What ESI gives (checked 2026-11-30, compatibility date 2026-11-19)
 
@@ -269,7 +269,7 @@ For one need: `delivered = Σ delivered of its bound jobs`.
 
 The contributor list of a project is the participants of its bound jobs,
 grouped by character: units per component and a value
-(`units × asset_value_price(type, now)`). It comes from the corporation
+(`units × Jita split`, see "Prices" below). It comes from the corporation
 pull, so it needs nothing from the contributor.
 
 - A character with no account here shows by name (addition 7).
@@ -283,28 +283,45 @@ pull, so it needs nothing from the contributor.
 
 ### Overall progress
 
-The large bar at the top of a project (addition 11) is one number for the
-whole bill. A unit count is a bad measure here: on a titan, the cheap
-seals are most of the units. So the bar is **weighted by value (Q 13)**.
+The large bar at the top of a project (addition 11) counts **units** (the
+owner's rule, 2026-12-01), over the components that pilots build (the
+needs with `buildable`). A material that is bought (Marines, Janitor) is
+not in the bar; it has its row in the component list.
 
 ```
-price(T)   = asset_value_price(T, now)
-whole      = Σ R(T) × price(T)
-delivered  = Σ min(D(T), R(T)) × price(T)
-in build   = Σ (Σ locked of T) × price(T)
-called     = Σ min(Σ tentative of T, open(T)) × price(T)
+whole      = Σ R(T)
+delivered  = Σ min(D(T), R(T))
+in build   = Σ (Σ locked of T)
+called     = Σ min(Σ tentative of T, open(T))
 open       = whole − delivered − in build − called
 ```
 
 The bar has these four parts, in this order, in the colours of the
-component bars. The headline is `delivered / whole` as a percent, with the
-ISK figures beside it. A line below gives the plain counts: components
-done, and built units delivered. A pilot also sees "yours": the value the
-account's characters delivered, and its share of what is delivered.
+component bars. The headline is `delivered / whole` as a percent, with
+"1,237 of 2,160 units" beside it. The legend gives the units and the
+percent of each part. A pilot also sees "yours": the units that the
+account's characters delivered, and their share of what is delivered.
 
-A type with no price is left out of the bar, and the page says how many
-types are left out. Pure module `src/app/industry/project/progress.ts`,
-tested.
+### Prices
+
+Near the bar and in the list, the page shows what a component costs **to
+buy** (the owner's rule, 2026-12-01): the Jita split, the middle of best
+bid and best ask in `market_price` for the market `jita`.
+
+- Each component row has a "Jita split" column: the price of one unit.
+- Beside the legend of the overall bar: the cost to buy every unit that
+  nobody builds (`Σ (R − D − Σ locked) × split`), "to buy the 595 units
+  that nobody builds: 10.4 bISK at Jita split".
+- The "bill value" tile is `Σ R × split` over every need, the bought
+  materials included.
+- The contributor list's value column is `units × split`.
+
+Prices are today's, read at page load; nothing is stored. A type with no
+bid and no ask shows "no price" and adds nothing to the totals, and the
+page says how many types have no price.
+
+Pure module `src/app/industry/project/progress.ts` (the bar's parts, the
+cost to buy), tested.
 
 ## 7. Calls and build checks
 
@@ -515,15 +532,17 @@ the `/industry` header strip and `industry.module.css`.
 - **Identity strip**: name, blueprint, ME, the structure assumption, runs,
   the corporation, Share, Refresh, freshness.
 - **Overall progress** (addition 11): directly below the strip, the large
-  four-part bar of section 6, the percent delivered as the headline, and
-  the legend with a percent and an ISK value for each part. At the right
+  four-part bar of section 6 in units, the percent delivered as the
+  headline, the legend with the units and the percent of each part, and
+  the cost to buy what nobody builds at Jita split. At the right
   of the bar is the **image of the product** (addition 12): `TypeIcon`
   with `prefer="render"`, about 112 px, so a hull or a structure shows as
   its render and any other product falls back to its icon.
 - **Totals**: units delivered, in build, open, freelance jobs linked,
   contributors, value of the bill; for a pilot, "yours".
 - **Components**: one row per need. At the left, the component's icon
-  (`TypeIcon`, addition 12). Then name, required, the bound jobs
+  (`TypeIcon`, addition 12). Then name, required, the Jita split price of
+  one unit, the bound jobs
   (name, state, reward per unit), a four-part bar (delivered, in build,
   called, open), the counts, and the viewer's own part. A row opens to
   show the calls and deliveries of that component. Owner: a need with no
@@ -678,9 +697,10 @@ the owner says nothing against it.
 12. **Corp projects.** Corp projects (members only) also have a deliver
     method, on other ESI routes. Leave them out? Recommended: yes,
     freelance jobs only.
-13. **Overall bar.** Weighted by value (ISK), so a cheap component with a
-    large count does not fill the bar, or by plain units? Recommended:
-    by value, with the unit counts in a line below.
+13. **Overall bar.** Answered (philihp, 2026-12-01): the bar counts
+    units, and the Jita split price of each component is shown near it.
+    Still open: the bar counts only the components that pilots build, and
+    leaves out the bought materials (Marines, Janitor). Recommended: yes.
 14. **Where the components are.** The owner's list shows all stock of a
     type that the corporation and the owner's characters hold. It is not
     reserved for one project. Recommended: yes; a "build site" that the
