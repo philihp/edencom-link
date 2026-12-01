@@ -751,8 +751,8 @@ corporations with an open project.
 
 ## 12. Questions for the owner
 
-Each has a recommended answer. The build follows the recommendation when
-the owner says nothing against it.
+The owner answered these on 2026-11-30 and 2026-12-01. Two parts are not
+answered, 6 (b) and 6 (c); there the build follows the recommendation.
 
 1. **Structure bonus.** Answered (philihp, 2026-12-01): the
    `eve-industry` npm module decides how the bonuses stack. The site gives
@@ -770,28 +770,23 @@ the owner says nothing against it.
    (b) a pushed-out call stays on the page, struck through, until its
    pilot changes it; (c) between two builds, the earlier job start wins.
    Recommended: both.
-7. **Alts and altcorps.** A build by any character of the account, or by
-   an altcorp of the account (the owner's rule), counts for the call, and
-   a delivery by any of its characters counts as the account's. The page
-   shows only the signed-up character. Recommended: yes.
-8. **Who sees names.** Everyone who can open the project sees every
-   contributor and every call, a signed-out visitor with a link included.
-   Recommended: yes.
-9. **Pull rate.** `corp-freelance-jobs` hourly, only for corporations with
-   an open project, plus the refresh button. Recommended: yes.
-10. **Scopes.** Add the corporation scope and the character scope in one
-    PR, so pilots re-auth once. The character scope is used only for the
-    quick sign-up check. Recommended: yes.
-11. **Stock on hand.** No typed "in hand" number. The owner allocates
-    real stacks to the project (section 10 "Stock"), and those count.
-    Recommended: yes; a typed number can be claimed by two projects.
-12. **Corp projects.** Corp projects (members only) also have a deliver
-    method, on other ESI routes. Leave them out? Recommended: yes,
-    freelance jobs only.
-13. **Overall bar.** Answered (philihp, 2026-12-01): the bar counts
-    units, and the Jita split price of each component is shown near it.
-    Still open: the bar counts only the components that pilots build, and
-    leaves out the bought materials (Marines, Janitor). Recommended: yes.
+7. **Alts and altcorps.** Answered: a build by any character of the
+   account, or by an altcorp of the account, counts for the call, and a
+   delivery by any of its characters counts as the account's. The page
+   shows only the signed-up character.
+8. **Who sees names.** Answered: everyone who can open the project sees
+   every contributor and every call, a signed-out visitor with a link
+   included.
+9. **Pull rate.** Answered: `corp-freelance-jobs` hourly, only for
+   corporations with an open project, plus the refresh button.
+10. **Scopes.** Answered (2026-11-30): both scopes are wanted. They are
+    added in one PR, so pilots re-auth once.
+11. **Stock on hand.** Settled by question 14: no typed "in hand" number.
+    The owner allocates real stacks to the project, and those count.
+12. **Corp projects.** Answered: left out. Freelance jobs only.
+13. **Overall bar.** Answered: the bar counts units, and the Jita split
+    price of each component is shown near it. The bar counts only the
+    components that pilots build; Marines and Janitor are not in it.
 14. **Stock.** Answered (philihp, 2026-12-01): stock is allocated to one
     project, stack by stack, with its place remembered. Units that a pilot
     delivered to a freelance job are credited to that job, so the site
