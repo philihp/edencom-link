@@ -525,3 +525,16 @@ the gates of stages 1 to 3 do not stop it.
 | 9 Gate 4 | waits for the owner: go or stop for inventory, the cost method, opening stock, the I-13 limit. Known cost is 23% to 37% of sales value (53% with estimates), below the 60% line: the recommendation is stop, or receivables only |
 | 9a Way C | ✅ 2026-12-01 (owner: find the missing inputs): unknown-origin units at the Jita split give a cost to 99.7% of sales value; 58% to 65% of COGS is that estimate, mostly priced before the Jita record (2026-08-16) |
 | 9b Way D | ✅ 2026-12-01: start at the Jita price record (2026-08-16): COGS 31–33% record, 62–64% opening estimate (falling to 27% in November), 5.4–5.6% unknown origin |
+
+### Stage 5 — status
+
+Design note: [stage-5.md](stage-5.md), written 2026-12-01 after gate 4.
+Steps 1 to 3 change nothing in production.
+
+| Step | State |
+| :--- | :---- |
+| 1 Design note | ✅ 2026-12-01 |
+| 2 Lab, 3 Tests | ✅ 2026-12-02: [measurements.md](measurements.md) "Stage 5". 15 receivables opened (46.6 B ISK at the Jita split), 0 settled, 15 written off. I-4, I-6, I-10, I-11, I-12, I-14 and the Receivable check pass |
+| 4 PR, migration | open; waits for gates 1 to 3, or the owner's word |
+| 6 Dry run, 7 Live | not started: `pnpm run ledger-build -- --user <uuid> --dry-run`, then a build with the budget (198 rows) |
+| 8 Soak, 9 Gate 5 | not started |
