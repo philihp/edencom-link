@@ -261,6 +261,15 @@ with far less headroom than the bench machine; the lateral form stays flat as
 history grows. `market_price_snapshot()`'s time-travel branch cannot use the
 index (no `type_id` in its predicate) and is unchanged.
 
+On 2026-12-02 /industry timed out again: one call carried a probe per
+(type, install hour) of a whole job history, at about 1 ms a probe, and a
+history past ~8,000 probes ran past 8s. Most of that millisecond was the heap
+fetch for `buy_max` and `sell_min`. Migration `20261202042146` replaced the
+btree with `market_price_over_time_type_history_cover_idx`, the same keys with
+`include (buy_max, sell_min)`, so each probe is an index-only scan; the page
+also sends its probes in chunks of 1,000 now. The INCLUDE columns make the
+index somewhat larger than the 187 MB measured above.
+
 ### Update bloat, not row width, may end up dominating
 
 Measured over 60 simulated hourly cycles at 20% churn (the job's real
