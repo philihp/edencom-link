@@ -5923,8 +5923,12 @@ create index market_price_over_time_asof_idx
 -- (which timed out at seven weeks of captures). The one btree over the whole
 -- table, measured at 187 MB against a 410 MB heap of 4.8M rows (docs/
 -- market-prices/README.md "Storage") — the price of pricing history by type.
-create index market_price_over_time_type_history_idx
-  on public.market_price_over_time (market, type_id, valid_from);
+-- buy_max and sell_min ride along as INCLUDE columns so each probe is an
+-- index-only scan rather than a heap fetch per probe (migration
+-- 20261202042146: a long job history in one call ran past 8s again).
+create index market_price_over_time_type_history_cover_idx
+  on public.market_price_over_time (market, type_id, valid_from)
+  include (buy_max, sell_min);
 
 -- Current-snapshot view, matching the *_over_time / like-named-view pairing
 -- every other SCD-2 table here uses.
@@ -6068,7 +6072,7 @@ grant execute on function public.market_price_snapshot(text, timestamptz) to ano
 -- rather than present a guess as a reading.
 --
 -- Answered as one index lookup per probe over
--- market_price_over_time_type_history_idx — (market, type_id, valid_from) —
+-- market_price_over_time_type_history_cover_idx — (market, type_id, valid_from) —
 -- the btree docs/market-prices/README.md "Storage" had measured out of the
 -- table and named as the lever if /industry outgrew a sequential pass. It did
 -- on its first day: the pass over seven weeks of hourly captures ran past the
