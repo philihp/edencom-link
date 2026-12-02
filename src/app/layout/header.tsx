@@ -70,11 +70,6 @@ const Header = async () => {
             </>
           ) : (
             <>
-              {/* Links are new: the tag says so until they settle. */}
-              <Link href="/link">
-                links<sup className={styles.beta}>beta</sup>
-              </Link>
-              <span className={styles.sep}>|</span>
               <Link href="/indexes">indexes</Link>
               <span className={styles.sep}>|</span>
               <Link href="/asset">assets</Link>
@@ -88,6 +83,11 @@ const Header = async () => {
               <Link href="/fitting">fittings</Link>
               <span className={styles.sep}>|</span>
               <Link href="/structure">structures</Link>
+              <span className={styles.sep}>|</span>
+              {/* Links are new: the tag says so until they settle. */}
+              <Link href="/link">
+                links<sup className={styles.beta}>beta</sup>
+              </Link>
               <span className={styles.sep}>|</span>
               <Link href="/account/settings">settings</Link>
             </>
