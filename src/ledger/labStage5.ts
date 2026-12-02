@@ -69,7 +69,8 @@ const PAUSE_MS = 300
 // An account with no registration in the copy: the outsider of I-11.
 const OUTSIDER = '00000000-0000-0000-0000-0000000000ff'
 
-const args = process.argv.slice(2)
+// pnpm 12 passes a literal `--` through; skip it.
+const args = process.argv.slice(2).filter((a, i) => !(i === 0 && a === '--'))
 const flag = (name: string): string | undefined => {
   const i = args.indexOf(name)
   return i === -1 ? undefined : args[i + 1]

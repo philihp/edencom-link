@@ -204,7 +204,7 @@ first design of stage 4.
 | Step | State |
 | :--- | :---- |
 | 1 Design note | ✅ this file, 2026-12-01 |
-| 2 Lab | not started |
-| 3 Tests | not started |
+| 2 Lab | ✅ 2026-12-02 on the owner's computer: [measurements.md](measurements.md) "Stage 5" |
+| 3 Tests | ✅ 2026-12-02: `test/ledgerBuild.test.ts` (20 tests), `test/sql/ledger_run.sql` |
 | 4 PR, migration | waits for gates 1 to 3, or the owner's word |
 | 9 Gate 5 | not started |

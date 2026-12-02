@@ -162,3 +162,27 @@ not read them.
   makes only `ledger_lab`.
 - It does not hold other accounts. The copy is for one account.
 - It is not a replacement for Supabase backups (plan section 8, decision 2).
+
+## Stage 5
+
+Stage 5 writes the stored runs ([stage-5.md](stage-5.md)) on the lab. The
+copy needs the stage 2 tables and the contract tables:
+
+```sh
+pnpm run ledger-lab-copy -- --user <account uuid> --confirm --dry-run \
+  --tables character_wallet,character_wallet_journal,corp_wallet_journal,corp_job_access,ledger_wallet_segment,ledger_check,character_contract,corp_contract,character_contract_item,corp_contract_item,character_contract_status_over_time,corp_contract_status_over_time
+pnpm run ledger-lab-copy -- --user <account uuid> --confirm --tables <the same list>
+pnpm run ledger-lab-stage5 -- setup      # makes the database ledger_stage5 and loads lab/ledger-copy
+pnpm run ledger-lab-stage5 -- measure    # builds, writes two runs, checks, activates, reports
+```
+
+The database is `LAB_STAGE5_DATABASE_URL`, else `ledger_stage5` on the
+Supabase local stack, with the same guard as stage 2. `setup` loads the
+stage 2 lab, the contract tables of stage 4 (`CONTRACT_TABLES_SQL`), a
+stand-in `auth.users` and the stage 5 migration. `measure` reads the Jita
+prices at the completion hours and `hull_price` with the anon key (200 probes
+to a call, a pause), kept in `lab/ledger-copy/stage5-public.json`.
+
+On 2026-12-02 the lab ran on the owner's computer: a copy of 2,372 pages in
+about 17 minutes (slowest page 1.99 s, no error), then setup and measure in
+4.2 s.

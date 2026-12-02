@@ -730,3 +730,82 @@ Total measure time 5.8 s.
 Checksums: A fifo 1d45bbbb6109, A average 2b290375f372, B fifo 025ca4b4ef68, B average 1bdee93e3aab, C fifo b136c6123109, C average b34c43b849a3, D fifo 93c0542a9521, D average 2e24df595d12.
 Gross sold (the same in each run): 1609233144934.88 ISK.
 
+
+## Stage 5 (2026-12-02): stored runs and receivables
+
+Lab run of [stage-5.md](stage-5.md) on the owner's computer, on a new copy
+(2,372 pages in about 17 minutes, 300 ms pause, slowest page 1.99 s, no
+error). Totals and counts only.
+
+### The copy and the group
+
+| Item | Count |
+| :--- | --: |
+| Group | 9 characters, 1 corporation (the copy has 3; 2 are not directed, so `ledger_group()` leaves them out) |
+| Item exchanges issued by the group | 294 |
+| Player donations into the group's wallets | 2,934 |
+| Jita price probes (completion hours) | 88 |
+| As of (the newest journal row) | 2026-12-02 00:11:57 UTC |
+
+### The receivable run
+
+| Measure | Value |
+| :------ | ----: |
+| Entries / lines / rows | 30 / 135 / 165 |
+| Receivables opened | 15 (46,555,212,721 ISK) |
+| … with an exact price / a price before the Jita record / a type with no price | 2 / 10 / 3 |
+| Settled | 0 |
+| Written off (30 days) | 15 (46,555,212,721 ISK) |
+| Open at the end | 0 |
+| Bytes, two runs | ledger_run 56 kB, ledger_entry 48 kB, ledger_line 80 kB |
+| Fold and build | 4 ms |
+| Write of one run (one transaction, deferred trigger) | 50 ms |
+| `ledger_run_check()` | 47 ms |
+
+### Checks
+
+| ID | Result |
+| :- | :----- |
+| I-4 | ✅ 0 unbalanced entries in the build and in the database |
+| I-6 | ✅ a second build from the sources in the other order gives the same checksum; `ledger_run_checksum()` agrees with the build for both runs |
+| I-10 | ✅ activate run 1; change to run 2 (run 1 retired); go back to run 1 (run 2 retired). One active run at each step |
+| I-11 | ✅ the group reads its 270 lines of two runs and the 135 lines of the active run in `ledger_books`; an outsider reads 0 runs, 0 entries, 0 lines, 0 rows of `ledger_books` |
+| I-12 | ✅ the sum of all kinds over `ledger_books` is 0 cents at 2026-09-01, 2026-11-01 and 2026-12-02 |
+| I-14 | ✅ 165 rows; the budget is this count + 20% = 198 (`DEFAULT_BUDGET` of the job) |
+| Receivable | ✅ 12 counterparties, 0 failing: opened − settled − written off − open = 0 cents |
+| Read time | ✅ `ledger_books`, 90 days, as the group under RLS: 86, 98 and 92 ms (execution time) |
+
+`test/sql/ledger_run.sql` and `pnpm test` (1,676 tests) pass on the same
+computer.
+
+### Parallel run with `payments.ts`
+
+| Outcome | Contracts | Estimate |
+| :------ | --: | --: |
+| Same journal row | 0 | 0 |
+| Different journal row | 0 | 0 |
+| Receivable rule only | 0 | 0 |
+| `payments.ts` only | 0 | 0 |
+| Neither found a payment | 15 | 46,555,212,721 ISK |
+
+The two rules select the same 15 contracts and agree on each: no player
+donation pays for any of them (the receivable rule looks after the
+completion, `payments.ts` 24 hours on each side). So the parallel run has no
+difference to explain, and also does not yet test the application rule on
+real data.
+
+### What this means
+
+- The container works: the stored run, the trigger, the checks, the pointer
+  change and the change back, RLS and the read time are all well inside the
+  limits. A full inventory run (stage 4: about 140,000 rows) is a different
+  size; the write time and the trigger cost must be measured again in stage
+  6.
+- The receivable rule, as designed, writes off all of the group's
+  zero-price sales: 46.6 B ISK of revenue goes in and comes out again as
+  `5900 Other expense`. Most of it is priced before the Jita record (10 of
+  15) or partly unpriced (3 of 15). The data says these contracts are not
+  paid by player donations. Before production (step 6), the owner should say
+  what they are (sales paid in another way, gifts, or moves to an alt
+  outside the account). If they are not sales, a later rule version can
+  leave them out, and the run gets smaller.
