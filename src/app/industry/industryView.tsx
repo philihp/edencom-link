@@ -249,15 +249,12 @@ export const IndustryView = ({
           </span>
           <div className={styles.caption}>
             prices: Jita split at install · fees included · shipping ignored
-            {pricingFailed ? (
-              <> · price lookup failed; nothing priced</>
-            ) : (
-              unpriced > 0 && (
-                <>
-                  {' '}
-                  · <span className={styles.mono}>{unpriced}</span> {unpriced === 1 ? 'job' : 'jobs'} unpriced
-                </>
-              )
+            {pricingFailed && <> · a price lookup failed</>}
+            {unpriced > 0 && (
+              <>
+                {' '}
+                · <span className={styles.mono}>{unpriced}</span> {unpriced === 1 ? 'job' : 'jobs'} unpriced
+              </>
             )}
           </div>
         </div>

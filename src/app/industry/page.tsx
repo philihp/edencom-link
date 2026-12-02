@@ -43,6 +43,10 @@ const JOB_COLUMNS =
   'job_id, activity_id, blueprint_id, blueprint_type_id, product_type_id, runs, cost, status, start_date, end_date, station_id, facility_id'
 
 const RPC_BATCH = 500
+// market_price_at() probes per call, and calls in flight at once. A call of
+// 1,000 probes answers in about a second; 8s is the timeout.
+const PRICE_PROBES_PER_CALL = 1000
+const PRICE_CALLS_AT_ONCE = 4
 // Blueprint rows come back one per *version*, so a batch of items has to leave
 // room under max_rows for a few versions each.
 const BLUEPRINT_BATCH = 200
@@ -314,8 +318,28 @@ const IndustryPage = async () => {
       )
     }, measurable)
     if (probes.size === 0) return { data: [], error: null }
-    const { data, error } = await supabase.rpc('market_price_at', { market_id: MARKET, probes: [...probes.values()] })
-    return { data: (data ?? null) as PriceAt[] | null, error }
+    // In chunks, a few at a time. One call costs about a millisecond per
+    // probe, so a long job history in one call (10,000 probes and more) ran
+    // past the authenticated role's 8s statement_timeout, and every job
+    // read as unpriced: the lift chart went flat at zero (2026-12-02).
+    type Answer = { data: unknown; error: { message: string } | null }
+    const waves = splitEvery(PRICE_CALLS_AT_ONCE, splitEvery(PRICE_PROBES_PER_CALL, [...probes.values()]))
+    const answers = await waves.reduce(
+      (acc: Promise<Answer[]>, wave) =>
+        acc.then(async (sofar) => {
+          const got = await Promise.all(
+            map((chunk) => supabase.rpc('market_price_at', { market_id: MARKET, probes: chunk }), wave)
+          )
+          sofar.push(...(got as Answer[]))
+          return sofar
+        }),
+      Promise.resolve([] as Answer[])
+    )
+    // A failed call loses its own chunk only; the rest still price.
+    return {
+      data: chain(({ data }) => (data ?? []) as PriceAt[], answers),
+      error: answers.find(({ error }) => error != null)?.error ?? null,
+    }
   })
 
   // ── Names ─────────────────────────────────────────────────────────────────
