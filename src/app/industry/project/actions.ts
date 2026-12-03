@@ -6,12 +6,14 @@ import { map } from 'ramda'
 import { match } from 'ts-pattern'
 
 import { createClient } from '@/utils/supabase/server'
+import { createServiceClient } from '@/utils/supabase/service'
 
 import { establishedUser } from '../../account/lib/establishedUser'
 import { dispatchFreelanceJobs } from '../../character/dispatchRefresh'
 import { ASSUMPTION, billNeeds, parseMe, parseName } from './bill'
 import { loadChoices } from './choices'
-import { isProjectId, loadAltcorps, loadOwnProject } from './load'
+import { oneTypeOf } from './freelance'
+import { isJobId, isProjectId, loadAltcorps, loadCorporationJob, loadOwnProject } from './load'
 
 // Every write is on the cookie session; RLS pins each row to the caller, and
 // the user_id filters below are belt and braces.
@@ -35,6 +37,17 @@ const writeError = (error: { code?: string; message: string }): string =>
   error.code === RLS_REFUSED
     ? 'None of your characters directs the corporation of this project now, so it cannot be changed.'
     : error.message
+
+// Link the corporation's waiting freelance jobs to its open projects now, in
+// place of a wait for the next pull: a new project, or one that is open
+// again, can take the jobs that no project holds. The function is the
+// service role's (industry_project_autobind); the corporation is the one of a
+// project that the caller owns. Best effort: the hourly pull runs it too.
+const autobind = async (corporationId: number | null): Promise<void> => {
+  if (corporationId == null) return
+  const { error } = await createServiceClient().rpc('industry_project_autobind', { p_corporation_id: corporationId })
+  if (error) console.error(`[industry project] autobind failed: ${error.message}`)
+}
 
 // Which altcorp the form named. No altcorp at all is a project with no
 // corporation yet; one altcorp needs no choice; with more, the form names one.
@@ -118,6 +131,7 @@ export const makeProject = async (formData: FormData): Promise<ActionResult> => 
     return { error: needsError.message }
   }
 
+  await autobind(corporation.corporationId)
   revalidatePath(LIST)
   redirect(pageOf(project.id))
 }
@@ -143,12 +157,15 @@ export const renameProject = async (id: string, formData: FormData): Promise<Act
 export const setProjectStatus = async (id: string, status: 'open' | 'done'): Promise<ActionResult> => {
   if (!isProjectId(id) || (status !== 'open' && status !== 'done')) return { error: 'No such project.' }
   const { supabase, userId } = await requireUser()
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('industry_project')
     .update({ status, updated_at: new Date().toISOString() })
     .eq('id', id)
     .eq('user_id', userId)
+    .select('corporation_id')
+    .maybeSingle<{ corporation_id: number | string | null }>()
   if (error) return { error: writeError(error) }
+  if (status === 'open') await autobind(data?.corporation_id == null ? null : Number(data.corporation_id))
   revalidatePath(LIST)
   revalidatePath(pageOf(id))
   return { ok: status === 'done' ? 'Closed.' : 'Open again.' }
@@ -184,4 +201,71 @@ export const refreshFreelanceJobs = async (id: string): Promise<ActionResult> =>
       error: 'None of your characters is in the corporation of this project now.',
     }))
     .exhaustive()
+}
+
+// ── Links from a freelance job to a need ───────────────────────────────────
+
+// The link table's write check refuses a link that is not a real one, and
+// the change of a link that another account's project holds.
+const linkError = (error: { code?: string; message: string }): string =>
+  error.code === RLS_REFUSED
+    ? 'This job cannot be linked here: the project of another account holds it, or it does not take a component of this project.'
+    : error.message
+
+// Link a freelance job to the need of this project that takes its item type:
+// the owner's link by hand. A job that another project of the owner holds
+// moves here, since one job counts for one project. The link by hand ends a
+// hold on the job.
+export const linkJob = async (projectId: string, jobId: string): Promise<ActionResult> => {
+  if (!isProjectId(projectId) || !isJobId(jobId)) return { error: 'No such project.' }
+  const { supabase, userId } = await requireUser()
+  const project = await loadOwnProject(supabase, userId, projectId)
+  if (!project) return { error: 'No such project.' }
+  if (project.corporationId == null) return { error: 'This project has no corporation to take freelance jobs from.' }
+  const job = await loadCorporationJob(supabase, project.corporationId, jobId)
+  if (!job) return { error: 'No such freelance job in the corporation of this project.' }
+  const typeId = oneTypeOf(job)
+  if (typeId == null) return { error: 'Only a job that takes deliveries of one item type can be linked.' }
+  if (!project.needs.some((n) => n.typeId === typeId)) return { error: 'This project has no need for the item.' }
+
+  const { error } = await supabase.from('industry_project_binding').upsert(
+    {
+      job_id: jobId,
+      project_id: projectId,
+      type_id: typeId,
+      source: 'manual',
+      bound_by: userId,
+      bound_at: new Date().toISOString(),
+    },
+    { onConflict: 'job_id' }
+  )
+  if (error) return { error: linkError(error) }
+  const { error: holdError } = await supabase.from('industry_project_binding_hold').delete().eq('job_id', jobId)
+  if (holdError) console.error(`[industry project] hold not removed: ${holdError.message}`)
+  revalidatePath(LIST)
+  revalidatePath(pageOf(projectId))
+  return { ok: 'Linked.' }
+}
+
+// Take a freelance job off this project. The job is held first, so the next
+// pull does not link it again by itself; a link by hand ends the hold.
+export const unlinkJob = async (projectId: string, jobId: string): Promise<ActionResult> => {
+  if (!isProjectId(projectId) || !isJobId(jobId)) return { error: 'No such project.' }
+  const { supabase, userId } = await requireUser()
+  const project = await loadOwnProject(supabase, userId, projectId)
+  if (!project) return { error: 'No such project.' }
+
+  const { error: holdError } = await supabase
+    .from('industry_project_binding_hold')
+    .upsert({ job_id: jobId, held_by: userId }, { onConflict: 'job_id', ignoreDuplicates: true })
+  if (holdError) return { error: holdError.message }
+  const { error } = await supabase
+    .from('industry_project_binding')
+    .delete()
+    .eq('job_id', jobId)
+    .eq('project_id', projectId)
+  if (error) return { error: error.message }
+  revalidatePath(LIST)
+  revalidatePath(pageOf(projectId))
+  return { ok: 'Taken off.' }
 }

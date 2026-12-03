@@ -1,0 +1,104 @@
+// The contributor list of an industry project (docs/industry-project/
+// design.md section 6): the participants of its linked freelance jobs, one
+// row for each character, with the units per component and their value at
+// today's Jita split. It comes from the corporation's pull, so it needs
+// nothing from the contributor: a character with no account here is in it by
+// name.
+//
+// Pure: no I/O.
+import { ascend, descend, filter, groupBy, map, sortWith, sum, values } from 'ramda'
+
+import { unitsOf } from './freelance.ts'
+
+// One row of corp_freelance_job_participant: `contributed` is in the job's
+// progress units.
+export type Participant = { jobId: string; characterId: number; name: string; state: string; contributed: number }
+
+// A linked job: the need it fills, and how much progress one unit counts.
+export type ContributionJob = { typeId: number; multiplier: number | null }
+
+export type ContributorLine = { typeId: number; units: number }
+
+export type Contributor = {
+  characterId: number
+  name: string
+  // Units delivered, over every component.
+  units: number
+  // Their value at Jita split. A type with no price adds nothing.
+  isk: number
+  // The components with a delivery, the largest count first.
+  lines: ContributorLine[]
+  // Signed up for a job and nothing delivered yet.
+  signedUpOnly: boolean
+  // One of the viewer's own characters.
+  yours: boolean
+}
+
+const byUnits = sortWith<ContributorLine>([descend((l) => l.units), ascend((l) => l.typeId)])
+
+const linesOf = (rows: ReadonlyArray<{ typeId: number; units: number }>): ContributorLine[] =>
+  byUnits(
+    filter(
+      (l: ContributorLine) => l.units > 0,
+      map(
+        (group: Array<{ typeId: number; units: number }> | undefined): ContributorLine => ({
+          typeId: (group ?? [])[0].typeId,
+          units: sum(map((r) => r.units, group ?? [])),
+        }),
+        values(groupBy((r: { typeId: number; units: number }) => String(r.typeId), [...rows]))
+      )
+    )
+  )
+
+// The largest value first, then the most units, then the name: a pilot who
+// only signed up is last.
+const inOrder = sortWith<Contributor>([
+  descend((c) => c.isk),
+  descend((c) => c.units),
+  ascend((c) => c.name.toLowerCase()),
+])
+
+// One row for each character among the participants of the linked jobs. A
+// participant row of a job that the project does not hold is skipped.
+export const contributorRows = (
+  participants: readonly Participant[],
+  jobs: Readonly<Record<string, ContributionJob>>,
+  prices: Readonly<Record<number, number>>,
+  ownCharacterIds: ReadonlySet<number>
+): Contributor[] => {
+  const held = filter((p: Participant) => jobs[p.jobId] != null, [...participants])
+  return inOrder(
+    map(
+      (group: Participant[] | undefined): Contributor => {
+        const rows = group ?? []
+        const lines = linesOf(
+          map((p) => ({ typeId: jobs[p.jobId].typeId, units: unitsOf(p.contributed, jobs[p.jobId].multiplier) }), rows)
+        )
+        const units = sum(map((l) => l.units, lines))
+        return {
+          characterId: rows[0].characterId,
+          name: rows[0].name,
+          units,
+          isk: sum(map((l) => l.units * (prices[l.typeId] ?? 0), lines)),
+          lines,
+          signedUpOnly: units === 0,
+          yours: ownCharacterIds.has(rows[0].characterId),
+        }
+      },
+      values(groupBy((p: Participant) => String(p.characterId), held))
+    )
+  )
+}
+
+export type ContributorTotals = { units: number; isk: number }
+
+// What a set of contributors delivered together.
+export const contributorTotals = (rows: readonly Contributor[]): ContributorTotals => ({
+  units: sum(map((c) => c.units, rows)),
+  isk: sum(map((c) => c.isk, rows)),
+})
+
+// A contributor's share of what is delivered: by value, or by units when
+// nothing delivered has a price.
+export const contributorShare = (c: Contributor, all: ContributorTotals): number =>
+  all.isk > 0 ? c.isk / all.isk : all.units > 0 ? c.units / all.units : 0

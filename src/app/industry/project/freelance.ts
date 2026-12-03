@@ -41,8 +41,9 @@ export const unitsOf = (progress: number, multiplier: number | null): number =>
   multiplier != null && multiplier > 0 ? Math.floor(progress / multiplier) : progress
 
 // ── Why a job is not linked ─────────────────────────────────────────────────
-// One freelance job fills one need. Linking comes with the next stage; until
-// then every job is in the list, with what will happen to it.
+// One freelance job fills one need of one project (design section 5). A new
+// job is linked by the database after each pull; the list below holds the
+// jobs of the corporation that this project does not hold, each with why.
 
 export type NotLinked =
   // The detail is not read yet, so what the job takes is not known.
@@ -57,18 +58,60 @@ export type NotLinked =
   | { kind: 'no-type' }
   // It takes one type, and the project has no need for it.
   | { kind: 'no-need'; typeId: number }
-  // It takes one type that the project needs. It can be linked.
+  // It takes one type that the project needs, and no project holds it: the
+  // next pull links it, unless the jobs of the need already cover the need.
   | { kind: 'need'; typeId: number }
+  // The same, and the owner took it off a project by hand, so the database
+  // does not link it again.
+  | { kind: 'held'; typeId: number }
+  // The same, and another project of the viewer holds it.
+  | { kind: 'elsewhere'; typeId: number; projectId: string; projectName: string }
+  // The same, and the job is not active any more. Only a person links it.
+  | { kind: 'closed'; typeId: number }
 
-export const notLinkedReason = (job: FreelanceJob, needTypeIds: ReadonlySet<number>): NotLinked => {
+// What the page knows about the links of the corporation's jobs.
+export type JobLinks = {
+  // Jobs that this project holds. They are not in the list.
+  here: ReadonlySet<string>
+  // Jobs that another project of the viewer holds, by job id.
+  elsewhere: ReadonlyMap<string, { projectId: string; projectName: string }>
+  // Jobs the owner took off a project by hand.
+  held: ReadonlySet<string>
+}
+
+export const NO_LINKS: JobLinks = { here: new Set(), elsewhere: new Map(), held: new Set() }
+
+// A job that takes deliveries of exactly one item type: the only kind that
+// can fill a need. The type, or null.
+export const oneTypeOf = (job: FreelanceJob): number | null =>
+  job.method === DELIVER_ITEM && job.itemGroupIds.length === 0 && job.itemTypeIds.length === 1
+    ? job.itemTypeIds[0]
+    : null
+
+const onTheBill = (job: FreelanceJob, typeId: number, links: JobLinks): NotLinked => {
+  const other = links.elsewhere.get(job.jobId)
+  if (other) return { kind: 'elsewhere', typeId, projectId: other.projectId, projectName: other.projectName }
+  if (links.held.has(job.jobId)) return { kind: 'held', typeId }
+  return isActive(job) ? { kind: 'need', typeId } : { kind: 'closed', typeId }
+}
+
+export const notLinkedReason = (
+  job: FreelanceJob,
+  needTypeIds: ReadonlySet<number>,
+  links: JobLinks = NO_LINKS
+): NotLinked => {
   if (job.method == null) return { kind: 'no-detail' }
   if (job.method !== DELIVER_ITEM) return { kind: 'not-delivery', method: job.method }
   if (job.itemGroupIds.length > 0) return { kind: 'item-group' }
   if (job.itemTypeIds.length > 1) return { kind: 'several-types', count: job.itemTypeIds.length }
   if (job.itemTypeIds.length === 0) return { kind: 'no-type' }
   const typeId = job.itemTypeIds[0]
-  return needTypeIds.has(typeId) ? { kind: 'need', typeId } : { kind: 'no-need', typeId }
+  return needTypeIds.has(typeId) ? onTheBill(job, typeId, links) : { kind: 'no-need', typeId }
 }
+
+// The owner can link the job to this project by hand.
+export const canLink = (reason: NotLinked): reason is Extract<NotLinked, { typeId: number }> =>
+  reason.kind === 'need' || reason.kind === 'held' || reason.kind === 'elsewhere' || reason.kind === 'closed'
 
 // The reason as one sentence. `typeName` names the one type of a job that
 // has one.
@@ -92,7 +135,21 @@ export const notLinkedText = (reason: NotLinked, typeName: string | null): strin
     .with(
       { kind: 'need' },
       ({ typeId }) =>
-        `Takes ${typeName ?? `#${typeId}`}, a component of this project. The link comes with the next stage.`
+        `Takes ${typeName ?? `#${typeId}`}, a component of this project. The next pull links it, unless the jobs of that component cover it already.`
+    )
+    .with(
+      { kind: 'held' },
+      ({ typeId }) =>
+        `Takes ${typeName ?? `#${typeId}`}. You took this job off a project, so it is not linked again by itself.`
+    )
+    .with(
+      { kind: 'elsewhere' },
+      ({ typeId, projectName }) => `Takes ${typeName ?? `#${typeId}`}. It is linked to your project ${projectName}.`
+    )
+    .with(
+      { kind: 'closed' },
+      ({ typeId }) =>
+        `Takes ${typeName ?? `#${typeId}`}. The job is not active any more. Link it to count what it took in.`
     )
     .exhaustive()
 
@@ -100,18 +157,56 @@ export type NotLinkedRow = { job: FreelanceJob; reason: NotLinked }
 
 // The jobs that can be linked first, then by name.
 const inNotLinkedOrder = sortWith<NotLinkedRow>([
-  ascend((r) => Number(r.reason.kind !== 'need')),
+  ascend((r) => Number(!canLink(r.reason))),
   ascend((r) => r.job.name.toLowerCase()),
 ])
 
-// The "not linked" list of a project: the corporation's ACTIVE jobs, each
-// with its reason. A finished job is not in it.
-export const notLinkedRows = (jobs: readonly FreelanceJob[], needTypeIds: ReadonlySet<number>): NotLinkedRow[] =>
+// An active job is always in the list. A job that is not active is in it only
+// when a link would count something: it can be linked and it took units in.
+const isListed = (row: NotLinkedRow): boolean =>
+  isActive(row.job) || (canLink(row.reason) && row.job.progressCurrent > 0)
+
+// The "not linked" list of a project: the corporation's jobs that this
+// project does not hold, each with its reason.
+export const notLinkedRows = (
+  jobs: readonly FreelanceJob[],
+  needTypeIds: ReadonlySet<number>,
+  links: JobLinks = NO_LINKS
+): NotLinkedRow[] =>
   inNotLinkedOrder(
-    map(
-      (job: FreelanceJob): NotLinkedRow => ({ job, reason: notLinkedReason(job, needTypeIds) }),
-      filter(isActive, [...jobs])
+    filter(
+      isListed,
+      map(
+        (job: FreelanceJob): NotLinkedRow => ({ job, reason: notLinkedReason(job, needTypeIds, links) }),
+        filter((job: FreelanceJob) => !links.here.has(job.jobId), [...jobs])
+      )
     )
+  )
+
+// ── What a need holds ───────────────────────────────────────────────────────
+
+// The units a job took in.
+export const deliveredUnits = (job: FreelanceJob): number => unitsOf(job.progressCurrent, job.submissionMultiplier)
+
+// A job with no real target carries the largest count the extract stores.
+const NO_TARGET = Number.MAX_SAFE_INTEGER
+
+// The units a job asks for, or null for a job with no real target.
+export const targetUnits = (job: FreelanceJob): number | null =>
+  job.progressDesired >= NO_TARGET ? null : unitsOf(job.progressDesired, job.submissionMultiplier)
+
+// A job that a project holds, with the need it fills.
+export type LinkedJob = { typeId: number; source: 'auto' | 'manual'; job: FreelanceJob }
+
+// The units delivered to each need: the sum over its jobs (design section 6).
+export const deliveredByType = (linked: readonly LinkedJob[]): Record<number, number> =>
+  reduce(
+    (acc: Record<number, number>, l: LinkedJob) => ({
+      ...acc,
+      [l.typeId]: (acc[l.typeId] ?? 0) + deliveredUnits(l.job),
+    }),
+    {},
+    linked
   )
 
 // ── What the last pulls say ─────────────────────────────────────────────────

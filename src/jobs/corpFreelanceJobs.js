@@ -18,6 +18,9 @@
 // decides that), and writes only what changed: a job row when its listing row
 // moved, a detail when the job changed since the stored detail, a participant
 // when the delivered count, the state or the name changed. Nothing is deleted.
+// A new progress of a job also writes one row of corp_freelance_job_progress,
+// by a trigger on the job table. After the jobs are stored, the new ones are
+// linked to the corporation's open projects.
 //
 // The two corporation routes share one ESI rate limit of 300 tokens per 15
 // minutes for each character (a good answer costs 2), so a run spends at most
@@ -217,6 +220,15 @@ const syncParticipants = ({ access_token, corporation_id, storedById, listed, bu
     planFetches(needsParticipants, storedById, listed, listed.length)
   ).then(prop('counts'))
 
+// Link the corporation's new jobs to its open projects (industry_project_
+// autobind, design section 5). Best-effort: a pull that stored its jobs is a
+// good pull, and the next one tries the links again.
+const autobind = async (corporation_id, ctx) => {
+  const { data, error } = await sudoSupabase.rpc('industry_project_autobind', { p_corporation_id: corporation_id })
+  if (error) console.error(`[${TAG}] ${ctx}: autobind FAILED message=${error.message}`)
+  else if (Number(data) > 0) console.log(`[${TAG}] ${ctx}: ${data} job(s) linked to a project`)
+}
+
 // One corporation, with the token of a manager. The listing is not caught: a
 // refusal for the role must reach forEachCorporation, which records the skip.
 const pullAsManager = async ({ access_token, corporation_id, ctx }) => {
@@ -246,6 +258,7 @@ const pullAsManager = async ({ access_token, corporation_id, ctx }) => {
       `participants of ${participants.read} jobs read, ${participants.written} rows written, ` +
       `${participants.waiting} jobs wait for the next run, ${participants.failed} failed`
   )
+  await autobind(corporation_id, ctx)
 }
 
 // One corporation, with no token: its public jobs and their details.
@@ -267,6 +280,7 @@ const pullPublic = async (corporation_id) => {
     `[${TAG}] ${ctx}: ${listed.length} public jobs in ${pages} page(s), ${written} written; ` +
       `details ${details.read} read, ${details.unreadable} unreadable, ${details.failed} failed`
   )
+  await autobind(corporation_id, ctx)
 }
 
 // The public pull with its own heartbeat pair. The row names the corporation

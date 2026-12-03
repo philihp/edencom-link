@@ -3,26 +3,30 @@ import { map } from 'ramda'
 
 import { TypeIcon } from '../../typeIcon'
 import industryStyles from '../industry.module.css'
-import { formatDay, formatUnits } from './format'
+import { formatDay, formatIskShort, formatPercent, formatUnits } from './format'
 import type { Project } from './load'
-import { overallParts, type NeedCounts } from './progress'
+import { overallProgress, share, type NeedCounts } from './progress'
 import { ProgressBar } from './progressBar'
 import styles from './project.module.css'
 
 // One project on the list page: the product, the name, the choices, and the
-// overall bar in units.
+// overall bar, weighted by value as on the project's own page.
 
-// The counts of a need before any freelance job is read: nothing in hand,
-// nothing in build, nothing called. Prices play no part in a tile's bar.
-const untouched = (project: Project): NeedCounts[] =>
+// The counts of each need: what its linked freelance jobs took in. Nothing
+// is in build and nothing is called yet.
+const countsOf = (
+  project: Project,
+  delivered: Readonly<Record<number, number>>,
+  prices: Readonly<Record<number, number>>
+): NeedCounts[] =>
   map(
     (n): NeedCounts => ({
       quantity: n.quantity,
       buildable: n.buildable,
-      inHand: 0,
+      inHand: delivered[n.typeId] ?? 0,
       locked: 0,
       tentative: 0,
-      price: null,
+      price: prices[n.typeId] ?? null,
     }),
     project.needs
   )
@@ -31,10 +35,15 @@ type TileProps = {
   project: Project
   productName: string
   corporationName: string | null
+  // The units delivered to each need, by type.
+  delivered: Readonly<Record<number, number>>
+  // Today's Jita split of each need.
+  prices: Readonly<Record<number, number>>
 }
 
-export const ProjectTile = ({ project, productName, corporationName }: TileProps) => {
-  const parts = overallParts(untouched(project))
+export const ProjectTile = ({ project, productName, corporationName, delivered, prices }: TileProps) => {
+  const overall = overallProgress(countsOf(project, delivered, prices))
+  const write = overall.by === 'value' ? formatIskShort : formatUnits
   return (
     <Link href={`/industry/project/${project.id}`} className={styles.projectTile}>
       <TypeIcon id={project.productTypeId} size={48} prefer="render" />
@@ -47,14 +56,19 @@ export const ProjectTile = ({ project, productName, corporationName }: TileProps
           {productName} · ME {project.materialEfficiency}
           {corporationName ? ` · ${corporationName}` : ' · no corporation'} · made {formatDay(project.createdAt)}
         </div>
-        <ProgressBar parts={parts} />
+        <ProgressBar parts={overall.parts} format={write} />
         <div className={styles.projectCounts}>
           <span>
-            <span className={industryStyles.mono}>{formatUnits(parts.delivered)}</span> /{' '}
-            <span className={industryStyles.mono}>{formatUnits(parts.whole)}</span> units delivered
+            <span className={industryStyles.mono}>
+              {formatPercent(share(overall.parts.delivered, overall.parts.whole))}
+            </span>{' '}
+            · <span className={industryStyles.mono}>{write(overall.parts.delivered)}</span> /{' '}
+            <span className={industryStyles.mono}>{write(overall.parts.whole)}</span>{' '}
+            {overall.by === 'value' ? 'delivered, by value' : 'units delivered'}
           </span>
           <span className={industryStyles.soft}>
-            <span className={industryStyles.mono}>{formatUnits(project.needs.length)}</span> components
+            <span className={industryStyles.mono}>{formatUnits(overall.units.delivered)}</span> /{' '}
+            <span className={industryStyles.mono}>{formatUnits(overall.units.whole)}</span> units
           </span>
         </div>
       </div>

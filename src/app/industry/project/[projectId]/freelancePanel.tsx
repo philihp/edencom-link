@@ -4,21 +4,25 @@ import industryStyles from '../../industry.module.css'
 import { formatUnits } from '../format'
 import {
   accessNotice,
+  canLink,
+  deliveredUnits,
+  isActive,
   lastPullAt,
   notLinkedText,
-  unitsOf,
+  targetUnits,
   type CorporationAccess,
   type FreelanceJob,
   type NotLinkedRow,
 } from '../freelance'
 import { GrantNotice } from '../grantNotice'
 import styles from '../project.module.css'
+import { LinkButton } from './linkButton'
 import { RefreshFreelance } from './refreshFreelance'
 
-// The owner's view of the corporation's freelance jobs (design section 10,
-// "Not linked"): when they were last read, the grant warning, and the active
-// jobs with no project, each with the reason. Stage 3 of the design links no
-// job yet, so every active job of the corporation is in this list.
+// The owner's view of the corporation's other freelance jobs (design section
+// 10, "Not linked"): when they were last read, the grant warning, and the
+// jobs that this project does not hold, each with the reason and, where a
+// link by hand is possible, the button that makes it.
 
 export type FreelanceView = {
   corporationName: string
@@ -34,18 +38,14 @@ type FreelancePanelProps = {
   names: Record<number, string>
 }
 
-// A job with no real target carries the largest count the extract stores.
-const NO_TARGET = Number.MAX_SAFE_INTEGER
-
 const progressText = (job: FreelanceJob): string => {
-  const done = formatUnits(unitsOf(job.progressCurrent, job.submissionMultiplier))
-  return job.progressDesired >= NO_TARGET
-    ? `${done}, no target`
-    : `${done} of ${formatUnits(unitsOf(job.progressDesired, job.submissionMultiplier))}`
+  const done = formatUnits(deliveredUnits(job))
+  const target = targetUnits(job)
+  return target == null ? `${done}, no target` : `${done} of ${formatUnits(target)}`
 }
 
 const typeNameOf = (row: NotLinkedRow, names: Record<number, string>): string | null =>
-  row.reason.kind === 'need' || row.reason.kind === 'no-need' ? (names[row.reason.typeId] ?? null) : null
+  'typeId' in row.reason ? (names[row.reason.typeId] ?? null) : null
 
 export const FreelancePanel = ({ projectId, open, freelance, names }: FreelancePanelProps) => {
   const notice = accessNotice(freelance.access, freelance.corporationName)
@@ -54,7 +54,7 @@ export const FreelancePanel = ({ projectId, open, freelance, names }: FreelanceP
       <div className={industryStyles.panelHead}>
         <span className={industryStyles.panelTitle}>freelance jobs · not linked</span>
         <span>
-          the active jobs of {freelance.corporationName} with no project ·{' '}
+          the jobs of {freelance.corporationName} that this project does not hold ·{' '}
           <Freshness at={lastPullAt(freelance.access)} prefix="read" never="not read yet" />
         </span>
         <span className={industryStyles.spacer} />
@@ -65,7 +65,7 @@ export const FreelancePanel = ({ projectId, open, freelance, names }: FreelanceP
         <div className={styles.empty}>
           {lastPullAt(freelance.access) == null
             ? 'The freelance jobs of this corporation are not read yet. The first pull runs within the hour, or press refresh.'
-            : 'This corporation has no active freelance job that we can see. Make one in game for each component: Corporation, Projects, Deliver Item.'}
+            : 'This corporation has no other freelance job that we can see. Make one in game for each component: Corporation, Projects, Deliver Item.'}
         </div>
       ) : (
         <div className={styles.scroll}>
@@ -74,11 +74,15 @@ export const FreelancePanel = ({ projectId, open, freelance, names }: FreelanceP
             <span>why it is not linked</span>
             <span className={styles.num}>delivered</span>
             <span className={styles.num}>reward per unit</span>
+            <span />
           </div>
           {freelance.rows.map((row) => (
             <div key={row.job.jobId} className={`${styles.row} ${styles.jobRow}`}>
-              <span className={styles.componentName}>{row.job.name}</span>
-              <span className={row.reason.kind === 'need' ? undefined : industryStyles.soft}>
+              <span className={styles.component}>
+                <span className={styles.componentName}>{row.job.name}</span>
+                {isActive(row.job) ? null : <span className={styles.tag}>{row.job.state.toLowerCase()}</span>}
+              </span>
+              <span className={canLink(row.reason) ? undefined : industryStyles.soft}>
                 {notLinkedText(row.reason, typeNameOf(row, names))}
               </span>
               <span className={styles.num}>{progressText(row.job)}</span>
@@ -89,14 +93,24 @@ export const FreelancePanel = ({ projectId, open, freelance, names }: FreelanceP
                   formatIskValue(row.job.rewardPerContribution)
                 )}
               </span>
+              <span className={styles.linkedAction}>
+                {canLink(row.reason) ? (
+                  <LinkButton
+                    projectId={projectId}
+                    jobId={row.job.jobId}
+                    verb={row.reason.kind === 'elsewhere' ? 'move' : 'link'}
+                  />
+                ) : null}
+              </span>
             </div>
           ))}
         </div>
       )}
       <div className={industryStyles.panelFoot}>
         <span>
-          Read each hour while the project is open. The link from a job to a component, and the deliveries, come with
-          the next stage.
+          Read each hour while the project is open. After each pull a new active job for one item type is linked by
+          itself to the oldest open project that still needs the item. A job that you took off stays off until you link
+          it again.
         </span>
       </div>
     </section>

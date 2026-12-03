@@ -14,7 +14,9 @@ import {
   corporationLabel,
   corporationNames,
   loadAltcorps,
+  loadDeliveredByProject,
   loadFreelanceAccess,
+  loadJitaSplit,
   loadOwnCharacters,
   loadOwnProjects,
 } from './load'
@@ -24,10 +26,10 @@ import styles from './project.module.css'
 
 // /industry/project — the caller's group builds (docs/industry-project/
 // design.md section 10): one tile per project, and the form that makes one.
-// Stage 3 of the design: the owner's own projects and their bills, and the
-// corporation grant warning (section 9) for each altcorp whose freelance jobs
-// we cannot read as a manager. Nothing is delivered yet, since no job is
-// linked to a need; every bar is open.
+// Stage 4 of the design: the owner's own projects, each with its overall bar
+// (what the linked freelance jobs took in, weighted by today's Jita split),
+// and the corporation grant warning (section 9) for each altcorp whose
+// freelance jobs we cannot read as a manager.
 
 const ProjectsPage = async () => {
   const supabase = await createClient()
@@ -41,7 +43,7 @@ const ProjectsPage = async () => {
     loadChoices(),
     loadAltcorps(supabase),
   ])
-  const [productNames, corpNames, access, characters] = await Promise.all([
+  const [productNames, corpNames, access, characters, delivered, prices] = await Promise.all([
     getSdeTypeNames(uniq(map((p) => p.productTypeId, projects))),
     corporationNames(supabase, uniq(chain((p) => (p.corporationId == null ? [] : [p.corporationId]), projects))),
     loadFreelanceAccess(
@@ -50,6 +52,8 @@ const ProjectsPage = async () => {
       map((a) => a.corporationId, altcorps)
     ),
     loadOwnCharacters(supabase),
+    loadDeliveredByProject(supabase),
+    loadJitaSplit(uniq(chain((p) => map((n) => n.typeId, p.needs), projects))),
   ])
 
   // The corporation grant warning: one for each altcorp whose freelance jobs
@@ -108,6 +112,8 @@ const ProjectsPage = async () => {
               corporationName={
                 project.corporationId == null ? null : corporationLabel(corpNames, project.corporationId)
               }
+              delivered={delivered[project.id] ?? {}}
+              prices={prices}
             />
           ))}
         </div>

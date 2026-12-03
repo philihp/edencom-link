@@ -1,5 +1,5 @@
-// Progress of an industry project: the parts of a bar, the overall bar in
-// units and the cost to buy (src/app/industry/project/progress.ts).
+// Progress of an industry project: the parts of a bar, the overall bar by
+// value and the cost to buy (src/app/industry/project/progress.ts).
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -8,6 +8,7 @@ import {
   costToBuy,
   needParts,
   overallParts,
+  overallProgress,
   share,
   type NeedCounts,
 } from '../src/app/industry/project/progress.ts'
@@ -91,6 +92,45 @@ const needs: NeedCounts[] = [
 test('the overall bar counts units of the components that pilots build', () => {
   assert.deepEqual(overallParts(needs), { whole: 170, delivered: 90, inBuild: 25, called: 10, open: 45 })
   assert.deepEqual(overallParts([]), { whole: 0, delivered: 0, inBuild: 0, called: 0, open: 0 })
+})
+
+test('the overall bar weighs each unit by the Jita split of its type', () => {
+  // Built needs with a price: 100 units at 10 ISK and 50 units at 4 ISK.
+  const overall = overallProgress(needs)
+  assert.equal(overall.by, 'value')
+  assert.deepEqual(overall.parts, {
+    whole: 100 * 10 + 50 * 4,
+    delivered: 40 * 10 + 50 * 4,
+    inBuild: 25 * 10,
+    called: 10 * 10,
+    open: 25 * 10,
+  })
+  // The units stay beside it, and the need with no price is counted.
+  assert.deepEqual(overall.units, overallParts(needs))
+  assert.equal(overall.unpriced, 1)
+})
+
+test('many cheap units do not fill a bar by value', () => {
+  const overall = overallProgress([
+    need({ quantity: 2000, inHand: 2000, price: 1 }),
+    need({ quantity: 10, inHand: 0, price: 9800 }),
+  ])
+  // 2,000 of 2,010 units are in hand, and 2% of the value.
+  assert.equal(share(overall.units.delivered, overall.units.whole) > 0.99, true)
+  assert.equal(share(overall.parts.delivered, overall.parts.whole), 0.02)
+})
+
+test('with no price at all the overall bar counts units', () => {
+  const overall = overallProgress([need({ quantity: 10, inHand: 4, price: null })])
+  assert.equal(overall.by, 'units')
+  assert.deepEqual(overall.parts, { whole: 10, delivered: 4, inBuild: 0, called: 0, open: 6 })
+  assert.equal(overall.unpriced, 0)
+})
+
+test('a material that is bought is not in the bar by value', () => {
+  const overall = overallProgress([need({ quantity: 1000, buildable: false, inHand: 200, price: 2 })])
+  assert.equal(overall.by, 'units')
+  assert.equal(overall.parts.whole, 0)
 })
 
 test('a share is a fraction of the whole, and nothing of nothing is zero', () => {

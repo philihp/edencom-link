@@ -260,8 +260,65 @@
 }
 
 .needRow {
-  grid-template-columns: minmax(240px, 1.6fr) 72px 72px 110px minmax(160px, 1.2fr) 72px 110px;
-  min-width: 900px;
+  grid-template-columns: minmax(240px, 1.6fr) 72px 72px 110px minmax(160px, 1.2fr) 76px 72px 110px;
+  min-width: 980px;
+}
+
+/* A need and the freelance jobs that fill it. Inside a group every row keeps
+   its line; only the last row of the last group has none. */
+.needGroup .row:last-child {
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.needGroup:last-child .row:last-child {
+  border-bottom: 0;
+}
+
+.linkedRow {
+  grid-template-columns: minmax(240px, 1fr) 170px 170px 96px;
+  min-width: 980px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  padding-left: 46px;
+  font-size: 12px;
+  background: var(--paper);
+}
+
+.linkedName {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.linkedAction {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.linkAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.linkAction button {
+  margin: 0;
+  padding: 1px 8px;
+  font-size: 11.5px;
+}
+
+.contributorRow {
+  grid-template-columns: minmax(220px, 1.2fr) minmax(260px, 2fr) 80px 110px 70px;
+  min-width: 820px;
+}
+
+.portrait {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
 }
 
 /* The name column gives way on a narrow screen, so the two numbers stay. */
@@ -366,8 +423,8 @@
 }
 
 .jobRow {
-  grid-template-columns: minmax(180px, 1.1fr) minmax(280px, 2.2fr) 170px 120px;
-  min-width: 780px;
+  grid-template-columns: minmax(180px, 1.1fr) minmax(280px, 2.2fr) 170px 120px 96px;
+  min-width: 880px;
 }
 
 /* ── Owner controls on the project page ──────────────────────────────── */
