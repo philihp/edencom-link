@@ -176,3 +176,60 @@ create table ledger_lab.character_order_over_time (
   valid_from timestamptz not null,
   valid_until timestamptz not null
 );
+
+-- Stage 4 (docs/ledger/stage-4.md "The copy"): the asset versions with no
+-- place and no name, the mining ledger, and the blueprint versions.
+create table ledger_lab.character_asset_version (
+  id bigint primary key,
+  registration_id uuid not null,
+  item_id bigint not null,
+  type_id bigint not null,
+  quantity bigint,
+  is_singleton boolean,
+  is_current boolean not null,
+  valid_from timestamptz not null,
+  valid_until timestamptz not null
+);
+
+create table ledger_lab.corp_asset_version (
+  id bigint primary key,
+  corporation_id bigint not null,
+  item_id bigint not null,
+  type_id bigint not null,
+  quantity bigint,
+  is_singleton boolean,
+  is_current boolean not null,
+  valid_from timestamptz not null,
+  valid_until timestamptz not null
+);
+
+create table ledger_lab.character_mining (
+  registration_id uuid not null,
+  date date not null,
+  solar_system_id bigint not null,
+  type_id bigint not null,
+  quantity bigint not null,
+  primary key (registration_id, date, solar_system_id, type_id)
+);
+
+create table ledger_lab.character_blueprint_over_time (
+  id bigint primary key,
+  registration_id uuid not null,
+  item_id bigint not null,
+  type_id bigint not null,
+  material_efficiency smallint,
+  is_current boolean not null,
+  valid_from timestamptz not null,
+  valid_until timestamptz not null
+);
+
+create table ledger_lab.corp_blueprint_over_time (
+  id bigint primary key,
+  corporation_id bigint not null,
+  item_id bigint not null,
+  type_id bigint not null,
+  material_efficiency smallint,
+  is_current boolean not null,
+  valid_from timestamptz not null,
+  valid_until timestamptz not null
+);

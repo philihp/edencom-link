@@ -49,6 +49,17 @@
   color: var(--ink-faint);
 }
 
+/* A small marker on a nav item that is still in beta. */
+.beta {
+  margin-left: 2px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  vertical-align: super;
+}
+
 .sep {
   color: var(--line);
 }

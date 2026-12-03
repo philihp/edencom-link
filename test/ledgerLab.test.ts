@@ -7,7 +7,7 @@ import { test } from 'node:test'
 
 import { csvCell, csvRows } from '../src/ledger/labCsv.ts'
 import { assertLocal, isLocalUrl } from '../src/ledger/labGuard.ts'
-import { DIVISIONS, TABLES, keysetAfter, loadScript, partitionsOf } from '../src/ledger/labSpec.ts'
+import { DIVISIONS, TABLES, keysetAfter, loadScript, pagesOf, partitionsOf } from '../src/ledger/labSpec.ts'
 import { SOURCE_SHAPES, shapeOf, stage2Url } from '../src/ledger/labStage2.ts'
 
 test('the guard accepts a database on this computer', () => {
@@ -110,4 +110,29 @@ test('the stage 2 lab refuses a database that is not local or not named ledger_'
     stage2Url('postgresql://postgres@127.0.0.1:54322/ledger_stage2'),
     'postgresql://postgres@127.0.0.1:54322/ledger_stage2'
   )
+})
+
+test('a keyset on three keys nests the or filter', () => {
+  assert.deepEqual(
+    keysetAfter(['date', 'solar_system_id', 'type_id'], { date: '2026-11-01', solar_system_id: 3, type_id: 34 }),
+    {
+      or: 'date.gt.2026-11-01,and(date.eq.2026-11-01,or(solar_system_id.gt.3,and(solar_system_id.eq.3,type_id.gt.34)))',
+    }
+  )
+})
+
+test('the dry run counts a full last page and the empty page after it', () => {
+  assert.equal(pagesOf(0), 1)
+  assert.equal(pagesOf(999), 1)
+  assert.equal(pagesOf(1000), 2)
+  assert.equal(pagesOf(2500), 3)
+})
+
+test('the stage 4 asset tables copy no place and no name', () => {
+  const assets = TABLES.filter((spec) => spec.table.endsWith('_asset_version'))
+  assert.equal(assets.length, 2)
+  assets.forEach((spec) => {
+    assert.ok(spec.columns !== 'raw')
+    ;['location_id', 'location_flag', 'location_type', 'name'].forEach((c) => assert.ok(!spec.columns.includes(c), c))
+  })
 })
