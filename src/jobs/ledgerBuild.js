@@ -50,9 +50,10 @@ const PAUSE_MS = 200
 const PROBES_PER_CALL = 200
 const IDS_PER_CALL = 200
 const LINES_PER_BATCH = 1000
-// The lab count of 2026-12-02 (165 rows) plus 20% (docs/ledger/measurements.md
-// "Stage 5"). Above it the job writes nothing and reports (I-14).
-export const DEFAULT_BUDGET = 198
+// The lab count of rule version 2 (972 rows, 2026-12-03) plus 20%
+// (docs/ledger/measurements.md "Stage 5, rule version 2"). Above it the job
+// writes nothing and reports (I-14).
+export const DEFAULT_BUDGET = 1167
 
 const db = sudoSupabase
 
