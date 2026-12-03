@@ -6,14 +6,20 @@ import test from 'node:test'
 
 import {
   accessNotice,
+  canLink,
   corporationAccess,
+  deliveredByType,
+  deliveredUnits,
   lastPullAt,
   notLinkedReason,
   notLinkedRows,
   notLinkedText,
+  oneTypeOf,
+  targetUnits,
   unitsOf,
   type Beat,
   type FreelanceJob,
+  type JobLinks,
 } from '../src/app/industry/project/freelance.ts'
 
 const job = (over: Partial<FreelanceJob> = {}): FreelanceJob => ({
@@ -84,11 +90,11 @@ test('each reason reads as a sentence that names the type', () => {
   assert.match(notLinkedText({ kind: 'not-delivery', method: 'MineOre' }, null), /MineOre/)
 })
 
-test('the list holds the active jobs only, the ones that can be linked first', () => {
+test('the list holds the active jobs, the ones that can be linked first', () => {
   const rows = notLinkedRows(
     [
       job({ jobId: 'z', name: 'Zydrine buyback', itemTypeIds: [39] }),
-      job({ jobId: 'done', name: 'Finished plates', state: 'Completed' }),
+      job({ jobId: 'done', name: 'Finished plates', state: 'Completed', progressCurrent: 0 }),
       job({ jobId: 'p', name: 'plates' }),
       job({ jobId: 'g', name: 'Any ore', itemTypeIds: [], itemGroupIds: [457] }),
     ],
@@ -98,6 +104,84 @@ test('the list holds the active jobs only, the ones that can be linked first', (
     rows.map((r) => r.job.jobId),
     ['p', 'g', 'z']
   )
+})
+
+// ── Links ───────────────────────────────────────────────────────────────────
+
+const links = (over: Partial<JobLinks> = {}): JobLinks => ({
+  here: new Set(),
+  elsewhere: new Map(),
+  held: new Set(),
+  ...over,
+})
+
+test('a job that this project holds is not in the list', () => {
+  const rows = notLinkedRows(
+    [job({ jobId: 'a' }), job({ jobId: 'b', name: 'second' })],
+    NEEDS,
+    links({ here: new Set(['a']) })
+  )
+  assert.deepEqual(
+    rows.map((r) => r.job.jobId),
+    ['b']
+  )
+})
+
+test('a job that another project of the viewer holds says which one', () => {
+  const where = links({ elsewhere: new Map([['a', { projectId: 'p2', projectName: 'Second Sotiyo' }]]) })
+  const reason = notLinkedReason(job(), NEEDS, where)
+  assert.deepEqual(reason, { kind: 'elsewhere', typeId: 21017, projectId: 'p2', projectName: 'Second Sotiyo' })
+  assert.match(notLinkedText(reason, 'Capital Armor Plates'), /Second Sotiyo/)
+})
+
+test('a job that the owner took off a project is held', () => {
+  assert.deepEqual(notLinkedReason(job(), NEEDS, links({ held: new Set(['a']) })), { kind: 'held', typeId: 21017 })
+})
+
+test('a job that is not active is listed only when a link would count units', () => {
+  const closed = job({ jobId: 'c', state: 'Expired', progressCurrent: 40 })
+  const empty = job({ jobId: 'e', state: 'Expired', progressCurrent: 0 })
+  const other = job({ jobId: 'o', state: 'Expired', progressCurrent: 40, itemTypeIds: [34] })
+  const rows = notLinkedRows([closed, empty, other], NEEDS)
+  assert.deepEqual(
+    rows.map((r) => [r.job.jobId, r.reason.kind]),
+    [['c', 'closed']]
+  )
+})
+
+test('only a job for one type on the bill can be linked by hand', () => {
+  assert.equal(canLink({ kind: 'need', typeId: 1 }), true)
+  assert.equal(canLink({ kind: 'held', typeId: 1 }), true)
+  assert.equal(canLink({ kind: 'closed', typeId: 1 }), true)
+  assert.equal(canLink({ kind: 'elsewhere', typeId: 1, projectId: 'p', projectName: 'n' }), true)
+  assert.equal(canLink({ kind: 'no-need', typeId: 1 }), false)
+  assert.equal(canLink({ kind: 'item-group' }), false)
+  assert.equal(canLink({ kind: 'no-detail' }), false)
+})
+
+test('the one type of a job is named only for a delivery of exactly one type', () => {
+  assert.equal(oneTypeOf(job()), 21017)
+  assert.equal(oneTypeOf(job({ itemTypeIds: [21017, 21019] })), null)
+  assert.equal(oneTypeOf(job({ itemGroupIds: [457] })), null)
+  assert.equal(oneTypeOf(job({ method: null })), null)
+})
+
+test('the units of a job, and its target, follow the multiplier', () => {
+  assert.equal(deliveredUnits(job({ progressCurrent: 120, submissionMultiplier: 2 })), 60)
+  assert.equal(targetUnits(job({ progressDesired: 500, submissionMultiplier: 2 })), 250)
+  assert.equal(targetUnits(job({ progressDesired: Number.MAX_SAFE_INTEGER })), null)
+})
+
+test('the delivered count of a need is the sum over its jobs', () => {
+  assert.deepEqual(
+    deliveredByType([
+      { typeId: 21017, source: 'auto', job: job({ progressCurrent: 120 }) },
+      { typeId: 21017, source: 'manual', job: job({ jobId: 'b', state: 'Expired', progressCurrent: 30 }) },
+      { typeId: 21019, source: 'auto', job: job({ jobId: 'c', progressCurrent: 8, submissionMultiplier: 2 }) },
+    ]),
+    { 21017: 150, 21019: 4 }
+  )
+  assert.deepEqual(deliveredByType([]), {})
 })
 
 // ── Access ──────────────────────────────────────────────────────────────────

@@ -3,7 +3,7 @@
 // take freelance jobs from, and the Jita split of each need. Every read is on
 // the caller's cookie session, so RLS decides what comes back.
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { ascend, filter, groupBy, map, sortWith, uniq } from 'ramda'
+import { ascend, chain, filter, forEach, groupBy, indexBy, map, sortWith, uniq } from 'ramda'
 
 import { sdeSupabase } from '@/utils/supabase/sde'
 
@@ -11,14 +11,19 @@ import { splitPrice } from '../lift'
 import { fetchGrantOverview } from '../../account/registrations/matrixData'
 import { fetchDirectorships } from '../../structure/directors'
 import type { Assumption } from './bill'
+import type { Participant } from './contributors'
 import {
   CORP_FREELANCE_SCOPE,
   corporationAccess,
+  deliveredByType,
   FREELANCE_JOB,
   type Beat,
   type CorporationAccess,
   type FreelanceJob,
+  type JobLinks,
+  type LinkedJob,
 } from './freelance'
+import type { ProgressPoint } from './timeline'
 
 export type ProjectStatus = 'open' | 'done'
 
@@ -120,6 +125,9 @@ export const loadOwnProjects = async (supabase: SupabaseClient, userId: string):
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export const isProjectId = (raw: string): boolean => UUID.test(raw)
+
+// A freelance job id is a uuid too.
+export const isJobId = (raw: string): boolean => UUID.test(raw)
 
 // One project of the caller's, or null: not a project id, not there, or not
 // the caller's. The three read the same from outside.
@@ -243,18 +251,276 @@ export const loadActiveFreelanceJobs = async (
   return map(toFreelanceJob, data ?? [])
 }
 
+// Jobs that are not active any more, took units in, and take a type of the
+// bill: the ones a link by hand can still count. RLS as above.
+const CLOSED_JOBS_LIMIT = 200
+
+export const loadClosedFreelanceJobs = async (
+  supabase: SupabaseClient,
+  corporationId: number,
+  typeIds: readonly number[]
+): Promise<FreelanceJob[]> => {
+  if (typeIds.length === 0) return []
+  const { data, error } = await supabase
+    .from('corp_freelance_job')
+    .select(FREELANCE_COLUMNS)
+    .eq('corporation_id', corporationId)
+    .neq('state', 'Active')
+    .gt('progress_current', 0)
+    .overlaps('item_type_ids', [...typeIds])
+    .order('last_modified', { ascending: false })
+    .limit(CLOSED_JOBS_LIMIT)
+    .returns<FreelanceRow[]>()
+  if (error) console.error(`[industry project] closed freelance jobs failed: ${error.message}`)
+  return map(toFreelanceJob, data ?? [])
+}
+
+// One job of a corporation, or null: not there, or not the caller's to read.
+export const loadCorporationJob = async (
+  supabase: SupabaseClient,
+  corporationId: number,
+  jobId: string
+): Promise<FreelanceJob | null> => {
+  const { data, error } = await supabase
+    .from('corp_freelance_job')
+    .select(FREELANCE_COLUMNS)
+    .eq('corporation_id', corporationId)
+    .eq('job_id', jobId)
+    .maybeSingle<FreelanceRow>()
+  if (error) console.error(`[industry project] freelance job failed: ${error.message}`)
+  return data ? toFreelanceJob(data) : null
+}
+
+// ── Links from a job to a need ─────────────────────────────────────────────
+
+const READ_PAGE = 1000
+const IN_CHUNK = 200
+
+type Page<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+
+// Every row a query matches, past PostgREST's row cap. `page(from, to)`
+// answers one range of the query, in a fixed order. A failed page ends the
+// read with what came before it.
+const readAll = async <T>(
+  label: string,
+  page: (from: number, to: number) => Page<T>,
+  from = 0,
+  acc: T[] = []
+): Promise<T[]> => {
+  const { data, error } = await page(from, from + READ_PAGE - 1)
+  if (error) {
+    console.error(`[industry project] ${label} failed: ${error.message}`)
+    return acc
+  }
+  forEach((row: T) => acc.push(row), data ?? [])
+  return (data ?? []).length < READ_PAGE ? acc : readAll(label, page, from + READ_PAGE, acc)
+}
+
+const chunksOf = <T>(size: number, items: readonly T[]): T[][] =>
+  items.length === 0 ? [] : [items.slice(0, size), ...chunksOf(size, items.slice(size))]
+
+type BindingRow = { job_id: string; project_id: string; type_id: number | string; source: 'auto' | 'manual' }
+
+// Every link of the caller's projects (RLS: the projects the caller owns).
+const loadOwnBindings = (supabase: SupabaseClient): Promise<BindingRow[]> =>
+  readAll<BindingRow>('links', (from, to) =>
+    supabase
+      .from('industry_project_binding')
+      .select('job_id, project_id, type_id, source')
+      .order('job_id')
+      .range(from, to)
+      .returns<BindingRow[]>()
+  )
+
+const loadJobsById = async (supabase: SupabaseClient, jobIds: readonly string[]): Promise<FreelanceJob[]> => {
+  const pages = await Promise.all(
+    map(
+      (ids) =>
+        supabase.from('corp_freelance_job').select(FREELANCE_COLUMNS).in('job_id', ids).returns<FreelanceRow[]>(),
+      chunksOf(IN_CHUNK, uniq(jobIds))
+    )
+  )
+  return map(
+    toFreelanceJob,
+    chain(({ data, error }) => {
+      if (error) console.error(`[industry project] linked jobs failed: ${error.message}`)
+      return data ?? []
+    }, pages)
+  )
+}
+
+const linkedJobs = (bindings: readonly BindingRow[], jobs: readonly FreelanceJob[]): LinkedJob[] => {
+  const byId = indexBy((j: FreelanceJob) => j.jobId, [...jobs])
+  return chain(
+    (b: BindingRow): LinkedJob[] =>
+      byId[b.job_id] ? [{ typeId: Number(b.type_id), source: b.source, job: byId[b.job_id] }] : [],
+    [...bindings]
+  )
+}
+
+const byJobName = sortWith<LinkedJob>([ascend((l) => l.job.name.toLowerCase()), ascend((l) => l.job.jobId)])
+
+export type ProjectLinks = {
+  // The jobs this project holds, with the need each fills.
+  linked: LinkedJob[]
+  // What the "not linked" list needs to know about the other jobs.
+  links: JobLinks
+}
+
+type HoldRow = { job_id: string }
+type ProjectNameRow = { id: string; name: string }
+
+// The links of one project of the caller's, and where the corporation's
+// other jobs stand: held by another project of the caller, or taken off by
+// hand.
+export const loadProjectLinks = async (
+  supabase: SupabaseClient,
+  userId: string,
+  projectId: string
+): Promise<ProjectLinks> => {
+  const [bindings, holds, projects] = await Promise.all([
+    loadOwnBindings(supabase),
+    supabase.from('industry_project_binding_hold').select('job_id').returns<HoldRow[]>(),
+    supabase.from('industry_project').select('id, name').eq('user_id', userId).returns<ProjectNameRow[]>(),
+  ])
+  const here = filter((b: BindingRow) => b.project_id === projectId, bindings)
+  const jobs = await loadJobsById(
+    supabase,
+    map((b) => b.job_id, here)
+  )
+  const names = Object.fromEntries(map((p): [string, string] => [p.id, p.name], projects.data ?? []))
+  return {
+    linked: byJobName(linkedJobs(here, jobs)),
+    links: {
+      here: new Set(map((b) => b.job_id, here)),
+      elsewhere: new Map(
+        map(
+          (b: BindingRow): [string, { projectId: string; projectName: string }] => [
+            b.job_id,
+            { projectId: b.project_id, projectName: names[b.project_id] ?? 'another project' },
+          ],
+          filter((b: BindingRow) => b.project_id !== projectId, bindings)
+        )
+      ),
+      held: new Set(map((h) => h.job_id, holds.data ?? [])),
+    },
+  }
+}
+
+// The units delivered to each need of each of the caller's projects, for the
+// tiles of the list page: project id → type id → units.
+export const loadDeliveredByProject = async (
+  supabase: SupabaseClient
+): Promise<Record<string, Record<number, number>>> => {
+  const bindings = await loadOwnBindings(supabase)
+  const jobs = await loadJobsById(
+    supabase,
+    map((b) => b.job_id, bindings)
+  )
+  return map(
+    (group: BindingRow[] | undefined) => deliveredByType(linkedJobs(group ?? [], jobs)),
+    groupBy((b: BindingRow) => b.project_id, bindings)
+  ) as Record<string, Record<number, number>>
+}
+
+type ParticipantRow = {
+  job_id: string
+  character_id: number | string
+  name: string
+  state: string
+  contributed: number | string
+}
+
+// Who signed up for these jobs and what each delivered. Empty for jobs that
+// only the public listing read: it gives no names.
+export const loadParticipants = async (supabase: SupabaseClient, jobIds: readonly string[]): Promise<Participant[]> => {
+  const rows = await Promise.all(
+    map(
+      (ids) =>
+        readAll<ParticipantRow>('participants', (from, to) =>
+          supabase
+            .from('corp_freelance_job_participant')
+            .select('job_id, character_id, name, state, contributed')
+            .in('job_id', ids)
+            .order('job_id')
+            .order('character_id')
+            .range(from, to)
+            .returns<ParticipantRow[]>()
+        ),
+      chunksOf(IN_CHUNK, uniq(jobIds))
+    )
+  )
+  return map(
+    (r: ParticipantRow): Participant => ({
+      jobId: r.job_id,
+      characterId: Number(r.character_id),
+      name: r.name,
+      state: r.state,
+      contributed: Number(r.contributed),
+    }),
+    chain((page: ParticipantRow[]) => page, rows)
+  )
+}
+
+type ProgressRow = { job_id: string; modified_at: string; progress_current: number | string }
+
+// The progress history of these jobs (corp_freelance_job_progress), for the
+// value timeline.
+export const loadProgressHistory = async (
+  supabase: SupabaseClient,
+  jobIds: readonly string[]
+): Promise<ProgressPoint[]> => {
+  const rows = await Promise.all(
+    map(
+      (ids) =>
+        readAll<ProgressRow>('progress history', (from, to) =>
+          supabase
+            .from('corp_freelance_job_progress')
+            .select('job_id, modified_at, progress_current')
+            .in('job_id', ids)
+            .order('modified_at')
+            .order('job_id')
+            .range(from, to)
+            .returns<ProgressRow[]>()
+        ),
+      chunksOf(IN_CHUNK, uniq(jobIds))
+    )
+  )
+  return chain(
+    (r: ProgressRow): ProgressPoint[] => {
+      const at = Date.parse(r.modified_at)
+      return Number.isFinite(at) ? [{ jobId: r.job_id, at, progress: Number(r.progress_current) }] : []
+    },
+    chain((page: ProgressRow[]) => page, rows)
+  )
+}
+
 // ── Access to a corporation's freelance jobs ───────────────────────────────
 
-export type OwnCharacter = { registrationId: string; name: string; corporationId: number | null }
+export type OwnCharacter = {
+  registrationId: string
+  characterId: number
+  name: string
+  corporationId: number | null
+}
 
-type RegistrationRow = { id: string; name: string | null; corporation_id: number | string | null }
+type RegistrationRow = {
+  id: string
+  character_id: number | string
+  name: string | null
+  corporation_id: number | string | null
+}
 
 // The caller's characters (RLS: own rows only).
 export const loadOwnCharacters = async (supabase: SupabaseClient): Promise<OwnCharacter[]> => {
-  const { data } = await supabase.from('registration').select('id, name, corporation_id').returns<RegistrationRow[]>()
+  const { data } = await supabase
+    .from('registration')
+    .select('id, character_id, name, corporation_id')
+    .returns<RegistrationRow[]>()
   return map(
     (r): OwnCharacter => ({
       registrationId: r.id,
+      characterId: Number(r.character_id),
       name: r.name ?? 'a character',
       corporationId: r.corporation_id == null ? null : Number(r.corporation_id),
     }),

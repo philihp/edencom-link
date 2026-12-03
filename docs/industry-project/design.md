@@ -310,9 +310,13 @@ that has no binding and no hold:
 
 1. Take the open projects of that corporation that have a need for the
    job's type, oldest `created_at` first.
-2. Bind to the first one whose need is **not yet covered**: the sum of
-   `progress_desired` of the jobs already bound to the need is less than
-   the need's quantity.
+2. Bind to the first one whose need is **not yet covered**: what the
+   jobs already bound to the need promise is less than the need's
+   quantity. An active job promises its target (`progress_desired`); a
+   job that is not active any more (finished, expired) promises only what
+   it took in. So a job that expired short frees the rest of its need for
+   the next job. Counts are in units: progress divided by
+   `submission_multiplier`.
 3. If every such need is covered, bind to nothing. The job shows in the
    project's "not linked" list for a manual choice.
 
@@ -324,18 +328,24 @@ bound by the function; the owner can bind it by hand.
 Rule 2 is what sends a second "Capital Armor Plates" job to the second
 project. Without it, every job of a type goes to the oldest project.
 
-**By hand.** The owner clicks a need and picks from the corporation's
-jobs: jobs of the need's type first, then the rest. A job bound elsewhere
-shows "linked to *project* · *component*" and offers "move here". Unbind
-writes the hold row, so the auto-bind does not put the job back. Bind
-again by hand removes the hold.
+**By hand.** As built (stage 4): the "not linked" list of the project
+page has a "link" button on each job that takes one type of the bill. A
+job that another project of the owner holds says so and offers "move
+here". A job that is not active any more is listed when it took units in,
+so its deliveries can still be counted. Each linked job, under its
+component, has "take off". Take off writes the hold row, so the auto-bind
+does not put the job back. A link by hand removes the hold. The table's
+write check holds the rule in the database: a link by a person must be a
+job of the project's corporation that takes exactly the need's type, and
+it is signed `manual` by the writer.
 
 When a project is deleted, its bindings go with it and the next auto-bind
 run can give the jobs to the next project. When a project is marked done,
 its bindings stay.
 
 Tests: `test/sql/industry_project_autobind.sql` (oldest first, covered
-needs skipped, held jobs skipped, one project per job under a race).
+needs skipped, held and unlinkable jobs skipped, an expired short job
+frees its need, who can read and write a link, the progress history).
 
 ## 6. Contributions
 
@@ -372,24 +382,69 @@ pull, so it needs nothing from the contributor.
 
 ### Overall progress
 
-The large bar at the top of a project (addition 11) counts **units** (the
-owner's rule, 2026-12-01), over the components that pilots build (the
-needs with `buildable`). A material that is bought (Marines, Janitor) is
-not in the bar **(Q 13)**; it has its row in the component list.
+The large bar at the top of a project (addition 11) is **weighted by
+value** (the owner's rule, 2026-12-03, which replaces "the bar counts
+units" of 2026-12-01): each unit counts for the Jita split of its type
+today, `P(T)`. So 2,000 cheap units do not fill the bar while the costly
+components are open. It holds the components that pilots build (the needs
+with `buildable`). A material that is bought (Marines, Janitor) is not in
+the bar **(Q 13)**; it has its row in the component list.
 
 ```
-whole      = Σ R(T)
-delivered  = Σ min(H(T), R(T))                 H = in hand, above
-in build   = Σ (Σ locked of T)
-called     = Σ min(Σ tentative of T, open(T))
+whole      = Σ R(T) × P(T)
+delivered  = Σ min(H(T), R(T)) × P(T)          H = in hand, above
+in build   = Σ (Σ locked of T) × P(T)
+called     = Σ min(Σ tentative of T, open(T)) × P(T)
 open       = whole − delivered − in build − called
 ```
 
 The bar has these four parts, in this order, in the colours of the
 component bars. The headline is `delivered / whole` as a percent, with
-"1,237 of 2,160 units" beside it. The legend gives the units and the
-percent of each part. A pilot also sees "yours": the units that the
-account's characters delivered, and their share of what is delivered.
+"48.9 bISK of 73.4 bISK delivered, by value at Jita split" and the units
+("568 of 704 units") beside it. The legend gives the ISK and the percent
+of each part. The component bars stay in units. A pilot also sees
+"yours": the units that the account's characters delivered, and their
+share of what is delivered.
+
+A component with no price cannot be weighted: it is left out of the bar,
+and the page says how many are. When no component has a price, the bar
+counts units, so it is never empty for that reason. The tile of a project
+on the list page shows the same bar.
+
+### Timeline
+
+Below the number tiles, a chart shows how the delivered value grew (the
+owner's rule, 2026-12-03): the `delivered` of the bar above at each
+moment, as a step line. The top of the chart is `whole`, so the height of
+the line is the bar at that moment and its last point is the bar now.
+The line starts at zero on the day the project was made.
+
+The source is the progress history of the linked jobs:
+
+```sql
+corp_freelance_job_progress (
+  job_id uuid references corp_freelance_job, modified_at timestamptz,
+  corporation_id bigint, progress_current bigint, observed_at timestamptz,
+  primary key (job_id, modified_at)
+)
+```
+
+A trigger on `corp_freelance_job` writes one row each time a write moves
+`progress_current`, in the same transaction, so a pull cannot store a new
+progress and lose its point. `modified_at` is the job's `last_modified`,
+so the time of a delivery is right to within one pull (one hour).
+Append-only; the same readers as the jobs. The migration seeds one point
+for each job that had progress, so what was delivered before it shows as
+one step.
+
+Every point uses **today's** prices, as the bar does. So the line shows
+deliveries and never a price change, and its end always meets the bar. A
+job that is linked later brings its whole history with it. There is no
+history per pilot: the participant rows keep only the current count.
+
+Pure module `src/app/industry/project/timeline.ts` (the sweep, the frame,
+the step path), tested; the chart is `valueTimelineChart.tsx`, with the
+marks of the lift chart.
 
 ### Prices
 
@@ -409,8 +464,8 @@ Prices are today's, read at page load; nothing is stored. A type with no
 bid and no ask shows "no price" and adds nothing to the totals, and the
 page says how many types have no price.
 
-Pure module `src/app/industry/project/progress.ts` (the bar's parts, the
-cost to buy), tested.
+Pure module `src/app/industry/project/progress.ts` (the bar's parts by
+units and by value, the cost to buy), tested.
 
 ## 7. Calls and build checks
 
@@ -655,14 +710,15 @@ the `/industry` header strip and `industry.module.css`.
 - **Identity strip**: name, blueprint, ME, the structure assumption,
   the corporation, Share, Refresh, freshness.
 - **Overall progress** (addition 11): directly below the strip, the large
-  four-part bar of section 6 in units, the percent delivered as the
-  headline, the legend with the units and the percent of each part, and
+  four-part bar of section 6 weighted by value, the percent delivered as
+  the headline, the legend with the ISK and the percent of each part, and
   the cost to buy what nobody builds at Jita split. At the right
   of the bar is the **image of the product** (addition 12): `TypeIcon`
   with `prefer="render"`, about 112 px, so a hull or a structure shows as
   its render and any other product falls back to its icon.
-- **Totals**: units delivered, in build, open, freelance jobs linked,
+- **Totals**: value delivered, units delivered, freelance jobs linked,
   contributors, value of the bill; for a pilot, "yours".
+- **Timeline**: the delivered value over time (section 6, "Timeline").
 - **Components**: one row per need. At the left, the component's icon
   (`TypeIcon`, addition 12). Then name, required, the Jita split price of
   one unit, the bound jobs
@@ -792,10 +848,12 @@ Each is one PR. Each leaves the site working.
    each with what stage 4 will do with it (one type on the bill: can be
    linked; an item group, several types, not a delivery, a type that is
    not on the bill: the reason).
-4. **Binding and contributions.** The binding tables, the auto-bind
-   function and its SQL test, the bind dialog, progress on each need, the
-   contributor list with portraits, the overall bar (delivered and open
-   parts).
+4. **Binding and contributions.** Built: the binding tables, the
+   auto-bind function and its SQL test, link, move and take off by hand,
+   progress on each need, the contributor list with portraits, the
+   overall bar weighted by value (delivered and open parts), and the
+   value timeline with its progress history (the owner's two rules of
+   2026-12-03; the history was a "later" item of stage 8).
 5. **Stock.** `industry_project_stock`, the reconcile function and its SQL
    test, the owner's stock panel with allocate, release and move, `H` in
    the bars.
@@ -805,8 +863,8 @@ Each is one PR. Each leaves the site working.
    and called parts of each bar and of the overall bar, pushed-out calls,
    builds from the pilot's characters and altcorps.
 8. **Later, if wanted.** `character-freelance-jobs` for the pilot-side
-   sign-up check; a progress history for a burn-up chart; a real structure
-   in place of the fixed assumption; GraphQL and MCP read surfaces.
+   sign-up check; a real structure in place of the fixed assumption;
+   GraphQL and MCP read surfaces.
 
 `industry_project` and `industry_project_need`:
 
@@ -874,9 +932,12 @@ The owner answered all of these on 2026-11-30 and 2026-12-01.
 11. **Stock on hand.** Settled by question 14: no typed "in hand" number.
     The owner allocates real stacks to the project, and those count.
 12. **Corp projects.** Answered: left out. Freelance jobs only.
-13. **Overall bar.** Answered: the bar counts units, and the Jita split
-    price of each component is shown near it. The bar counts only the
-    components that pilots build; Marines and Janitor are not in it.
+13. **Overall bar.** Answered (2026-12-01): the bar counts units, and
+    the Jita split price of each component is shown near it. The bar
+    counts only the components that pilots build; Marines and Janitor are
+    not in it. **Changed (philihp, 2026-12-03):** the overall progress is
+    weighted by the value of the items, and a timeline shows the growth
+    of that value. The weight is today's Jita split.
 14. **Stock.** Answered (philihp, 2026-12-01): stock is allocated to one
     project, stack by stack, with its place remembered. Units that a pilot
     delivered to a freelance job are credited to that job, so the site

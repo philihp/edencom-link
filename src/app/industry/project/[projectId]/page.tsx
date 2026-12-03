@@ -10,16 +10,22 @@ import {
   corporationLabel,
   corporationNames,
   loadActiveFreelanceJobs,
+  loadClosedFreelanceJobs,
   loadFreelanceAccess,
   loadJitaSplit,
+  loadOwnCharacters,
   loadOwnProject,
+  loadParticipants,
+  loadProgressHistory,
+  loadProjectLinks,
 } from '../load'
 import { ProjectView } from './projectView'
 
 // /industry/project/[projectId] — one group build (docs/industry-project/
-// design.md section 10). Stage 3 of the design: the owner's page only. The
-// page loads the stored bill, the names, today's Jita split, and, for a
-// project with a corporation, that corporation's active freelance jobs and
+// design.md section 10). Stage 4 of the design: the owner's page only. The
+// page loads the stored bill, the names, today's Jita split, the freelance
+// jobs that the project holds with their participants and progress history,
+// and, for a project with a corporation, that corporation's other jobs and
 // what the last pulls say about our access; projectView draws them.
 
 type ProjectParams = {
@@ -43,13 +49,21 @@ const ProjectPage = async ({ params }: ProjectParams) => {
 
   const typeIds = map((n) => n.typeId, project.needs)
   const corporationId = project.corporationId
-  const [prices, corpNames, jobs, access] = await Promise.all([
+  const [prices, corpNames, active, closed, access, links, characters] = await Promise.all([
     loadJitaSplit(typeIds),
     corporationNames(supabase, corporationId == null ? [] : [corporationId]),
     corporationId == null ? [] : loadActiveFreelanceJobs(supabase, corporationId),
+    corporationId == null ? [] : loadClosedFreelanceJobs(supabase, corporationId, typeIds),
     loadFreelanceAccess(supabase, user.id, corporationId == null ? [] : [corporationId]),
+    loadProjectLinks(supabase, user.id, project.id),
+    loadOwnCharacters(supabase),
   ])
-  const rows = notLinkedRows(jobs, new Set(typeIds))
+  const linkedJobIds = map((l) => l.job.jobId, links.linked)
+  const [participants, history] = await Promise.all([
+    loadParticipants(supabase, linkedJobIds),
+    loadProgressHistory(supabase, linkedJobIds),
+  ])
+  const rows = notLinkedRows([...active, ...closed], new Set(typeIds), links.links)
   // The types the listed jobs take, so a job for a type that is not on the
   // bill still reads by name.
   const jobTypeIds = chain((r) => r.job.itemTypeIds, rows)
@@ -63,6 +77,11 @@ const ProjectPage = async ({ params }: ProjectParams) => {
       prices={prices}
       corporationName={corporationName}
       isOwner
+      linked={links.linked}
+      participants={participants}
+      history={history}
+      ownCharacterIds={map((c) => c.characterId, characters)}
+      now={Date.now()}
       freelance={
         corporationId == null || corporationName == null
           ? null

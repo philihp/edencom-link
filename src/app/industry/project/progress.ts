@@ -1,6 +1,6 @@
 // Progress of an industry project (docs/industry-project/design.md section 6):
-// the four parts of a bar, the overall bar in units, and what the open units
-// cost to buy at Jita split.
+// the four parts of a bar, the overall bar weighted by value, and what the
+// open units cost to buy at Jita split.
 //
 // A need is in four parts, in this order: delivered (in hand), in build
 // (locked by a build that ESI shows), called (a pilot said they will build
@@ -49,10 +49,48 @@ const addParts = (a: Parts, b: Parts): Parts => ({
 
 const isBuildable = (n: NeedCounts): boolean => n.buildable
 
-// The overall bar: units, over the components that pilots build. A material
-// that is bought is not in it.
+// The components that pilots build, in units. A material that is bought is
+// not in it.
 export const overallParts = (needs: readonly NeedCounts[]): Parts =>
   reduce(addParts, NOTHING, map(needParts, filter(isBuildable, needs)))
+
+const scale = (parts: Parts, by: number): Parts => ({
+  whole: parts.whole * by,
+  delivered: parts.delivered * by,
+  inBuild: parts.inBuild * by,
+  called: parts.called * by,
+  open: parts.open * by,
+})
+
+// One need in ISK: each unit counts for the Jita split of its type. A need
+// with no price counts for nothing.
+const valueParts = (n: NeedCounts): Parts => scale(needParts(n), n.price ?? 0)
+
+const hasNoPrice = (n: NeedCounts): boolean => n.price == null
+
+export type Overall = {
+  // 'value': `parts` are ISK, each unit weighted by the Jita split of its
+  // type. 'units': no component has a price, so `parts` are the units.
+  by: 'value' | 'units'
+  parts: Parts
+  // The same components in units, for the line below the headline.
+  units: Parts
+  // Components with no price. A bar by value leaves them out.
+  unpriced: number
+}
+
+// The overall bar of a project (the owner's rule, 2026-12-03): the components
+// that pilots build, each unit weighted by its value. So 2,000 cheap units
+// do not fill the bar while the costly ones are open. When no component has
+// a price the bar falls back to units, so it is never empty for that reason.
+export const overallProgress = (needs: readonly NeedCounts[]): Overall => {
+  const built = filter(isBuildable, needs)
+  const value = reduce(addParts, NOTHING, map(valueParts, built))
+  const units = overallParts(needs)
+  return value.whole > 0
+    ? { by: 'value', parts: value, units, unpriced: filter(hasNoPrice, built).length }
+    : { by: 'units', parts: units, units, unpriced: 0 }
+}
 
 // A part as a fraction of the whole, for a bar segment and a legend.
 export const share = (part: number, whole: number): number => (whole > 0 ? part / whole : 0)
