@@ -6,7 +6,8 @@
 //   pnpm run ledger-build -- --user <uuid> [--budget N]     write a new run, then check it
 //   pnpm run ledger-build -- --activate <run id>            make a checked run the active run
 //
-// The run kind of stage 5 is `receivable` (src/ledger/receivable.ts). A build
+// The run kind of stage 5 is `receivable`: the contract-sale rule of
+// src/ledger/receivable.ts (customer deposits, advance sales, gifts). A build
 // is not incremental: it reads all of the group's zero-price contracts and
 // its player donations, folds them in event order, and writes a NEW run with
 // status `building`. ledger_run_check() then checks it in the database and
@@ -29,12 +30,12 @@ import { batchesOf, build, entryRow, fitsBudget, lineRow } from '../ledger/build
 import { formatCents } from '../ledger/money.ts'
 import {
   RULE_VERSION,
-  WRITE_OFF_DAYS,
+  DEPOSIT_DAYS,
   groupOf,
-  mayBeReceivable,
+  mayBeZeroPriceSale,
   priceProbes,
-  receivableCheck,
-  receivables,
+  contractSales,
+  depositCheck,
   toContract,
   toDonation,
   totalsOf,
@@ -175,10 +176,10 @@ const readItems = async (owner, contractIds) =>
     )
   )
 
-// The contracts that can open a receivable, with their status and items.
+// The zero-price contracts to an outsider, with their status and items.
 const readContracts = async (g, group) => {
   const perOwner = await inTurn(ownerSides(g), async (owner) => {
-    const facts = (await readContractFacts(owner)).filter(mayBeReceivable(group))
+    const facts = (await readContractFacts(owner)).filter(mayBeZeroPriceSale(group))
     const ids = map((r) => r.contract_id, facts)
     const status = new Map(map((s) => [Number(s.contract_id), s.status], await readStatuses(owner, ids)))
     const finished = facts.filter((r) => status.get(Number(r.contract_id)) === 'finished')
@@ -231,7 +232,7 @@ const readDonations = async (g) => {
 }
 
 // asOf: the newest journal row of the group, so that a rebuild of the same
-// sources writes off the same receivables (I-6).
+// sources releases the same deposits (I-6).
 const readAsOf = async (g) => {
   const newest = await inTurn(ownerSides(g), async (owner) =>
     rowsOf(
@@ -341,9 +342,9 @@ export const runLedgerBuild = async ({ userId, dryRun = false, budget = DEFAULT_
   const donations = await readDonations(g)
   const asOf = await readAsOf(g)
   const prices = await readPrices(priceProbes(group, contracts))
-  const result = receivables({ group, contracts, donations, prices, asOf })
+  const result = contractSales({ group, contracts, donations, prices, asOf, depositDays: DEPOSIT_DAYS })
   const built = build(result.entries)
-  const check = receivableCheck(result.entries, result.open)
+  const check = depositCheck(result.entries, result.open)
   const report = {
     group: { characters: g.registrationIds.length, corporations: g.corporationIds.length },
     read: { contracts: contracts.length, donations: donations.length, priceProbes: prices.at.size },
@@ -351,8 +352,8 @@ export const runLedgerBuild = async ({ userId, dryRun = false, budget = DEFAULT_
     counts: built.counts,
     budget,
     memos: built.memos,
-    totals: totalsOf(result.entries, result.open),
-    checks: { I4: built.unbalanced === 0, I12: built.equation, receivable: check },
+    totals: totalsOf(result),
+    checks: { I4: built.unbalanced === 0, I12: built.equation, deposit: check },
     checksum: built.checksum,
   }
   if (dryRun) {
@@ -371,7 +372,7 @@ export const runLedgerBuild = async ({ userId, dryRun = false, budget = DEFAULT_
     newest_contract_id: contracts.reduce((m, c) => Math.max(m, c.contractId), 0),
     newest_donation_at: donations.reduce((m, d) => (d.date > m ? d.date : m), ''),
   }
-  const runId = await insertRun(userId, { as_of: marks.as_of, write_off_days: WRITE_OFF_DAYS }, built, marks)
+  const runId = await insertRun(userId, { as_of: marks.as_of, deposit_days: DEPOSIT_DAYS }, built, marks)
   await inTurn(batchesOf(built.entries, LINES_PER_BATCH), (batch) => writeBatch(runId, batch))
   const checks = rowsOf(await db.rpc('ledger_run_check', { p_run_id: runId }), 'ledger_run_check')
   const after = await sourceCounts(g)

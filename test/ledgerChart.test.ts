@@ -5,12 +5,15 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { filter, map, pluck, uniq } from 'ramda'
+import { filter, map, pluck, sortBy, uniq } from 'ramda'
 
 import { ACCOUNTS, REF_TYPES, SUSPENSE, otherAccount } from '../src/ledger/chart.ts'
 
 const migration = readdirSync('supabase/migrations').find((name) => name.endsWith('_ledger_cash.sql'))
 const migrationText = readFileSync(`supabase/migrations/${migration}`, 'utf8')
+// Stage 5 (rule version 2) adds 2200 Customer deposits in its own migration.
+const stage5 = readdirSync('supabase/migrations').find((name) => name.endsWith('_ledger_deposits.sql'))
+const stage5Text = readFileSync(`supabase/migrations/${stage5}`, 'utf8')
 const schemaText = readFileSync('schema.sql', 'utf8')
 
 // The SQL between `-- @<marker>` and the next `-- @end`.
@@ -39,8 +42,15 @@ const tuples = (sql: string): (string | boolean | null)[][] =>
 const accountRows = map((a) => [a.code, a.name, a.kind, a.parent], ACCOUNTS)
 const refTypeRows = map((r) => [r.refType, r.accountIn, r.accountOut, r.transfer, r.verified, r.note], REF_TYPES)
 
-test('the migration seeds exactly the chart of chart.ts', () => {
-  assert.deepEqual(tuples(block(migrationText, 'ledger_account_seed')), accountRows)
+test('the migrations seed exactly the chart of chart.ts', () => {
+  const seeded = [
+    ...tuples(block(migrationText, 'ledger_account_seed')),
+    ...tuples(block(stage5Text, 'ledger_account_seed_stage5')),
+  ]
+  assert.deepEqual(
+    sortBy((r) => String(r[0]), seeded),
+    accountRows
+  )
   assert.deepEqual(tuples(block(migrationText, 'ledger_ref_type_seed')), refTypeRows)
 })
 
