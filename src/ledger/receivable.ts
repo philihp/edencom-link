@@ -1,66 +1,66 @@
-// The receivable rule of ledger stage 5 (docs/ledger/stage-5.md "The
-// receivable rule"; design.md "a sale on credit"). Pure: contracts, journal
-// rows and prices in; entries out (src/ledger/build.ts numbers and checks
-// them).
+// The contract-sale rule of ledger stage 5, rule version 2
+// (docs/ledger/stage-5.md "The contract-sale rule"; design.md "a sale on
+// credit"). Pure: contracts, journal rows and prices in; entries out
+// (src/ledger/build.ts numbers and checks them). The run kind keeps the name
+// `receivable`.
 //
-// A zero-price contract is a sale on credit: the group gives the items, and
-// the buyer sends the ISK later as a player donation.
+// A zero-price contract to an outsider is a gift, unless the outsider paid in
+// advance (the owner, 2026-12-03: "those are all gifts, except those capital
+// ships were paid for in advance"; "90 days is a good window"; "it would be
+// to the same character or corp").
 //
-//   opened   a contract of the group completes: item exchange, price 0 and
-//            reward 0, issued by the group (its issuer party is in the
-//            group), the acceptor is not in the group, the contract offers
-//            items. Debit 1400 Receivables, credit 4100 Revenue: contract
-//            sales, at the Jita split of the items at the completion hour
-//            (a hull_price row wins, as in the app). Estimated.
-//   settled  a player_donation into a wallet of the group, money in, whose
-//            first party has an open receivable. The cash line stays in the
-//            view of stage 2 (debit 1000, credit 4900); this entry moves it:
-//            debit 4900 the amount paid, credit 1400 the estimate, and the
-//            difference (estimate − paid) to 4100, so the sale ends at what
-//            was paid. One journal row settles one receivable: of the open
-//            receivables of that counterparty, the estimate nearest the
-//            amount, then the nearest in time, then the lower contract id.
-//   written off  a receivable still open WRITE_OFF_DAYS after it was opened:
-//            debit 5900 Other expense, credit 1400. The event time is the
-//            day the limit passes; a receivable whose limit passes after
-//            `asOf` stays open.
+//   deposit  a player_donation into a wallet of the group, money in, whose
+//            first party is not in the group. The cash line stays in the
+//            view of stage 2 (debit 1000, credit 4900); this entry moves it
+//            to the liability: debit 4900, credit 2200 Customer deposits.
+//   advance sale  a zero-price contract of the group completes: item
+//            exchange, price 0 and reward 0, issued by the group, the
+//            acceptor is not in the group, the contract offers items. If the
+//            acceptor has open deposits, at most DEPOSIT_DAYS old, into the
+//            wallet of the issuing character or of the issuer's corporation,
+//            the contract takes all of them: debit 2200 each deposit, credit
+//            4100 Revenue: contract sales at the amount paid, split over the
+//            item types by their Jita value at the completion hour.
+//   gift     the same contract with no such deposit: no entry. Stage 6 gives
+//            it the cost side (the items leave stock as a gift expense).
+//   released a deposit that no contract took DEPOSIT_DAYS after it came:
+//            debit 2200, credit 4900, so it ends as other income, as stage
+//            2 shows it. The event time is the day the limit passes; a
+//            deposit whose limit passes after `asOf` stays open.
 //
 // `asOf` is a property of the sources (the newest event time they hold), not
 // the clock, so two builds of the same sources give the same entries (I-6).
 //
 // A contract between two members of the group posts nothing. A type with no
-// price takes 0 cents and the memo `no_price`; a price from before the Jita
-// record (market_price_at's exact: false) gives the memo `early_price`.
+// price takes 0 in the split (the split goes by units when no type has a
+// price).
 //
-// The state of the fold (the open receivables) is mutated in place inside
-// one call (the accepted exception of CLAUDE.md for large accumulators).
+// The state of the fold (the open deposits) is mutated in place inside one
+// call (the accepted exception of CLAUDE.md for large accumulators).
 import { ascend, groupBy, isNil, map, reduce, sortWith, toPairs, values } from 'ramda'
 
 import type { Entry, Line } from './build.ts'
 import { toCents } from './money.ts'
 import { priceKey } from './replayEvents.ts'
 
-export const RULE_VERSION = 1
-export const WRITE_OFF_DAYS = 30
+export const RULE_VERSION = 2
+export const DEPOSIT_DAYS = 90
 const DAY = 86_400_000
 
 export const ACCOUNT = {
   cash: '1000',
-  receivable: '1400',
+  customerDeposits: '2200',
   contractSales: '4100',
   otherIncome: '4900',
-  otherExpense: '5900',
 } as const
 
 export const MEMO = {
-  opened: 'receivable',
-  noPrice: 'no_price',
-  earlyPrice: 'early_price',
-  settled: 'settled',
-  writtenOff: 'write_off',
+  deposit: 'deposit',
+  advanceSale: 'paid_in_advance',
+  released: 'deposit_released',
 } as const
 
-export const SOURCE = { contract: 'contract', journal: 'journal', writeOff: 'write_off' } as const
+export const SOURCE = { contract: 'contract', journal: 'journal', release: 'deposit_release' } as const
 
 type Num = number | string
 
@@ -145,6 +145,20 @@ export const issuerEntity = (group: Group, c: Contract): Entity | null => {
   return registrationId === undefined ? null : { registrationId, corporationId: null }
 }
 
+// The wallets an advance payment for a contract can be in: the issuing
+// character's, and its corporation's when the group directs it ("the same
+// character or corp").
+export const payeeKeys = (group: Group, c: Contract): Set<string> => {
+  const keys = new Set<string>()
+  const registrationId = c.issuerId === null ? undefined : group.registrationOf.get(String(c.issuerId))
+  if (registrationId !== undefined && !c.forCorporation) keys.add(`r:${registrationId}`)
+  if (c.issuerCorporationId !== null && group.corporationIds.has(String(c.issuerCorporationId)))
+    keys.add(`c:${c.issuerCorporationId}`)
+  return keys
+}
+
+const payeeKeyOf = (w: Wallet): string => (w.registrationId !== null ? `r:${w.registrationId}` : `c:${w.corporationId}`)
+
 export const completedAt = (c: Contract): number | null => {
   const at = c.dateCompleted ?? c.dateAccepted
   return at === null ? null : Date.parse(at)
@@ -152,8 +166,8 @@ export const completedAt = (c: Contract): number | null => {
 
 const offered = (c: Contract): ContractItem[] => c.items.filter((i) => i.isIncluded && i.quantity > 0)
 
-// The contracts that open a receivable.
-export const isReceivable =
+// The zero-price contracts to an outsider: an advance sale or a gift.
+export const isZeroPriceSale =
   (group: Group) =>
   (c: Contract): boolean =>
     c.status === 'finished' &&
@@ -170,7 +184,7 @@ export const isReceivable =
 // The probes a build needs: one for each offered type at its completion hour.
 export const priceProbes = (group: Group, contracts: readonly Contract[]): { type_id: number; as_of: string }[] => {
   const probes = new Map<string, { type_id: number; as_of: string }>()
-  contracts.filter(isReceivable(group)).forEach((c) =>
+  contracts.filter(isZeroPriceSale(group)).forEach((c) =>
     offered(c).forEach((i) => {
       const at = completedAt(c) as number
       probes.set(priceKey(i.typeId, at), {
@@ -192,15 +206,6 @@ export const unitCents = (prices: Prices, typeId: number, at: number): { cents: 
   return { cents: BigInt(Math.round(p.price * 100)), exact: p.exact }
 }
 
-// One open receivable in the fold.
-export type Receivable = {
-  contractId: number
-  counterpartyId: number
-  entity: Entity
-  openedAt: number
-  estimateCents: bigint
-}
-
 const line = (
   account: string,
   amountCents: bigint,
@@ -218,43 +223,6 @@ const line = (
   units,
 })
 
-// The entry that opens the receivable of one contract, and the receivable.
-export const openEntry = (group: Group, prices: Prices, c: Contract): { entry: Entry; receivable: Receivable } => {
-  const at = completedAt(c) as number
-  const entity = issuerEntity(group, c) as Entity
-  const counterpartyId = c.acceptorId as number
-  const byType = toPairs(groupBy((i: ContractItem) => String(i.typeId), offered(c)) as Record<string, ContractItem[]>)
-  type TypeLine = { typeId: number; units: bigint; price: { cents: bigint | null; exact: boolean } }
-  const typeLines: TypeLine[] = sortWith<[string, ContractItem[]]>([ascend(([t]) => Number(t))], byType).map(
-    ([typeId, items]) => ({
-      typeId: Number(typeId),
-      units: reduce((acc: bigint, i: ContractItem) => acc + BigInt(i.quantity), 0n, items),
-      price: unitCents(prices, Number(typeId), at),
-    })
-  )
-  const valueOf = (t: TypeLine): bigint => (t.price.cents ?? 0n) * t.units
-  const estimateCents = reduce((acc: bigint, t: TypeLine) => acc + valueOf(t), 0n, typeLines)
-  const memo = typeLines.some((t) => t.price.cents === null)
-    ? MEMO.noPrice
-    : typeLines.some((t) => !t.price.exact)
-      ? MEMO.earlyPrice
-      : MEMO.opened
-  return {
-    entry: {
-      eventAt: at,
-      sourceKind: SOURCE.contract,
-      sourceId: String(c.contractId),
-      estimated: true,
-      memo,
-      lines: [
-        line(ACCOUNT.receivable, estimateCents, entity, counterpartyId),
-        ...typeLines.map((t) => line(ACCOUNT.contractSales, -valueOf(t), entity, counterpartyId, t.typeId, t.units)),
-      ],
-    },
-    receivable: { contractId: c.contractId, counterpartyId, entity, openedAt: at, estimateCents },
-  }
-}
-
 export const walletEntity = (w: Wallet): Entity =>
   w.registrationId !== null
     ? { registrationId: w.registrationId, corporationId: null }
@@ -265,55 +233,92 @@ export const donationSourceId = (d: Donation): string =>
     ? `${d.wallet.registrationId}:${d.entryId}`
     : `${d.wallet.corporationId}:${d.wallet.division}:${d.entryId}`
 
-const absolute = (v: bigint): bigint => (v < 0n ? -v : v)
+// One open deposit in the fold.
+export type Deposit = { donation: Donation; payerId: number; at: number }
 
-// The application rule: of the open receivables of the counterparty, the
-// estimate nearest the amount, then the nearest in time, then the lower
-// contract id.
-export const pickReceivable = (open: readonly Receivable[], amountCents: bigint, at: number): Receivable | null =>
-  open.length === 0
-    ? null
-    : sortWith<Receivable>(
-        [
-          (a, b) => {
-            const da = absolute(a.estimateCents - amountCents)
-            const db = absolute(b.estimateCents - amountCents)
-            return da < db ? -1 : da > db ? 1 : 0
-          },
-          ascend((r) => Math.abs(at - r.openedAt)),
-          ascend((r) => r.contractId),
-        ],
-        [...open]
-      )[0]
+export const depositEntry = (d: Donation): Entry => ({
+  eventAt: Date.parse(d.date),
+  sourceKind: SOURCE.journal,
+  sourceId: donationSourceId(d),
+  estimated: false,
+  memo: MEMO.deposit,
+  lines: [
+    line(ACCOUNT.otherIncome, d.amountCents, walletEntity(d.wallet), d.firstPartyId),
+    line(ACCOUNT.customerDeposits, -d.amountCents, walletEntity(d.wallet), d.firstPartyId),
+  ],
+})
 
-export const settleEntry = (r: Receivable, d: Donation): Entry => {
-  const at = Date.parse(d.date)
-  const difference = r.estimateCents - d.amountCents
+export const releaseEntry = (dep: Deposit, days: number): Entry => ({
+  eventAt: dep.at + days * DAY,
+  sourceKind: SOURCE.release,
+  sourceId: donationSourceId(dep.donation),
+  estimated: false,
+  memo: MEMO.released,
+  lines: [
+    line(ACCOUNT.customerDeposits, dep.donation.amountCents, walletEntity(dep.donation.wallet), dep.payerId),
+    line(ACCOUNT.otherIncome, -dep.donation.amountCents, walletEntity(dep.donation.wallet), dep.payerId),
+  ],
+})
+
+// The offered items of a contract by type, with units and the Jita value at
+// the completion hour (0 when the type has no price).
+export type TypeValue = { typeId: number; units: bigint; valueCents: bigint; priced: boolean; exact: boolean }
+
+export const typeValues = (prices: Prices, c: Contract): TypeValue[] => {
+  const at = completedAt(c) as number
+  const byType = toPairs(groupBy((i: ContractItem) => String(i.typeId), offered(c)) as Record<string, ContractItem[]>)
+  return sortWith<[string, ContractItem[]]>([ascend(([t]) => Number(t))], byType).map(([typeId, items]) => {
+    const units = reduce((acc: bigint, i: ContractItem) => acc + BigInt(i.quantity), 0n, items)
+    const price = unitCents(prices, Number(typeId), at)
+    return {
+      typeId: Number(typeId),
+      units,
+      valueCents: (price.cents ?? 0n) * units,
+      priced: price.cents !== null,
+      exact: price.exact,
+    }
+  })
+}
+
+export const estimateOf = (types: readonly TypeValue[]): bigint =>
+  reduce((acc: bigint, t: TypeValue) => acc + t.valueCents, 0n, types)
+
+// Splits `total` over the weights, to the cent: each part is the floor of
+// its share, and the rest goes to the part with the largest weight (the
+// first of equals). Weights that are all 0 split evenly.
+export const allocate = (total: bigint, weights: readonly bigint[]): bigint[] => {
+  if (weights.length === 0) return []
+  const all = weights.every((w) => w === 0n) ? weights.map(() => 1n) : weights
+  const sum = reduce((acc: bigint, w: bigint) => acc + w, 0n, all)
+  const parts = all.map((w) => (total * w) / sum)
+  const rest = total - reduce((acc: bigint, p: bigint) => acc + p, 0n, parts)
+  const largest = all.reduce((best, w, i) => (w > all[best] ? i : best), 0)
+  return parts.map((p, i) => (i === largest ? p + rest : p))
+}
+
+// The entry of an advance sale: the deposits it takes, revenue at what was
+// paid.
+export const advanceSaleEntry = (group: Group, prices: Prices, c: Contract, taken: readonly Deposit[]): Entry => {
+  const entity = issuerEntity(group, c) as Entity
+  const counterpartyId = c.acceptorId as number
+  const types = typeValues(prices, c)
+  const paid = reduce((acc: bigint, d: Deposit) => acc + d.donation.amountCents, 0n, taken)
+  const weights = types.some((t) => t.valueCents > 0n) ? types.map((t) => t.valueCents) : types.map((t) => t.units)
+  const parts = allocate(paid, weights)
   return {
-    eventAt: at,
-    sourceKind: SOURCE.journal,
-    sourceId: donationSourceId(d),
-    estimated: false,
-    memo: MEMO.settled,
+    eventAt: completedAt(c) as number,
+    sourceKind: SOURCE.contract,
+    sourceId: String(c.contractId),
+    estimated: types.length > 1,
+    memo: MEMO.advanceSale,
     lines: [
-      line(ACCOUNT.otherIncome, d.amountCents, walletEntity(d.wallet), r.counterpartyId),
-      line(ACCOUNT.receivable, -r.estimateCents, r.entity, r.counterpartyId, null, null),
-      ...(difference === 0n ? [] : [line(ACCOUNT.contractSales, difference, r.entity, r.counterpartyId)]),
+      ...taken.map((d) =>
+        line(ACCOUNT.customerDeposits, d.donation.amountCents, walletEntity(d.donation.wallet), counterpartyId)
+      ),
+      ...types.map((t, i) => line(ACCOUNT.contractSales, -parts[i], entity, counterpartyId, t.typeId, t.units)),
     ],
   }
 }
-
-export const writeOffEntry = (r: Receivable): Entry => ({
-  eventAt: r.openedAt + WRITE_OFF_DAYS * DAY,
-  sourceKind: SOURCE.writeOff,
-  sourceId: String(r.contractId),
-  estimated: true,
-  memo: MEMO.writtenOff,
-  lines: [
-    line(ACCOUNT.otherExpense, r.estimateCents, r.entity, r.counterpartyId),
-    line(ACCOUNT.receivable, -r.estimateCents, r.entity, r.counterpartyId),
-  ],
-})
 
 // An event of the fold. The order is the event time, then the source key,
 // as build.ts orders the entries.
@@ -321,46 +326,59 @@ type Event = { at: number; key: string; contract?: Contract; donation?: Donation
 
 const byKey = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
+export type Gift = { contractId: number; counterpartyId: number; at: number; estimateCents: bigint }
+
 type State = {
-  open: Map<number, Receivable[]>
+  open: Map<number, Deposit[]>
   entries: Entry[]
-  settled: Map<number, { contractId: number; donation: Donation }>
+  takenBy: Map<number, Donation[]>
+  gifts: Gift[]
 }
 
-const dueOf = (r: Receivable): number => r.openedAt + WRITE_OFF_DAYS * DAY
+const dueOf =
+  (days: number) =>
+  (d: Deposit): number =>
+    d.at + days * DAY
 
-const removeOpen = (state: State, r: Receivable) => {
-  const rest = (state.open.get(r.counterpartyId) ?? []).filter((x) => x.contractId !== r.contractId)
-  if (rest.length === 0) state.open.delete(r.counterpartyId)
-  else state.open.set(r.counterpartyId, rest)
+const removeOpen = (state: State, dep: Deposit) => {
+  const rest = (state.open.get(dep.payerId) ?? []).filter((x) => x !== dep)
+  if (rest.length === 0) state.open.delete(dep.payerId)
+  else state.open.set(dep.payerId, rest)
 }
 
-// Write off each open receivable whose limit passed before `at`, oldest
-// limit first.
-const writeOffBefore = (state: State, at: number) => {
-  const due = sortWith<Receivable>(
-    [ascend(dueOf), ascend((r) => r.contractId)],
-    [...state.open.values()].flat().filter((r) => dueOf(r) < at)
+const depositOrder = [
+  ascend((d: Deposit) => d.at),
+  (a: Deposit, b: Deposit) => byKey(donationSourceId(a.donation), donationSourceId(b.donation)),
+]
+
+// Release each open deposit whose limit passed before `at`, oldest limit
+// first.
+const releaseBefore = (state: State, at: number, days: number) => {
+  const due = sortWith<Deposit>(
+    [ascend(dueOf(days)), ...depositOrder],
+    [...state.open.values()].flat().filter((d) => dueOf(days)(d) < at)
   )
-  due.forEach((r) => {
-    removeOpen(state, r)
-    state.entries.push(writeOffEntry(r))
+  due.forEach((d) => {
+    removeOpen(state, d)
+    state.entries.push(releaseEntry(d, days))
   })
 }
 
-export type ReceivableInput = {
+export type SaleInput = {
   group: Group
   contracts: readonly Contract[]
   donations: readonly Donation[]
   prices: Prices
   asOf: number
+  depositDays?: number
 }
 
-export type ReceivableResult = {
+export type SaleResult = {
   entries: Entry[]
-  open: Receivable[]
-  // contract id → the journal row that settled it
-  settledBy: Map<number, Donation>
+  open: Deposit[]
+  // contract id → the deposits it took, oldest first
+  takenBy: Map<number, Donation[]>
+  gifts: Gift[]
 }
 
 const isPayment =
@@ -369,13 +387,20 @@ const isPayment =
     d.amountCents > 0n && d.firstPartyId !== null && !inGroup(group, d.firstPartyId)
 
 // The fold: contracts and donations in event order; entries out.
-export const receivables = ({ group, contracts, donations, prices, asOf }: ReceivableInput): ReceivableResult => {
+export const contractSales = ({
+  group,
+  contracts,
+  donations,
+  prices,
+  asOf,
+  depositDays = DEPOSIT_DAYS,
+}: SaleInput): SaleResult => {
   const events: Event[] = sortWith<Event>(
     [ascend((e) => e.at), (a, b) => byKey(a.key, b.key)],
     [
       ...map(
         (c: Contract) => ({ at: completedAt(c) as number, key: `${SOURCE.contract}:${c.contractId}`, contract: c }),
-        contracts.filter(isReceivable(group))
+        contracts.filter(isZeroPriceSale(group))
       ),
       ...map(
         (d: Donation) => ({ at: Date.parse(d.date), key: `${SOURCE.journal}:${donationSourceId(d)}`, donation: d }),
@@ -385,67 +410,84 @@ export const receivables = ({ group, contracts, donations, prices, asOf }: Recei
   )
   const state = reduce(
     (s: State, e: Event) => {
-      writeOffBefore(s, e.at)
-      if (e.contract !== undefined) {
-        const { entry, receivable } = openEntry(group, prices, e.contract)
-        s.entries.push(entry)
-        s.open.set(receivable.counterpartyId, [...(s.open.get(receivable.counterpartyId) ?? []), receivable])
+      releaseBefore(s, e.at, depositDays)
+      if (e.donation !== undefined) {
+        const d = e.donation
+        const dep: Deposit = { donation: d, payerId: d.firstPartyId as number, at: e.at }
+        s.entries.push(depositEntry(d))
+        s.open.set(dep.payerId, [...(s.open.get(dep.payerId) ?? []), dep])
         return s
       }
-      const d = e.donation as Donation
-      const r = pickReceivable(s.open.get(d.firstPartyId as number) ?? [], d.amountCents, e.at)
-      if (r === null) return s
-      removeOpen(s, r)
-      s.entries.push(settleEntry(r, d))
-      s.settled.set(r.contractId, { contractId: r.contractId, donation: d })
+      const c = e.contract as Contract
+      const payees = payeeKeys(group, c)
+      const taken = sortWith<Deposit>(
+        depositOrder,
+        (s.open.get(c.acceptorId as number) ?? []).filter((d) => payees.has(payeeKeyOf(d.donation.wallet)))
+      )
+      if (taken.length === 0) {
+        s.gifts.push({
+          contractId: c.contractId,
+          counterpartyId: c.acceptorId as number,
+          at: e.at,
+          estimateCents: estimateOf(typeValues(prices, c)),
+        })
+        return s
+      }
+      taken.forEach((d) => removeOpen(s, d))
+      s.entries.push(advanceSaleEntry(group, prices, c, taken))
+      s.takenBy.set(
+        c.contractId,
+        taken.map((d) => d.donation)
+      )
       return s
     },
-    { open: new Map(), entries: [], settled: new Map() } as State,
+    { open: new Map(), entries: [], takenBy: new Map(), gifts: [] } as State,
     events
   )
-  writeOffBefore(state, asOf)
+  releaseBefore(state, asOf, depositDays)
   return {
     entries: state.entries,
-    open: sortWith<Receivable>([ascend((r) => r.contractId)], [...state.open.values()].flat()),
-    settledBy: new Map(map(([k, v]) => [Number(k), v.donation] as [number, Donation], [...state.settled.entries()])),
+    open: sortWith<Deposit>(depositOrder, [...state.open.values()].flat()),
+    takenBy: state.takenBy,
+    gifts: state.gifts,
   }
 }
 
-// ── The Receivable check ─────────────────────────────────────────────────────
-// For each counterparty: opened − settled − written off = open, to the cent.
-// The three flows are read from the entries (the 1400 lines by memo); the
+// ── The Deposit check ───────────────────────────────────────────────────────
+// For each counterparty: deposited − taken − released = open, to the cent.
+// The three flows are read from the entries (the 2200 lines by memo); the
 // open balance from the fold's state. They are two ways to the same number.
 
 export type Flows = {
-  opened: bigint
-  settled: bigint
-  writtenOff: bigint
-  count: { opened: number; settled: number; writtenOff: number }
+  deposited: bigint
+  taken: bigint
+  released: bigint
+  count: { deposited: number; taken: number; released: number }
 }
 
 const emptyFlows = (): Flows => ({
-  opened: 0n,
-  settled: 0n,
-  writtenOff: 0n,
-  count: { opened: 0, settled: 0, writtenOff: 0 },
+  deposited: 0n,
+  taken: 0n,
+  released: 0n,
+  count: { deposited: 0, taken: 0, released: 0 },
 })
 
 export const flowsByCounterparty = (entries: readonly Entry[]): Map<number, Flows> =>
   reduce(
     (acc: Map<number, Flows>, e: Entry) => {
       e.lines
-        .filter((l) => l.account === ACCOUNT.receivable && l.counterpartyId !== null)
+        .filter((l) => l.account === ACCOUNT.customerDeposits && l.counterpartyId !== null)
         .forEach((l) => {
           const f = acc.get(l.counterpartyId as number) ?? emptyFlows()
-          if (e.memo === MEMO.settled) {
-            f.settled += -l.amountCents
-            f.count.settled += 1
-          } else if (e.memo === MEMO.writtenOff) {
-            f.writtenOff += -l.amountCents
-            f.count.writtenOff += 1
+          if (e.memo === MEMO.advanceSale) {
+            f.taken += l.amountCents
+            f.count.taken += 1
+          } else if (e.memo === MEMO.released) {
+            f.released += l.amountCents
+            f.count.released += 1
           } else {
-            f.opened += l.amountCents
-            f.count.opened += 1
+            f.deposited += -l.amountCents
+            f.count.deposited += 1
           }
           acc.set(l.counterpartyId as number, f)
         })
@@ -455,54 +497,49 @@ export const flowsByCounterparty = (entries: readonly Entry[]): Map<number, Flow
     entries
   )
 
-export type ReceivableCheck = { ok: boolean; counterparties: number; failing: number }
+export type DepositCheck = { ok: boolean; counterparties: number; failing: number }
 
-export const receivableCheck = (entries: readonly Entry[], open: readonly Receivable[]): ReceivableCheck => {
+export const depositCheck = (entries: readonly Entry[], open: readonly Deposit[]): DepositCheck => {
   const flows = flowsByCounterparty(entries)
   const openBy = reduce(
-    (acc: Map<number, bigint>, r: Receivable) =>
-      acc.set(r.counterpartyId, (acc.get(r.counterpartyId) ?? 0n) + r.estimateCents),
+    (acc: Map<number, bigint>, d: Deposit) => acc.set(d.payerId, (acc.get(d.payerId) ?? 0n) + d.donation.amountCents),
     new Map<number, bigint>(),
     open
   )
   const ids = new Set([...flows.keys(), ...openBy.keys()])
   const failing = [...ids].filter((id) => {
     const f = flows.get(id) ?? emptyFlows()
-    return f.opened - f.settled - f.writtenOff !== (openBy.get(id) ?? 0n)
+    return f.deposited - f.taken - f.released !== (openBy.get(id) ?? 0n)
   }).length
   return { ok: failing === 0, counterparties: ids.size, failing }
 }
 
-// The totals of the report: counts and cents of each flow, and the open
-// balance.
-export const totalsOf = (entries: readonly Entry[], open: readonly Receivable[]) => {
+// The totals of the report: counts and cents of each flow, the open
+// balance, the advance sales and the gifts.
+export const totalsOf = (result: SaleResult) => {
   const all = reduce(
     (acc: Flows, f: Flows) => ({
-      opened: acc.opened + f.opened,
-      settled: acc.settled + f.settled,
-      writtenOff: acc.writtenOff + f.writtenOff,
+      deposited: acc.deposited + f.deposited,
+      taken: acc.taken + f.taken,
+      released: acc.released + f.released,
       count: {
-        opened: acc.count.opened + f.count.opened,
-        settled: acc.count.settled + f.count.settled,
-        writtenOff: acc.count.writtenOff + f.count.writtenOff,
+        deposited: acc.count.deposited + f.count.deposited,
+        taken: acc.count.taken + f.count.taken,
+        released: acc.count.released + f.count.released,
       },
     }),
     emptyFlows(),
-    values(Object.fromEntries(flowsByCounterparty(entries)))
+    values(Object.fromEntries(flowsByCounterparty(result.entries)))
   )
-  const paid = reduce(
-    (acc: bigint, e: Entry) =>
-      acc +
-      (e.memo === MEMO.settled
-        ? e.lines.filter((l) => l.account === ACCOUNT.otherIncome).reduce((s, l) => s + l.amountCents, 0n)
-        : 0n),
-    0n,
-    entries
-  )
+  const sum = (xs: readonly bigint[]) => reduce((acc: bigint, x: bigint) => acc + x, 0n, xs)
   return {
     ...all,
-    paid,
-    open: { count: open.length, cents: reduce((acc: bigint, r: Receivable) => acc + r.estimateCents, 0n, open) },
+    open: { count: result.open.length, cents: sum(result.open.map((d) => d.donation.amountCents)) },
+    sales: {
+      count: result.takenBy.size,
+      cents: sum([...result.takenBy.values()].flat().map((d) => d.amountCents)),
+    },
+    gifts: { count: result.gifts.length, estimateCents: sum(result.gifts.map((g) => g.estimateCents)) },
   }
 }
 
@@ -572,12 +609,12 @@ export const toDonation = (row: JournalDbRow): Donation | null => {
   }
 }
 
-// A contract that can open a receivable once its status and items are known:
+// A contract that can be a zero-price sale once its status and items are known:
 // the facts that do not need those two reads. The job asks for the status
 // and the items of these only.
-export const mayBeReceivable =
+export const mayBeZeroPriceSale =
   (group: Group) =>
   (row: ContractDbRow): boolean =>
-    isReceivable(group)(
+    isZeroPriceSale(group)(
       toContract(row, 'finished', [{ contract_id: row.contract_id, type_id: 0, quantity: 1, is_included: true }])
     )

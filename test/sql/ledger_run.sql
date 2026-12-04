@@ -1,4 +1,5 @@
--- SQL-level coverage for migration 20261201184116_ledger_run.sql (ledger
+-- SQL-level coverage for migrations 20261201184116_ledger_run.sql and
+-- 20261203162505_ledger_deposits.sql (ledger
 -- stage 5, docs/ledger/stage-5.md): ledger_run, ledger_entry, ledger_line,
 -- the balance trigger, ledger_run_check(), ledger_run_activate() and the
 -- view ledger_books.
@@ -121,6 +122,7 @@ insert into auth.users values
 on conflict do nothing;
 
 \ir ../../supabase/migrations/20261201184116_ledger_run.sql
+\ir ../../supabase/migrations/20261203162505_ledger_deposits.sql
 
 -- Account A: characters a1 (char 9001) and a2 (char 9002), both in corp
 -- 98000001; a1 directs it. Account B: b1 (char 9101), a member of 98000001
@@ -135,43 +137,42 @@ insert into public.corp_job_access values
 insert into public.character_wallet_journal
   (registration_id, entry_id, date, ref_type, amount, balance, first_party_id, second_party_id)
 values
-  -- The buyer pays a1 for the contract below.
-  ('00000000-0000-0000-0000-0000000000a1', 50, '2026-09-01 11:15Z', 'player_donation', 4800.00, 4800.00, 777, 9001),
+  -- The buyer pays a1 in advance for the contract below.
+  ('00000000-0000-0000-0000-0000000000a1', 50, '2026-08-20 10:00Z', 'player_donation', 4800.00, 4800.00, 777, 9001),
   ('00000000-0000-0000-0000-0000000000b1', 60, '2026-09-01 11:15Z', 'bounty_prizes',      9.00,    9.00, 1000125, 9101);
 
 create or replace function pg_temp.check(ok boolean, message text) returns void
 language plpgsql as $$ begin if not coalesce(ok, false) then raise exception 'FAILED: %', message; end if; end $$;
 
 -- ── A run of account A, written as the job writes it (service role) ───────
--- The entries of test/ledgerBuild.test.ts "opened and settled": a contract
--- of 1,000 Tritanium at 5.00 opened at 2026-09-01 10:15, paid 4,800.00.
+-- The entries of test/ledgerBuild.test.ts "paid in advance": 4,800.00
+-- deposited on 2026-08-20 10:00, then a zero-price contract of 1,000
+-- Tritanium completed at 2026-09-01 10:15 takes the deposit.
 insert into public.ledger_run (user_id, kind, params, rule_version, entry_count, line_count)
-values ('00000000-0000-0000-0000-00000000000a', 'receivable', '{"as_of": "2026-09-11"}', 1, 2, 5);
+values ('00000000-0000-0000-0000-00000000000a', 'receivable', '{"as_of": "2026-09-11", "deposit_days": 90}', 2, 2, 4);
 
 create temp table run1 on commit drop as select max(id) as id from public.ledger_run;
 
 insert into public.ledger_entry (run_id, entry_id, event_at, source_kind, source_id, estimated, memo)
-select id, 1, '2026-09-01 10:15Z'::timestamptz, 'contract', '1', true, 'receivable' from run1
+select id, 1, '2026-08-20 10:00Z'::timestamptz, 'journal', '00000000-0000-0000-0000-0000000000a1:50', false, 'deposit' from run1
 union all
-select id, 2, '2026-09-01 11:15Z', 'journal', '00000000-0000-0000-0000-0000000000a1:50', false, 'settled' from run1;
+select id, 2, '2026-09-01 10:15Z'::timestamptz, 'contract', '1', false, 'paid_in_advance' from run1;
 insert into public.ledger_line
   (run_id, entry_id, line_no, account_code, amount_cents, registration_id, corporation_id, counterparty_id, type_id, units)
-select id, 1, 1, '1400',  500000, '00000000-0000-0000-0000-0000000000a1'::uuid, null::bigint, 777, null::bigint, null::bigint from run1
-union all select id, 1, 2, '4100', -500000, '00000000-0000-0000-0000-0000000000a1', null, 777, 34, 1000 from run1
-union all select id, 2, 1, '4900',  480000, '00000000-0000-0000-0000-0000000000a1', null, 777, null, null from run1
-union all select id, 2, 2, '1400', -500000, '00000000-0000-0000-0000-0000000000a1', null, 777, null, null from run1
-union all select id, 2, 3, '4100',   20000, '00000000-0000-0000-0000-0000000000a1', null, 777, null, null from run1;
+select id, 1, 1, '4900',  480000, '00000000-0000-0000-0000-0000000000a1'::uuid, null::bigint, 777, null::bigint, null::bigint from run1
+union all select id, 1, 2, '2200', -480000, '00000000-0000-0000-0000-0000000000a1', null, 777, null, null from run1
+union all select id, 2, 1, '2200',  480000, '00000000-0000-0000-0000-0000000000a1', null, 777, null, null from run1
+union all select id, 2, 2, '4100', -480000, '00000000-0000-0000-0000-0000000000a1', null, 777, 34, 1000 from run1;
 set constraints public.ledger_line_balanced immediate;
 set constraints public.ledger_line_balanced deferred;
 
 -- ── I-6: the checksum text is the text of build.ts canonicalLine ──────────
 select pg_temp.check(
   public.ledger_run_checksum((select id from run1)) = encode(sha256(convert_to(
-    '1|1788257700000|contract|1|1|receivable|1|1400|500000|00000000-0000-0000-0000-0000000000a1||777||' || E'\n' ||
-    '1|1788257700000|contract|1|1|receivable|2|4100|-500000|00000000-0000-0000-0000-0000000000a1||777|34|1000' || E'\n' ||
-    '2|1788261300000|journal|00000000-0000-0000-0000-0000000000a1:50|0|settled|1|4900|480000|00000000-0000-0000-0000-0000000000a1||777||' || E'\n' ||
-    '2|1788261300000|journal|00000000-0000-0000-0000-0000000000a1:50|0|settled|2|1400|-500000|00000000-0000-0000-0000-0000000000a1||777||' || E'\n' ||
-    '2|1788261300000|journal|00000000-0000-0000-0000-0000000000a1:50|0|settled|3|4100|20000|00000000-0000-0000-0000-0000000000a1||777||',
+    '1|1787220000000|journal|00000000-0000-0000-0000-0000000000a1:50|0|deposit|1|4900|480000|00000000-0000-0000-0000-0000000000a1||777||' || E'\n' ||
+    '1|1787220000000|journal|00000000-0000-0000-0000-0000000000a1:50|0|deposit|2|2200|-480000|00000000-0000-0000-0000-0000000000a1||777||' || E'\n' ||
+    '2|1788257700000|contract|1|0|paid_in_advance|1|2200|480000|00000000-0000-0000-0000-0000000000a1||777||' || E'\n' ||
+    '2|1788257700000|contract|1|0|paid_in_advance|2|4100|-480000|00000000-0000-0000-0000-0000000000a1||777|34|1000',
     'UTF8')), 'hex'),
   'I-6: ledger_run_checksum() gives the canonical text of build.ts');
 
@@ -181,9 +182,9 @@ declare refused boolean := false;
 begin
   begin
     insert into public.ledger_entry (run_id, entry_id, event_at, source_kind, source_id, memo)
-    values ((select id from run1), 3, '2026-09-02 10:00Z', 'contract', '2', 'receivable');
+    values ((select id from run1), 3, '2026-09-02 10:00Z', 'contract', '2', 'paid_in_advance');
     insert into public.ledger_line (run_id, entry_id, line_no, account_code, amount_cents)
-    values ((select id from run1), 3, 1, '1400', 100), ((select id from run1), 3, 2, '4100', -99);
+    values ((select id from run1), 3, 1, '2200', 100), ((select id from run1), 3, 2, '4100', -99);
     set constraints public.ledger_line_balanced immediate;
   exception when check_violation then refused := true;
   end;
@@ -220,7 +221,7 @@ select pg_temp.check((select status from public.ledger_run where id = (select id
 
 do $$ begin
   insert into public.ledger_entry (run_id, entry_id, event_at, source_kind, source_id, memo)
-  values ((select id from run1), 9, '2026-09-03 10:00Z', 'contract', '9', 'receivable');
+  values ((select id from run1), 9, '2026-09-03 10:00Z', 'contract', '9', 'paid_in_advance');
   raise exception 'FAILED: an entry went into a run that is not building';
 exception when object_not_in_prerequisite_state then null;
 end $$;
@@ -234,18 +235,42 @@ end $$;
 select pg_temp.check((public.ledger_run_activate((select id from run1))->>'active')::bigint = (select id from run1),
   'run 1 becomes active');
 
--- Run 2: the same group, as if the payment were not there: opened, then written off.
+-- The deposit check: a contract that takes more than was deposited fails.
+do $$
+declare result jsonb;
+begin
+  begin
+    insert into public.ledger_run (user_id, kind, rule_version, entry_count, line_count)
+    values ('00000000-0000-0000-0000-00000000000a', 'receivable', 2, 1, 2);
+    insert into public.ledger_entry (run_id, entry_id, event_at, source_kind, source_id, memo)
+    select max(id), 1, '2026-09-01 10:15Z', 'contract', '1', 'paid_in_advance' from public.ledger_run;
+    insert into public.ledger_line (run_id, entry_id, line_no, account_code, amount_cents, counterparty_id)
+    select max(id), 1, 1, '2200', 100, 777 from public.ledger_run
+    union all select max(id), 1, 2, '4100', -100, 777 from public.ledger_run;
+    update public.ledger_run set checksum = public.ledger_run_checksum(id) where id = (select max(id) from public.ledger_run);
+    result := public.ledger_run_check((select max(id) from public.ledger_run));
+    raise exception 'undo';
+  exception when raise_exception then null;
+  end;
+  if (result->>'ok')::boolean or (result->'deposit'->>'ok')::boolean
+     or (result->'deposit'->>'overdrawn_counterparties')::int <> 1 then
+    raise exception 'FAILED: an overdrawn deposit passed the check: %', result;
+  end if;
+end $$;
+
+-- Run 2: the same group, as if the contract were a gift: the deposit is
+-- released 90 days after it came.
 insert into public.ledger_run (user_id, kind, rule_version, entry_count, line_count)
-values ('00000000-0000-0000-0000-00000000000a', 'receivable', 1, 2, 4);
+values ('00000000-0000-0000-0000-00000000000a', 'receivable', 2, 2, 4);
 create temp table run2 on commit drop as select max(id) as id from public.ledger_run;
 insert into public.ledger_entry (run_id, entry_id, event_at, source_kind, source_id, estimated, memo)
-select id, 1, '2026-09-01 10:15Z'::timestamptz, 'contract', '1', true, 'receivable' from run2
-union all select id, 2, '2026-10-01 10:15Z'::timestamptz, 'write_off', '1', true, 'write_off' from run2;
+select id, 1, '2026-08-20 10:00Z'::timestamptz, 'journal', '00000000-0000-0000-0000-0000000000a1:50', false, 'deposit' from run2
+union all select id, 2, '2026-11-18 10:00Z'::timestamptz, 'deposit_release', '00000000-0000-0000-0000-0000000000a1:50', false, 'deposit_released' from run2;
 insert into public.ledger_line (run_id, entry_id, line_no, account_code, amount_cents, registration_id, counterparty_id)
-select id, 1, 1, '1400', 500000, '00000000-0000-0000-0000-0000000000a1'::uuid, 777 from run2
-union all select id, 1, 2, '4100', -500000, '00000000-0000-0000-0000-0000000000a1', 777 from run2
-union all select id, 2, 1, '5900', 500000, '00000000-0000-0000-0000-0000000000a1', 777 from run2
-union all select id, 2, 2, '1400', -500000, '00000000-0000-0000-0000-0000000000a1', 777 from run2;
+select id, 1, 1, '4900', 480000, '00000000-0000-0000-0000-0000000000a1'::uuid, 777 from run2
+union all select id, 1, 2, '2200', -480000, '00000000-0000-0000-0000-0000000000a1', 777 from run2
+union all select id, 2, 1, '2200', 480000, '00000000-0000-0000-0000-0000000000a1', 777 from run2
+union all select id, 2, 2, '4900', -480000, '00000000-0000-0000-0000-0000000000a1', 777 from run2;
 update public.ledger_run set checksum = public.ledger_run_checksum(id) where id = (select id from run2);
 select pg_temp.check((public.ledger_run_check((select id from run2))->>'ok')::boolean, 'run 2 passes');
 
@@ -263,14 +288,15 @@ select pg_temp.check(
   'I-10: one active run');
 select pg_temp.check(
   (select count(*) from public.ledger_books where source = 'run') = 4
-  and (select sum(amount) from public.ledger_books where source = 'run' and account_code = '5900') = 5000.00,
+  and (select count(*) from public.ledger_books where source = 'run' and account_code = '4100') = 0
+  and (select sum(amount) from public.ledger_books where source = 'run' and account_code = '2200') = 0,
   'ledger_books reads the active run only');
 
 select pg_temp.check((public.ledger_run_activate((select id from run1))->>'active')::bigint = (select id from run1),
   'go back: run 1 is active again');
 select pg_temp.check(
   (select status from public.ledger_run where id = (select id from run2)) = 'retired'
-  and (select count(*) from public.ledger_books where source = 'run') = 5,
+  and (select sum(amount) from public.ledger_books where source = 'run' and account_code = '4100') = -4800.00,
   'go back: run 2 retired, the books read run 1');
 select pg_temp.check(
   (select count(*) from public.ledger_books where source = 'cash') = (select count(*) from public.ledger_cash_line),
@@ -290,8 +316,8 @@ set local role authenticated;
 select set_config('test.uid', '00000000-0000-0000-0000-00000000000a', true);
 select pg_temp.check((select count(*) from public.ledger_run) = 2, 'A reads its two runs');
 select pg_temp.check((select count(*) from public.ledger_entry) = 4, 'A reads its entries');
-select pg_temp.check((select count(*) from public.ledger_line) = 9, 'A reads its lines');
-select pg_temp.check((select count(*) from public.ledger_books where source = 'run') = 5, 'A reads the active run');
+select pg_temp.check((select count(*) from public.ledger_line) = 8, 'A reads its lines');
+select pg_temp.check((select count(*) from public.ledger_books where source = 'run') = 4, 'A reads the active run');
 select pg_temp.check((select count(*) from public.ledger_books where source = 'cash') = 2, 'A reads its cash lines');
 do $$ begin
   insert into public.ledger_run (user_id, kind, rule_version) values ('00000000-0000-0000-0000-00000000000a', 'receivable', 1);

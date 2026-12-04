@@ -809,3 +809,99 @@ real data.
   what they are (sales paid in another way, gifts, or moves to an alt
   outside the account). If they are not sales, a later rule version can
   leave them out, and the run gets smaller.
+
+## Stage 5, rule version 2 (2026-12-03): gifts and customer deposits
+
+The same copy (2026-12-02) and group, on the owner's computer, with the rule
+of [stage-5.md](stage-5.md) "The contract-sale rule". Setup and measure in
+8.7 s. Totals and counts only; no name.
+
+### The run
+
+| Measure | Value |
+| :------ | ----: |
+| Entries / lines / rows | 324 / 648 / 972 (budget: 972 + 20% = 1,167) |
+| Zero-price contracts to outsiders | 15 (46,555,212,721 ISK at the Jita split) |
+| … paid in advance (advance sale) | 1: 5,600,000,000 ISK paid, Jita estimate 2,118,500,000 ISK |
+| … gifts (no entry) | 14: 44,436,712,721 ISK at the Jita split |
+| Deposits (outsider `player_donation`, money in) | 165 from 152 counterparties, 115,928,980,308 ISK |
+| … taken by a contract / released after 90 days / open | 1 (5.6 B) / 158 (110.3 B) / 6 (11.1 M) |
+| Revenue `4100` | 5,600,000,000 ISK |
+| `2200` balance at the end | 11,100,000 ISK |
+| Bytes, two runs | ledger_run 56 kB, ledger_entry 200 kB, ledger_line 208 kB |
+
+Most deposits are not sales: 165 payments from outsiders, and only one
+contract takes one. The release after 90 days gives them back to `4900`, so
+the books end as stage 2 shows them. The run is larger than version 1 (972
+rows, against 165) only because each outsider payment is a deposit and a
+release.
+
+### Checks
+
+All pass: I-4 (0 unbalanced; database `balanced` ok), I-6 (the second build,
+sources in the other order, gives the same checksum; the database checksums
+agree), I-10 (activate, change, go back), I-11 (an outsider reads 0 runs,
+entries, lines and `ledger_books` rows), I-12 (`ledger_books` sums to 0 at
+2026-09-01, 2026-11-01 and 2026-12-02), I-14, Deposit (152 counterparties,
+0 failing; database `deposit` ok, 0 overdrawn). `ledger_books` for 90 days
+as the group: 43 to 75 ms. `node:test` 26 pass; `test/sql/ledger_run.sql`
+passes.
+
+### Parallel run with `payments.ts`
+
+| Outcome | Contracts | Jita estimate | Paid (rule) | Paid (`payments.ts`) |
+| :------ | --: | --: | --: | --: |
+| same | 0 | | | |
+| different | 0 | | | |
+| the rule only | 1 | 2,118,500,000 | 5,600,000,000 | 0 |
+| `payments.ts` only | 0 | | | |
+| neither | 14 | 44,436,712,721 | 0 | 0 |
+
+`payments.ts` looks 24 hours each side of the acceptance, so it cannot see
+a payment that came days before.
+
+### Advance payments of the capital ship contracts
+
+The owner named the capital ship contracts (2026-07-15 to 2026-07-26). The
+lab looked, for each zero-price contract, at every journal row of the
+group's wallets with money in from the acceptor or the acceptor's
+corporation, before the contract completed. The acceptor's corporation is
+today's (public ESI affiliation, 12 of 12 found), not the one at the time.
+A row near two contracts counts for each, so the ISK of a reading can count
+one payment twice.
+
+| Reading | Rule | All 15 contracts | Capital ships (10) | The others (5) |
+| :------ | :--- | :-- | :-- | :-- |
+| A (the rule) | `player_donation` from the acceptor into the issuing character or its corporation, ≤ 90 days | 2 contracts, 2 rows, 11.2 B | 2 contracts, 2 rows, 11.2 B | 0 |
+| B | as A, but from the acceptor's corporation, any ref type | 7 contracts, 18 rows, 442.2 B | 6 contracts, 16 rows, 379.2 B | 1 contract, 2 rows, 63.0 B |
+| C | any ref type, from the acceptor or its corporation, into any wallet of the group, ≤ 90 days | 11 contracts, 136 rows, 468.8 B | 9 contracts, 127 rows, 405.1 B | 2 contracts, 9 rows, 63.7 B |
+| D | as C, at any time before | 12 contracts, 2,106 rows, 1,191.4 B | 9 contracts, 1,794 rows, 939.0 B | 3 contracts, 312 rows, 252.4 B |
+
+Ref types of reading D for the capital ships: `corporation_account_withdrawal`
+1,681, `industry_job_tax` 94, `market_transaction` 7, `contract_price` 6,
+`office_rental_fee` 3, `player_donation` 2, `contract_price_payment_corp` 1.
+
+What this says:
+
+- **Reading A finds one payment of 5.6 B for two capital contracts** (the
+  same row, counted for each). The rule gives it to the first contract,
+  whose Jita estimate is 2.1 B, and the second contract is a gift. If that
+  payment was for both, the revenue total is right but its split is not.
+- **8 of the 10 capital contracts have no `player_donation` from the
+  acceptor in the record**, in 90 days or at any time before.
+- **Readings B to D are not payments for the most part.** 94% of their rows
+  are `corporation_account_withdrawal` (a character of the group takes ISK
+  out of a corporation; the acceptors are in a corporation that the group's
+  characters can withdraw from), plus industry tax, market sales and office
+  rent. They show that the acceptors' corporation is close to the group,
+  not that it paid.
+- The only other rows that can be payments are `contract_price` (6) and
+  `contract_price_payment_corp` (1): an ISK contract from the acceptor. The
+  lab did not test if they fall in the 90 days of a capital contract.
+
+So for 8 of the 10 capital contracts the payment is not in the record as a
+`player_donation`. It can be older than the record, by an ISK contract, by
+a character or corporation that is not the acceptor, or into a wallet that
+is not the issuer's. The owner decides; the rule changes only if the
+payment route is known.
+
