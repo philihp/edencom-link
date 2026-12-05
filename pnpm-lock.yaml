@@ -229,7 +229,7 @@ importers:
         version: 6.1.1(graphql@17.1.0)
       mcp-handler:
         specifier: ^2.1.0
-        version: 2.4.0(@modelcontextprotocol/server@2.4.0)(next@16.4.6(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
+        version: 2.5.0(@modelcontextprotocol/server@2.4.0)(next@16.4.6(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
       next:
         specifier: 16.4.6
         version: 16.4.6(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2584,8 +2584,8 @@ packages:
     resolution: {integrity: sha512-ayF7iT+44LXdxJLTrTd3TLQpFDDvPCBxXxbv+pMUSuHA5Q8zyAfwkRP6aHHwNVFBUFWtxAHqwNJxF8vMZLAbVg==}
     engines: {node: '>=18'}
 
-  mcp-handler@2.4.0:
-    resolution: {integrity: sha512-jJYsZ9lCswOiRQXaAtWuFLWGslw+O4+sLmnbiDBwSTBwR3fkbg0Ji/7/j7UvqJXo6QIQHxXybqZVSWm3NX/oFQ==}
+  mcp-handler@2.5.0:
+    resolution: {integrity: sha512-en+q+3njevtO1ZKZI7+ihkZ6VZFQrJbyk5+1SKdA0HTqEKWsQuZ/W4M2dJWeny5Bc015fVlTiArhRRV4H7g1ZA==}
     engines: {node: '>=20'}
     hasBin: true
     peerDependencies:
@@ -5550,7 +5550,7 @@ snapshots:
       web-worker: 1.5.0
     optional: true
 
-  mcp-handler@2.4.0(@modelcontextprotocol/server@2.4.0)(next@16.4.6(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)):
+  mcp-handler@2.5.0(@modelcontextprotocol/server@2.4.0)(next@16.4.6(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)):
     dependencies:
       '@modelcontextprotocol/server': 2.4.0
       chalk: 5.6.2
