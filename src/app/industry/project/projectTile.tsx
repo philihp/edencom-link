@@ -12,18 +12,19 @@ import styles from './project.module.css'
 // One project on the list page: the product, the name, the choices, and the
 // overall bar, weighted by value as on the project's own page.
 
-// The counts of each need: what its linked freelance jobs took in. Nothing
-// is in build and nothing is called yet.
+// The counts of each need: the units in hand (what its linked freelance jobs
+// took in, or the stock that the project holds when that is more). Nothing is
+// in build and nothing is called yet.
 const countsOf = (
   project: Project,
-  delivered: Readonly<Record<number, number>>,
+  inHand: Readonly<Record<number, number>>,
   prices: Readonly<Record<number, number>>
 ): NeedCounts[] =>
   map(
     (n): NeedCounts => ({
       quantity: n.quantity,
       buildable: n.buildable,
-      inHand: delivered[n.typeId] ?? 0,
+      inHand: inHand[n.typeId] ?? 0,
       locked: 0,
       tentative: 0,
       price: prices[n.typeId] ?? null,
@@ -35,14 +36,14 @@ type TileProps = {
   project: Project
   productName: string
   corporationName: string | null
-  // The units delivered to each need, by type.
-  delivered: Readonly<Record<number, number>>
+  // The units in hand of each need, by type.
+  inHand: Readonly<Record<number, number>>
   // Today's Jita split of each need.
   prices: Readonly<Record<number, number>>
 }
 
-export const ProjectTile = ({ project, productName, corporationName, delivered, prices }: TileProps) => {
-  const overall = overallProgress(countsOf(project, delivered, prices))
+export const ProjectTile = ({ project, productName, corporationName, inHand, prices }: TileProps) => {
+  const overall = overallProgress(countsOf(project, inHand, prices))
   const write = overall.by === 'value' ? formatIskShort : formatUnits
   return (
     <Link href={`/industry/project/${project.id}`} className={styles.projectTile}>

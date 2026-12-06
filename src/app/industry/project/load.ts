@@ -301,7 +301,7 @@ type Page<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null
 // Every row a query matches, past PostgREST's row cap. `page(from, to)`
 // answers one range of the query, in a fixed order. A failed page ends the
 // read with what came before it.
-const readAll = async <T>(
+export const readAll = async <T>(
   label: string,
   page: (from: number, to: number) => Page<T>,
   from = 0,
