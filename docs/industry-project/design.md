@@ -438,7 +438,10 @@ for each job that had progress, so what was delivered before it shows as
 one step.
 
 Every point uses **today's** prices, as the bar does. So the line shows
-deliveries and never a price change, and its end always meets the bar. A
+deliveries and never a price change, and its end meets the bar. The one
+exception is stock that the owner allocated by hand (section 10): it is in
+the bar and it has no delivery, so the bar can be ahead of the line; a
+note below the chart says so. A
 job that is linked later brings its whole history with it. There is no
 history per pilot: the participant rows keep only the current count.
 
@@ -736,8 +739,8 @@ the `/industry` header strip and `industry.module.css`.
   deliveries inside an opened component row, the call dialog, the grant
   notices. The image is `images.evetech.net/characters/{id}/portrait`, as
   on the other pages; a corporation gets no image in this version.
-- **Stock** (owner only, last on the page): the stacks allocated to the
-  project and where each one is. See below.
+- **Stock** (owner only, above the owner's controls): the stacks
+  allocated to the project and where each one is. See below.
 - **How to help** (viewer): open Opportunities in game, find the job by
   its name, commit, build, deliver to the office listed.
 
@@ -746,90 +749,146 @@ share, call, withdraw.
 
 ### Stock: where the components are (owner only)
 
-Additions 14 and 17. The last panel of the project page, for the owner:
-the stock **allocated to this project**, stack by stack, with the place of
-each stack.
+Additions 14 and 17. Built in stage 5. A panel of the project page, for
+the owner: the stock **allocated to this project**, stack by stack, with
+the place of each stack.
 
 ```sql
 industry_project_stock (
   id uuid primary key default gen_random_uuid(),
   project_id uuid not null references industry_project on delete cascade,
-  type_id bigint not null,               -- → industry_project_need
+  type_id bigint not null,               -- with project_id → industry_project_need, on delete cascade
   item_id bigint not null,               -- the asset stack
-  corporation_id bigint, registration_id uuid,     -- the holder: one of the two
+  corporation_id bigint, registration_id uuid,     -- the holder: exactly one of the two
   quantity bigint not null check (quantity > 0),   -- units of the stack held for this project
-  root_location_id bigint, system_id bigint,       -- the place, as last seen
-  location_flag text, container_item_id bigint,
-  seen_at timestamptz,                   -- the asset pull that last saw the stack
+  root_location_id bigint, root_location_type text,  -- the root place, as last seen
+  location_flag text,                    -- the stack's own flag
+  division_flag text,                    -- the hangar nearest the root: CorpSAG1-7, CorpDeliveries, Hangar
+  seen_at timestamptz not null,          -- the last time the stack was seen in the assets
   status text not null check (status in ('held', 'lost')),
   source text not null check (source in ('auto', 'manual')),
-  unique (project_id, item_id)
+  allocated_by uuid, allocated_at timestamptz not null,
+  unique (project_id, item_id, source)
 )
 ```
 
-- **One unit, one project.** For one stack, the sum of `quantity` over
-  every project is never more than the stack holds. A stack can be split
-  between projects ("120 of this stack of 170 are for the Sotiyo, 50 for
-  the Athanor"). Both writers below take a lock on the stack's holder, so
-  two writes cannot give the same units twice.
-- **Automatic.** After each `corp-assets` reconcile of a corporation with
-  an open project, the SQL function
-  `industry_project_stock_reconcile(corporation_id)` runs (best-effort,
-  as `recordAssetValue` does):
-  1. It follows each allocated stack by `item_id` and stores its place. A
-     stack that moved keeps its allocation; the place is new.
-  2. A stack that has fewer units than its allocations: the project made
-     first keeps its units, the later ones lose the difference.
-  3. A stack whose id is gone (stacked into another, split, repackaged):
-     the function looks for free units of the type with the same holder in
-     the same place, and points the allocation there. If it finds none,
-     the row stays with its last place and `status = 'lost'`.
-  4. Top-up: projects in the order they were made, for each need with
-     `A < D`, it allocates free stock of the type that the corporation
-     holds, up to `D`: first the stacks in the delivery office of the
-     need's freelance jobs, then the others, largest first. So delivered
-     units get a stack and a place with no work by the owner.
-  It never allocates more than `D` by itself: stock above the delivered
-  count can be for anything.
-- **By hand.** In the panel the owner can allocate free stock (a stack of
-  the corporation or of the owner's characters, all of it or a quantity),
-  release it, or move it to another project of the owner. This is how
-  stock that no pilot delivered counts: the Marines bought in Jita, parts
-  left from an older build. It replaces a typed "in hand" number **(Q
-  11)**, which two projects can both claim.
-- **What the panel shows.** One row per component: need, in hand,
-  allocated, then one line per stack: quantity, place ("C-J6MT · Sotiyo ›
-  office › hangar 3"), the holder's portrait when a character holds it.
-  Below the allocated lines, in a weaker colour: free stock of the type
-  with an "allocate" button, and stock that another project holds, with
-  the project's name. Marks: "other system" with the jump count (measured
-  from the delivery office), "lost" with the last place, and "not found"
-  for `D − A` when the asset pull is newer than the delivery.
+There is no system column: the page gets the system of a root place from
+`resolveLocations.ts`, as the asset pages do. An `auto` row and a `manual`
+row can be on one stack, so the key holds `source`.
+
+- **One unit, one project.** For one stack, the sum of `quantity` of the
+  `held` rows over every project of every account is never more than the
+  stack holds. A stack can be split between projects ("120 of this stack
+  of 170 are for the Sotiyo, 50 for the Athanor"). Each writer below takes
+  one advisory lock for the whole table
+  (`hashtextextended('industry_project_stock', 0)`) before it reads the
+  free units, so two writes cannot give the same units twice. The writes
+  are few and short, so one lock is sufficient. `authenticated` has only
+  `select` and `delete` on the table; each insert and update is by a
+  function that only the service role can run.
+- **Rows that follow the deliveries (`auto`).**
+  `industry_project_stock_reconcile(p_corporation_id, p_registration_id)`
+  takes exactly one holder: a corporation or a character. It works on the
+  rows of that holder and the rows whose stack that holder has now.
+  1. **Follow.** Each row gets the place of its stack, by `item_id`. A
+     stack that moved keeps its allocation; the place is new. A stack that
+     changed hands between the project's corporation and a character of
+     the project's owner keeps it too. A `lost` row whose stack is seen
+     again is `held` again.
+  2. **Shrunk.** A stack that has fewer units than its rows: the project
+     made first keeps its units (`auto` before `manual` in one project),
+     the later ones lose the difference.
+  3. **Gone.** A stack whose id is gone (stacked into another, split,
+     repackaged) loses all its units.
+  The units that steps 2 and 3 took away are looked for among the free
+  units of the type, of the same holder, in the same root place. Units
+  that are not found: an `auto` row is removed (step 4 gives it stock
+  again), a `manual` row of a stack that is gone stays with its last place
+  and `status = 'lost'`, and a `manual` row of a shrunk stack keeps what
+  is left.
+  4. **Equal to the deliveries** (a corporation only). For each open
+     project of the corporation, oldest first, and each need, the `auto`
+     rows are made equal to `min(need, D)`. Short: it allocates free stock
+     of the type that the corporation holds, first the stacks whose root
+     place is a delivery office of the need's freelance jobs, then the
+     stacks with the most free units. Too many (a job was taken off the
+     need): it trims the smallest rows first. So delivered units get a
+     stack and a place with no work by the owner, and the function never
+     allocates more than `D` by itself: stock above the delivered count
+     can be for anything.
+  It runs, best-effort as `recordAssetValue` does
+  (`src/jobs/projectStock.js`), after each `corp-assets` and
+  `character-assets` reconcile, after the auto-bind of each
+  `corp-freelance-jobs` pull, and from the page when a job is linked or
+  taken off or a project is made or opened again. For a holder with no
+  stock row and no open project it ends at once.
+- **By hand (`manual`).** In the panel the owner can allocate free stock
+  (a stack of the project's corporation or of the owner's characters, all
+  of the free units or a quantity), release it, or move it to another open
+  project of the owner that has the type on its bill. This is how stock
+  that no pilot delivered counts: the Marines bought in Jita, parts left
+  from an older build. It replaces a typed "in hand" number **(Q 11)**,
+  which two projects can both claim. Allocate is
+  `industry_project_stock_allocate(user, project, item, quantity)` (null =
+  every free unit, 0 = release) and move is
+  `industry_project_stock_move(user, stock row, target project)`; the
+  server action gives the account id of the cookie session. Release is a
+  plain delete under the owner's policy. The functions refuse a project or
+  a stack that is not the account's (`42501`), a closed project or more
+  than the free units (`PT409`), a stack that is not in the assets
+  (`P0002`) and a type that is not on the bill (`22023`).
+- **The counts.** `A` of a need is the sum of its `held` rows, `auto` and
+  `manual`; `H = max(D, A)` (section 6). "Not found" is
+  `min(D, need) − A of the auto rows`: units that pilots delivered and
+  that no stack holds yet.
+- **What the panel shows.** One group per component that has stock: need,
+  delivered, allocated, in hand, and the "not found" and "lost" counts.
+  Then one line per stack that the project holds: quantity, place
+  ("C-J6MT - Sotiyo › office › hangar 3"), a "delivered" or "by hand" tag, the
+  holder's portrait when a character holds it, and for a row by hand the
+  move and release buttons. Below, in a weaker colour: free stock of the
+  type with an "allocate" button, and stock that another project of the
+  owner holds, with the project's name. Marks: "other system" with the
+  jump count, "system not known", and "lost" with the last place. The
+  jumps are from the systems of the delivery offices of the project's
+  jobs, or, with no office, from the system that holds the most of the
+  project's stock; the stargate graph is read only when something is
+  outside those systems.
 - **Summary line.** Units allocated and the count of stacks; units per
   main place; units in other systems; units lost or not found; free units
   of the bill's types.
 - **Who sees it.** Only the account that owns the project. RLS on the
-  table is owner-only. The panel is read on the owner's cookie session,
-  never on the service role that serves a share. A share recipient, a
-  signed-out visitor and the link card get nothing of it: where the
-  corporation keeps a Keepstar's parts is not for the audience. They see
-  only the number `H` in the bars.
-- **Source.** `corp_asset` and `character_asset` (item id, quantity,
-  parent, flag) with `corp_asset_filter()` and `character_asset_filter()`
-  for the root place and system; `resolveLocations.ts` names the places.
-  No new extract.
-- **End of a project.** Closing a project (status `done`) releases its
-  allocations: the build used the items.
+  table is owner-only. The panel is read on the owner's cookie session
+  (`loadStock.ts`), never on the service role that serves a share. A share
+  recipient, a signed-out visitor and the link card get nothing of it:
+  where the corporation keeps a Keepstar's parts is not for the audience.
+  They see only the number `H` in the bars.
+- **Source.** The asset tables. `industry_project_stack_place(item_id)`
+  climbs from a stack to its root and gives the holder, the units, the
+  root place and the hangar; `industry_project_stock_stacks(corporation,
+  registrations, types)` lists the stacks of the bill's types with the
+  units that the caller's projects hold of each. Both run with the
+  caller's rights. No new extract.
+- **End of a project.** A trigger on `industry_project` deletes the stock
+  rows of a project when its status becomes `done`: the build used the
+  items. A deleted project takes its rows with it.
 - **Limits.** `corp-assets` runs one time each day, so the panel shows the
   age of the pull and a refresh button (the existing on-demand corp job).
   Items in a pilot's hands before delivery do not show; the site reads
-  only the owner's hangars.
+  only the owner's hangars. When two accounts run projects on one
+  corporation, the free count on the page subtracts only the caller's own
+  projects (RLS hides the other account's rows); the allocate function
+  counts every project and refuses the units that are not free. Stock by
+  hand is in the bars and not in the value timeline.
 
-Pure module `src/app/industry/project/stock.ts` (rows by type and stack,
-the marks, the summary), tested. `test/sql/industry_project_stock.sql`:
-one unit in one project under two concurrent writers, a moved stack, a
-shrunk stack (oldest project keeps), a merged stack, a lost stack, the
-top-up order.
+Pure module `src/app/industry/project/stock.ts` (the counts, the place
+text, the jumps, the panel rows, the marks, the summary), tested.
+`test/sql/industry_project_stock.sql`: the places, the top-up order and
+the trim, the rules by hand across three accounts with each error code,
+move, a moved, shrunk, split, merged, lost and seen-again stack, a stack
+that changed hands, who can do what as `authenticated`, a closed and a
+deleted project. The test runs in one session, so it proves the
+arithmetic of each writer and not two writers at the same time.
 
 ## 11. Stages
 
@@ -854,9 +913,9 @@ Each is one PR. Each leaves the site working.
    overall bar weighted by value (delivered and open parts), and the
    value timeline with its progress history (the owner's two rules of
    2026-12-03; the history was a "later" item of stage 8).
-5. **Stock.** `industry_project_stock`, the reconcile function and its SQL
-   test, the owner's stock panel with allocate, release and move, `H` in
-   the bars.
+5. **Stock.** Built: `industry_project_stock`, the reconcile function and
+   its SQL test, the hand writes (allocate, release, move), the owner's
+   stock panel, `H` in the bars of the project page and of the list.
 6. **Sharing.** The share table, the dialog, `access.ts`, the card,
    "shared with you".
 7. **Calls.** The call table, `calls.ts`, the call dialog, the in-build

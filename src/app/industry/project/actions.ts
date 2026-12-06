@@ -9,11 +9,12 @@ import { createClient } from '@/utils/supabase/server'
 import { createServiceClient } from '@/utils/supabase/service'
 
 import { establishedUser } from '../../account/lib/establishedUser'
-import { dispatchFreelanceJobs } from '../../character/dispatchRefresh'
+import { dispatchFreelanceJobs, dispatchSingleJob } from '../../character/dispatchRefresh'
 import { ASSUMPTION, billNeeds, parseMe, parseName } from './bill'
 import { loadChoices } from './choices'
 import { oneTypeOf } from './freelance'
-import { isJobId, isProjectId, loadAltcorps, loadCorporationJob, loadOwnProject } from './load'
+import { isJobId, isProjectId, loadAltcorps, loadCorporationJob, loadOwnCharacters, loadOwnProject } from './load'
+import { parseQuantity } from './stock'
 
 // Every write is on the cookie session; RLS pins each row to the caller, and
 // the user_id filters below are belt and braces.
@@ -47,6 +48,21 @@ const autobind = async (corporationId: number | null): Promise<void> => {
   if (corporationId == null) return
   const { error } = await createServiceClient().rpc('industry_project_autobind', { p_corporation_id: corporationId })
   if (error) console.error(`[industry project] autobind failed: ${error.message}`)
+  await reconcileStock(corporationId)
+}
+
+// Bring the stock of the corporation's projects level with their links now
+// (industry_project_stock_reconcile, design section 10 "Stock"): the units
+// delivered to a job that was linked get a stack, and the ones of a job that
+// was taken off are free again. The service role's function, for the
+// corporation of a project that the caller owns. Best effort: each asset pull
+// and each freelance pull runs it too.
+const reconcileStock = async (corporationId: number | null): Promise<void> => {
+  if (corporationId == null) return
+  const { error } = await createServiceClient().rpc('industry_project_stock_reconcile', {
+    p_corporation_id: corporationId,
+  })
+  if (error) console.error(`[industry project] stock reconcile failed: ${error.message}`)
 }
 
 // Which altcorp the form named. No altcorp at all is a project with no
@@ -153,7 +169,8 @@ export const renameProject = async (id: string, formData: FormData): Promise<Act
 }
 
 // Close a project (done) or open it again. A closed project keeps its page;
-// it only stops taking new freelance jobs.
+// it stops taking new freelance jobs, and the database releases its stock
+// (the trigger on industry_project): the build used the items.
 export const setProjectStatus = async (id: string, status: 'open' | 'done'): Promise<ActionResult> => {
   if (!isProjectId(id) || (status !== 'open' && status !== 'done')) return { error: 'No such project.' }
   const { supabase, userId } = await requireUser()
@@ -242,6 +259,7 @@ export const linkJob = async (projectId: string, jobId: string): Promise<ActionR
   if (error) return { error: linkError(error) }
   const { error: holdError } = await supabase.from('industry_project_binding_hold').delete().eq('job_id', jobId)
   if (holdError) console.error(`[industry project] hold not removed: ${holdError.message}`)
+  await reconcileStock(project.corporationId)
   revalidatePath(LIST)
   revalidatePath(pageOf(projectId))
   return { ok: 'Linked.' }
@@ -265,7 +283,102 @@ export const unlinkJob = async (projectId: string, jobId: string): Promise<Actio
     .eq('job_id', jobId)
     .eq('project_id', projectId)
   if (error) return { error: error.message }
+  await reconcileStock(project.corporationId)
   revalidatePath(LIST)
   revalidatePath(pageOf(projectId))
   return { ok: 'Taken off.' }
+}
+
+// ── Stock: the stacks a project holds ──────────────────────────────────────
+// Design section 10, "Stock". One unit of stock is for one project at most,
+// across the projects of every account, so the two writes that take units
+// are SQL functions of the service role that count under a lock; this file
+// gives them the caller's id from the cookie session, and the functions check
+// that the project and the stack are that account's.
+
+// What the stock functions refuse, as a sentence.
+const stockError = (error: { code?: string; message: string }): string =>
+  match(error.code)
+    .with(RLS_REFUSED, () => 'This stock is not yours to allocate to this project.')
+    .with('P0002', () => 'The stack is not in the assets now. Read the assets again, then try again.')
+    .with('PT409', '22023', () => `${error.message.charAt(0).toUpperCase()}${error.message.slice(1)}.`)
+    .otherwise(() => error.message)
+
+const isStackId = (itemId: number): boolean => Number.isSafeInteger(itemId) && itemId > 0
+
+// Allocate free units of one stack to this project: a stack of the project's
+// corporation or of one of the owner's characters, of an item on the bill.
+export const allocateStock = async (projectId: string, itemId: number, formData?: FormData): Promise<ActionResult> => {
+  if (!isProjectId(projectId) || !isStackId(itemId)) return { error: 'No such project.' }
+  const quantity = parseQuantity(formData?.get('quantity'))
+  if (quantity === undefined) return { error: 'The quantity must be a whole number of 1 or more.' }
+  const { userId } = await requireUser()
+  const { data, error } = await createServiceClient().rpc('industry_project_stock_allocate', {
+    p_user_id: userId,
+    p_project_id: projectId,
+    p_item_id: itemId,
+    p_quantity: quantity,
+  })
+  if (error) return { error: stockError(error) }
+  revalidatePath(LIST)
+  revalidatePath(pageOf(projectId))
+  return Number(data) > 0 ? { ok: 'Allocated.' } : { error: 'This stack has no free unit now.' }
+}
+
+// Release stock that the owner allocated by hand: its units are free for any
+// project again. A row that the database made for delivered units is not
+// released here; it follows the deliveries.
+export const releaseStock = async (projectId: string, stockId: string): Promise<ActionResult> => {
+  if (!isProjectId(projectId) || !isProjectId(stockId)) return { error: 'No such project.' }
+  const { supabase, userId } = await requireUser()
+  const project = await loadOwnProject(supabase, userId, projectId)
+  if (!project) return { error: 'No such project.' }
+  const { error } = await supabase
+    .from('industry_project_stock')
+    .delete()
+    .eq('id', stockId)
+    .eq('project_id', projectId)
+    .eq('source', 'manual')
+  if (error) return { error: error.message }
+  revalidatePath(LIST)
+  revalidatePath(pageOf(projectId))
+  return { ok: 'Released.' }
+}
+
+// Move stock that the owner allocated by hand to another open project of the
+// owner that has the item on its bill.
+export const moveStock = async (projectId: string, stockId: string, toProjectId: string): Promise<ActionResult> => {
+  if (!isProjectId(projectId) || !isProjectId(stockId) || !isProjectId(toProjectId))
+    return { error: 'No such project.' }
+  const { userId } = await requireUser()
+  const { error } = await createServiceClient().rpc('industry_project_stock_move', {
+    p_user_id: userId,
+    p_stock_id: stockId,
+    p_to_project_id: toProjectId,
+  })
+  if (error) return { error: stockError(error) }
+  revalidatePath(LIST)
+  revalidatePath(pageOf(projectId))
+  revalidatePath(pageOf(toProjectId))
+  return { ok: 'Moved.' }
+}
+
+// Read the assets of the project's corporation now: the refresh button of the
+// stock panel. It starts the corp-assets job for the corporation, as its cell
+// on /account/registrations does (coalesced: a pull in the last ten minutes,
+// or one that runs now, starts nothing). The stock follows when the pull ends.
+export const refreshStock = async (projectId: string): Promise<ActionResult> => {
+  if (!isProjectId(projectId)) return { error: 'No such project.' }
+  const { supabase, userId } = await requireUser()
+  const project = await loadOwnProject(supabase, userId, projectId)
+  if (!project) return { error: 'No such project.' }
+  if (project.corporationId == null) return { error: 'This project has no corporation to read assets from.' }
+  const characters = await loadOwnCharacters(supabase)
+  const member = characters.find((c) => c.corporationId === project.corporationId)
+  if (!member) return { error: 'None of your characters is in the corporation of this project now.' }
+  await dispatchSingleJob(userId, 'corp-assets', { id: member.registrationId, name: member.name })
+  revalidatePath(pageOf(projectId))
+  return {
+    ok: 'Reading the assets now, unless a pull ran in the last ten minutes. Load the page again in a few minutes.',
+  }
 }

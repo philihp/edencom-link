@@ -12,6 +12,7 @@ import {
   refreshAssetSummary,
 } from './lib.js'
 import { recordAssetValue } from './assetValues.js'
+import { recordProjectStock } from './projectStock.js'
 
 const TAG = 'character-assets'
 const SCOPE = 'esi-assets.read_assets.v1'
@@ -217,6 +218,11 @@ export const runCharacterAssets = ({ registrationIds } = {}) =>
       // Today's point on the /asset valuation chart (docs/asset-valuation.md);
       // best-effort, after the claim so it values what this run saw.
       await recordAssetValue(TAG, { registration_id })
+
+      // A stack that an industry project holds, in this character's hangar,
+      // is followed to its place (docs/industry-project/design.md, "Stock");
+      // best-effort, after the claim.
+      await recordProjectStock(TAG, { registration_id })
 
       const dt = Date.now() - t0
       console.log(

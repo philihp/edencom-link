@@ -13,6 +13,7 @@ import {
   refreshAssetSummary,
 } from './lib.js'
 import { recordAssetValue } from './assetValues.js'
+import { recordProjectStock } from './projectStock.js'
 
 const TAG = 'corp-assets'
 export const SCOPE = 'esi-assets.read_corporation_assets.v1'
@@ -190,6 +191,10 @@ export const runCorpAssets = ({ registrationIds } = {}) =>
     // Today's point on the /asset valuation chart (docs/asset-valuation.md);
     // best-effort, after the claim so it values what this run saw.
     await recordAssetValue(TAG, { corporation_id })
+
+    // The stock of the industry projects follows the stacks this run saw
+    // (docs/industry-project/design.md, "Stock"); best-effort, after the claim.
+    await recordProjectStock(TAG, { corporation_id })
 
     // Corp assets sit in the same /asset rollup as the character ones, and a
     // corp's holdings show on the page of every account with a character in it

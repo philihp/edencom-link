@@ -5,7 +5,7 @@ import { getSdeTypeNames } from '@/sdeTypes'
 import { createClient } from '@/utils/supabase/server'
 
 import { establishedUser } from '../../../account/lib/establishedUser'
-import { notLinkedRows } from '../freelance'
+import { deliveredByType, notLinkedRows } from '../freelance'
 import {
   corporationLabel,
   corporationNames,
@@ -15,18 +15,22 @@ import {
   loadJitaSplit,
   loadOwnCharacters,
   loadOwnProject,
+  loadOwnProjects,
   loadParticipants,
   loadProgressHistory,
   loadProjectLinks,
 } from '../load'
+import { loadOwnStock, loadStockView } from '../loadStock'
+import { allocatedByType } from '../stock'
 import { ProjectView } from './projectView'
 
 // /industry/project/[projectId] — one group build (docs/industry-project/
-// design.md section 10). Stage 4 of the design: the owner's page only. The
+// design.md section 10). Stage 5 of the design: the owner's page only. The
 // page loads the stored bill, the names, today's Jita split, the freelance
 // jobs that the project holds with their participants and progress history,
-// and, for a project with a corporation, that corporation's other jobs and
-// what the last pulls say about our access; projectView draws them.
+// the stock that the project holds with the place of each stack, and, for a
+// project with a corporation, that corporation's other jobs and what the last
+// pulls say about our access; projectView draws them.
 
 type ProjectParams = {
   params: Promise<{ projectId: string }>
@@ -49,7 +53,7 @@ const ProjectPage = async ({ params }: ProjectParams) => {
 
   const typeIds = map((n) => n.typeId, project.needs)
   const corporationId = project.corporationId
-  const [prices, corpNames, active, closed, access, links, characters] = await Promise.all([
+  const [prices, corpNames, active, closed, access, links, characters, stockRows, projects] = await Promise.all([
     loadJitaSplit(typeIds),
     corporationNames(supabase, corporationId == null ? [] : [corporationId]),
     corporationId == null ? [] : loadActiveFreelanceJobs(supabase, corporationId),
@@ -57,11 +61,21 @@ const ProjectPage = async ({ params }: ProjectParams) => {
     loadFreelanceAccess(supabase, user.id, corporationId == null ? [] : [corporationId]),
     loadProjectLinks(supabase, user.id, project.id),
     loadOwnCharacters(supabase),
+    loadOwnStock(supabase),
+    loadOwnProjects(supabase, user.id),
   ])
   const linkedJobIds = map((l) => l.job.jobId, links.linked)
-  const [participants, history] = await Promise.all([
+  const [participants, history, stock] = await Promise.all([
     loadParticipants(supabase, linkedJobIds),
     loadProgressHistory(supabase, linkedJobIds),
+    loadStockView(supabase, {
+      project,
+      delivered: deliveredByType(links.linked),
+      officeLocationIds: chain((l) => l.job.officeLocationIds, links.linked),
+      rows: stockRows,
+      characters,
+      projects,
+    }),
   ])
   const rows = notLinkedRows([...active, ...closed], new Set(typeIds), links.links)
   // The types the listed jobs take, so a job for a type that is not on the
@@ -87,6 +101,8 @@ const ProjectPage = async ({ params }: ProjectParams) => {
           ? null
           : { corporationName, access: access[corporationId] ?? { kind: 'pending' }, rows }
       }
+      allocated={allocatedByType(stockRows.filter((r) => r.projectId === project.id))}
+      stock={stock}
     />
   )
 }

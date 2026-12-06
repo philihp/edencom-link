@@ -20,14 +20,17 @@ import {
   loadOwnCharacters,
   loadOwnProjects,
 } from './load'
+import { loadOwnStock } from './loadStock'
 import { NewProjectForm } from './newProjectForm'
 import { ProjectTile } from './projectTile'
 import styles from './project.module.css'
+import { inHandByProject } from './stock'
 
 // /industry/project — the caller's group builds (docs/industry-project/
 // design.md section 10): one tile per project, and the form that makes one.
-// Stage 4 of the design: the owner's own projects, each with its overall bar
-// (what the linked freelance jobs took in, weighted by today's Jita split),
+// Stage 5 of the design: the owner's own projects, each with its overall bar
+// (what the linked freelance jobs took in, or the stock that the project
+// holds when that is more, weighted by today's Jita split),
 // and the corporation grant warning (section 9) for each altcorp whose
 // freelance jobs we cannot read as a manager.
 
@@ -43,7 +46,7 @@ const ProjectsPage = async () => {
     loadChoices(),
     loadAltcorps(supabase),
   ])
-  const [productNames, corpNames, access, characters, delivered, prices] = await Promise.all([
+  const [productNames, corpNames, access, characters, delivered, prices, stockRows] = await Promise.all([
     getSdeTypeNames(uniq(map((p) => p.productTypeId, projects))),
     corporationNames(supabase, uniq(chain((p) => (p.corporationId == null ? [] : [p.corporationId]), projects))),
     loadFreelanceAccess(
@@ -54,7 +57,9 @@ const ProjectsPage = async () => {
     loadOwnCharacters(supabase),
     loadDeliveredByProject(supabase),
     loadJitaSplit(uniq(chain((p) => map((n) => n.typeId, p.needs), projects))),
+    loadOwnStock(supabase),
   ])
+  const inHand = inHandByProject(delivered, stockRows)
 
   // The corporation grant warning: one for each altcorp whose freelance jobs
   // we cannot read as a manager, with the director that proves the altcorp.
@@ -112,7 +117,7 @@ const ProjectsPage = async () => {
               corporationName={
                 project.corporationId == null ? null : corporationLabel(corpNames, project.corporationId)
               }
-              delivered={delivered[project.id] ?? {}}
+              inHand={inHand[project.id] ?? {}}
               prices={prices}
             />
           ))}

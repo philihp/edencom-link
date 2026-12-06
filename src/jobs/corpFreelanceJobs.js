@@ -52,6 +52,7 @@ import {
   pullUnits,
 } from './freelanceJobFields.js'
 import { cli, forEachCorporation, forEachSequential } from './lib.js'
+import { recordProjectStock } from './projectStock.js'
 import { ranRecently } from './ranRecently.js'
 
 const TAG = 'corp-freelance-jobs'
@@ -222,11 +223,14 @@ const syncParticipants = ({ access_token, corporation_id, storedById, listed, bu
 
 // Link the corporation's new jobs to its open projects (industry_project_
 // autobind, design section 5). Best-effort: a pull that stored its jobs is a
-// good pull, and the next one tries the links again.
+// good pull, and the next one tries the links again. Then the delivered
+// units that this pull stored get a stack of the corporation's stock, where
+// the last asset pull saw one (design section 10, "Stock").
 const autobind = async (corporation_id, ctx) => {
   const { data, error } = await sudoSupabase.rpc('industry_project_autobind', { p_corporation_id: corporation_id })
   if (error) console.error(`[${TAG}] ${ctx}: autobind FAILED message=${error.message}`)
   else if (Number(data) > 0) console.log(`[${TAG}] ${ctx}: ${data} job(s) linked to a project`)
+  await recordProjectStock(TAG, { corporation_id })
 }
 
 // One corporation, with the token of a manager. The listing is not caught: a

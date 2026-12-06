@@ -9,23 +9,27 @@ import { contributorRows, type Participant } from '../contributors'
 import { formatDay, formatIskShort, formatPercent, formatUnits, unpricedNote } from '../format'
 import { deliveredByType, deliveredUnits, isActive, targetUnits, type LinkedJob } from '../freelance'
 import type { Project } from '../load'
+import type { StockView } from '../loadStock'
 import { billValue, costToBuy, needParts, overallProgress, share, type NeedCounts } from '../progress'
 import { ProgressBar, ProgressLegend } from '../progressBar'
 import styles from '../project.module.css'
+import { inHand } from '../stock'
 import { framedTimeline, valueTimeline, type ProgressPoint, type TimelineNeed } from '../timeline'
 import { ContributorsPanel } from './contributorsPanel'
 import { FreelancePanel, type FreelanceView } from './freelancePanel'
 import { LinkButton } from './linkButton'
 import { ProjectControls } from './projectControls'
+import { StockPanel } from './stockPanel'
 import { ValueTimelineChart } from './valueTimelineChart'
 
 // One project as a page: the identity strip, the overall bar weighted by
 // value with the product image, the number tiles, the value timeline, the
 // component rows with their freelance jobs, the contributors, and the
 // owner's controls. Plain data in, so the page that loads it decides who the
-// viewer is. Stage 4 of the design: the freelance jobs that the project holds
-// fill its needs. Nothing is in build and nothing is called yet; those parts
-// of the bars come with the later stages.
+// viewer is. Stage 5 of the design: the freelance jobs that the project holds
+// fill its needs, and so does the stock that the project holds (in hand is the
+// larger of the two). Nothing is in build and nothing is called yet; those
+// parts of the bars come with the later stages.
 
 type ProjectViewProps = {
   project: Project
@@ -50,6 +54,11 @@ type ProjectViewProps = {
   // The other freelance jobs of the project's corporation, for the owner;
   // null for a project with no corporation.
   freelance: FreelanceView | null
+  // The units of stock that the project holds, by type (A of section 6).
+  allocated: Readonly<Record<number, number>>
+  // The stacks behind those units and the free stock, for the owner; null
+  // for any other viewer.
+  stock: StockView | null
 }
 
 const jobProgress = (l: LinkedJob): string => {
@@ -71,6 +80,8 @@ export const ProjectView = ({
   ownCharacterIds,
   now,
   freelance,
+  allocated,
+  stock,
 }: ProjectViewProps) => {
   const delivered = deliveredByType(linked)
   const jobsByType = groupBy((l: LinkedJob) => String(l.typeId), [...linked])
@@ -78,7 +89,7 @@ export const ProjectView = ({
     const counts: NeedCounts = {
       quantity: need.quantity,
       buildable: need.buildable,
-      inHand: delivered[need.typeId] ?? 0,
+      inHand: inHand(delivered[need.typeId] ?? 0, allocated[need.typeId] ?? 0),
       locked: 0,
       tentative: 0,
       price: prices[need.typeId] ?? null,
@@ -129,6 +140,9 @@ export const ProjectView = ({
     Date.parse(project.createdAt),
     now
   )
+
+  // Stock that no pilot delivered is in the bar and not in the timeline.
+  const fromStock = rows.some((r) => (allocated[r.need.typeId] ?? 0) > (delivered[r.need.typeId] ?? 0))
 
   const contributors = contributorRows(participants, jobsById, prices, new Set(ownCharacterIds))
   const delivering = filter((c) => !c.signedUpOnly, contributors).length
@@ -257,6 +271,9 @@ export const ProjectView = ({
           <span>
             One step for each change that a pull saw, so the time of a delivery is right to within one pull. Every point
             uses today&apos;s prices, so the line shows deliveries, not price changes.
+            {fromStock
+              ? ' Stock that you allocated and that no pilot delivered is in the bar and not in the line.'
+              : ''}
           </span>
         </div>
       </section>
@@ -332,8 +349,8 @@ export const ProjectView = ({
         </div>
         <div className={industryStyles.panelFoot}>
           <span>
-            Delivered counts what the linked freelance jobs took in, never more than the need. Builds in progress and
-            calls come in the next stages.
+            Delivered counts what the linked freelance jobs took in, or the stock that the project holds when that is
+            more; never more than the need. Builds in progress and calls come in the next stages.
           </span>
         </div>
       </section>
@@ -347,6 +364,16 @@ export const ProjectView = ({
 
       {isOwner && freelance ? (
         <FreelancePanel projectId={project.id} open={project.status === 'open'} freelance={freelance} names={names} />
+      ) : null}
+
+      {isOwner && stock ? (
+        <StockPanel
+          projectId={project.id}
+          open={project.status === 'open'}
+          hasCorporation={project.corporationId != null}
+          stock={stock}
+          names={names}
+        />
       ) : null}
 
       {isOwner ? (
