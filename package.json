@@ -118,7 +118,7 @@
     "lint-staged": "17.6.3",
     "oxlint": "1.95.0",
     "prettier": "3.10.1",
-    "supabase": "3.4.0",
+    "supabase": "3.5.0",
     "typescript": "7.0.2"
   }
 }
