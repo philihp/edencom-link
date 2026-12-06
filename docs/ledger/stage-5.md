@@ -1,4 +1,4 @@
-# Ledger stage 5 — stored entries, receivables, and the inventory rules of gate 4
+# Ledger stage 5 — stored entries, contract sales, and the inventory rules of gate 4
 
 Stage 5 of [plan.md](plan.md) (layer 4). This note is step 1 of the stage
 protocol. It was written on 2026-12-01, after gate 4, during the soaks of
@@ -40,7 +40,8 @@ each month.
 
 ## What stage 5 ships
 
-Stage 5 ships the container for stored entries and one rule: the receivable.
+Stage 5 ships the container for stored entries and one rule: the contract
+sale (rule version 2: customer deposits, advance sales and gifts).
 It ships no inventory entry. Stage 6 adds inventory as a new run kind in the
 same container.
 
@@ -63,21 +64,43 @@ The service role gets no `DELETE` grant on a run that is `active`.
 **No write to a source table.** The build reads the contract tables and the
 journals. It writes only to the three new tables (I-1).
 
-## The receivable rule
+## The contract-sale rule (rule version 2)
 
-From design.md, "a sale on credit". Stage 5 has no inventory, so it posts
-only the receivable side. Stage 6 adds the cost side to the same entry kind.
+Rule version 1 (PR #1379) took each zero-price contract to an outsider as a
+sale on credit: a receivable at the Jita split, settled by a later
+`player_donation`, written off after 30 days. The lab found 15 such
+contracts, 46.6 B ISK, none settled. On 2026-12-03 the owner said what they
+are: "those are all gifts, except those capital ships were paid for in
+advance"; the window: "90 days is a good window"; the payee: "it would be to
+the same character or corp". Rule version 2 follows that. The run kind
+keeps the name `receivable`.
 
 | Event | Entry |
 | :---- | :---- |
-| A contract of the group completes, kind item exchange, price 0 and reward 0, the acceptor is not in the group, the contract has offered items | debit `1400 Receivables`, credit `4100 Revenue: contract sales`, at the Jita split of the items at the completion time. `estimated: true`. Counterparty: the acceptor |
-| ISK arrives: a `player_donation` into a wallet of the group, whose first party is a counterparty with an open receivable | The cash line stays in the view of stage 2 (debit `1000 Cash`, credit `4900`, the account that the map gives a donation). The stored entry moves it: debit `4900` for the amount paid, credit `1400 Receivables` for the estimate, and the difference (paid − estimate) to `4100`, so the sale ends at what was paid |
-| An open receivable is older than `WRITE_OFF_DAYS` (30) at the build time | debit `5900 Other expense`, credit `1400 Receivables` |
+| A `player_donation` into a wallet of the group, money in, whose first party is not in the group | **Deposit.** The cash line stays in the view of stage 2 (debit `1000 Cash`, credit `4900`). The stored entry moves it to the liability: debit `4900`, credit `2200 Customer deposits`. Counterparty: the payer |
+| A contract of the group completes, kind item exchange, price 0 and reward 0, the acceptor is not in the group, the contract has offered items, **and** the acceptor has open deposits into the wallet of the issuing character or of the issuer's corporation, at most `DEPOSIT_DAYS` (90) before the completion | **Advance sale.** The contract takes all of those deposits: debit `2200` for each, credit `4100 Revenue: contract sales` for the amount paid, split over the item types by their Jita value at the completion hour (a `hull_price` row wins; with no price at all, by units). `estimated` when there is more than one type |
+| The same contract with no such deposit | **Gift.** No entry in stage 5. Stage 6 gives it the cost side: the items leave stock as a gift expense |
+| A deposit that no contract took, `DEPOSIT_DAYS` after it came | **Released:** debit `2200`, credit `4900`. It ends as other income, as stage 2 shows it. A deposit whose limit is after `asOf` stays open |
 
-**Application rule.** One journal row settles one receivable: of the open
-receivables of that counterparty, the one whose estimate is nearest the
-amount, then nearest in time. The order of evaluation is event time, then
-source id, so the result is the same in each build (I-6).
+**Order.** Event time, then source id (`contract:` before `journal:` at one
+second), so the result is the same in each build (I-6). `asOf` is the newest
+journal row of the group, not the clock.
+
+**Parameters of the run.** `deposit_days` (90) and `as_of` are in
+`ledger_run.params`; `rule_version` is 2.
+
+**What the rule leaves out (proposals, for the owner).**
+
+- A payment from the acceptor's **corporation**, or by another route than a
+  `player_donation` (for example an ISK contract), does not make a deposit
+  that a contract takes. The lab counts these as readings B to D
+  ([measurements.md](measurements.md) "Stage 5, rule version 2"), so the
+  owner can decide if the rule must take them.
+- A payment **after** the contract does not make it a sale. Version 1 looked
+  for one for 30 days and found none.
+- When one payment is for several contracts, the first contract takes all
+  of it, and the next ones are gifts. The revenue total is right; its split
+  over the contracts is not.
 
 **A contract between two members of the group** posts nothing.
 
@@ -86,9 +109,9 @@ the `hull_price` row, as the app does. A type with no price at all makes the
 entry `estimated` with the amount 0 and a memo code "no price". The page
 lists it.
 
-**Stage 5 does not start at 2026-08-16.** A receivable needs a price at the
-completion time, not a pool. Thus the receivable run covers all contracts in
-the record. A contract before the first Jita capture takes the first price
+**Stage 5 does not start at 2026-08-16.** An advance sale needs a price at
+the completion time (for the split), not a pool. Thus the run covers all
+contracts in the record. A contract before the first Jita capture takes the first price
 on record and is marked `exact: false`.
 
 ## The build
@@ -108,8 +131,9 @@ not incremental.
 
 **Budget from the stage 4 lab.** A full inventory run for the group writes
 about 29,000 to 34,000 entries and 91,000 to 114,000 lines, and the replay
-itself takes less than 0.2 s. The receivable run is much smaller: one entry
-for each zero-price contract and each settlement. The lab run of stage 5
+itself takes less than 0.2 s. The contract-sale run is much smaller: one
+entry for each payment from an outsider, each release and each advance
+sale. The lab run of stage 5
 gives the count. The budget is the lab count plus 20%.
 
 **Old runs.** A `retired` run is deleted later in small batches (at most
@@ -137,7 +161,7 @@ removes it.
 | I-11 | An outsider reads zero rows from the three tables and the view | `test/sql` |
 | I-12 | Assets = liabilities + equity for the group, over `ledger_books` | lab |
 | I-14 | The job stops above its row budget and reports | the job; `node:test` |
-| Receivable | For each counterparty: receivables opened − settled − written off = open balance, to the cent | `node:test`; lab |
+| Deposit | For each counterparty: deposited − taken − released = open deposits, to the cent; in the database, no counterparty has a debit `2200` balance (`ledger_run_check()` `deposit`) | `node:test`; lab; `test/sql` |
 
 ## The stage protocol for stage 5
 
@@ -173,16 +197,16 @@ first design of stage 4.
   much of a margin is an estimate.
 - The job bill with ME, role bonus and rig × security, as
   `asset_value_jobs()` computes it.
-- The receivable entry of stage 5 gets its cost side (`5000 COGS`,
-  `1200 Inventory`) in the inventory run.
+- The advance sale of stage 5 gets its cost side (`5000 COGS`,
+  `1200 Inventory`) in the inventory run, and a gift gets a gift expense
+  against `1200 Inventory`.
 - A margin shows for a type only when I-13 holds for it, and only for sales
   after the start.
 
 ## What stage 5 does not do
 
 - It posts no inventory, no cost of goods sold and no opening stock.
-- It shows no new page. `/ledger` gets a "Receivables" block behind the
-  flag in the same PR only if the lab shows the read below 1 s.
+- It shows no new page.
 - It adds no cron. The build runs by hand until gate 5.
 - It does not remove `payments.ts`.
 
@@ -190,10 +214,11 @@ first design of stage 4.
 
 | File | Contents |
 | :--- | :------- |
-| `supabase/migrations/<clock>_ledger_run.sql` | the three tables, the trigger, `ledger_run_activate()`, `ledger_books`, RLS |
+| `supabase/migrations/20261201184116_ledger_run.sql` | the three tables, the trigger, `ledger_run_activate()`, `ledger_books`, RLS (PR #1379) |
+| `supabase/migrations/20261203162505_ledger_deposits.sql` | rule version 2: account `2200 Customer deposits`, the `deposit` check in `ledger_run_check()` |
 | `schema.sql` | the same objects |
 | `src/ledger/build.ts` | the pure fold: events in, entries and lines out |
-| `src/ledger/receivable.ts` | the pure receivable rule and the application rule |
+| `src/ledger/receivable.ts` | the pure contract-sale rule (deposits, advance sales, gifts, releases) and the Deposit check |
 | `src/jobs/ledgerBuild.js` | the job: pages in, batches out, budget, checks |
 | `src/ledger/labStage5.ts` | the lab runner |
 | `test/ledgerBuild.test.ts`, `test/sql/ledger_run.sql` | the tests |
@@ -205,6 +230,7 @@ first design of stage 4.
 | :--- | :---- |
 | 1 Design note | ✅ this file, 2026-12-01 |
 | 2 Lab | ✅ 2026-12-02 on the owner's computer: [measurements.md](measurements.md) "Stage 5" |
-| 3 Tests | ✅ 2026-12-02: `test/ledgerBuild.test.ts` (20 tests), `test/sql/ledger_run.sql` |
-| 4 PR, migration | waits for gates 1 to 3, or the owner's word |
+| 3 Tests | ✅ 2026-12-02: `test/ledgerBuild.test.ts` (20 tests), `test/sql/ledger_run.sql`. Rule version 2, 2026-12-03: 21 tests, the SQL test with the `deposit` check |
+| 4 PR, migration | ✅ PR #1379 merged 2026-12-02 (the migration is applied in production). Rule version 2 is a new PR with a new migration |
+| Rule version 2 | 2026-12-03: gifts and customer deposits (this section "The contract-sale rule"); lab in [measurements.md](measurements.md) "Stage 5, rule version 2" |
 | 9 Gate 5 | not started |

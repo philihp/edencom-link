@@ -3,7 +3,7 @@
   "version": "0.1.1",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.24.0",
+  "packageManager": "pnpm@12.26.0",
   "dependencies": {
     "@eveshipfit/dogma-engine": "file:vendor/eveshipfit/eveshipfit-dogma-engine-7.1.0.tgz",
     "@modelcontextprotocol/server": "2.4.0",
@@ -115,10 +115,10 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "husky": "9.1.7",
-    "lint-staged": "17.6.2",
-    "oxlint": "1.95.0",
+    "lint-staged": "17.6.3",
+    "oxlint": "1.96.0",
     "prettier": "3.10.1",
-    "supabase": "3.4.0",
+    "supabase": "3.5.0",
     "typescript": "7.0.2"
   }
 }

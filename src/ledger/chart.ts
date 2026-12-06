@@ -25,6 +25,7 @@ export const ACCOUNTS: readonly Account[] = [
   { code: '1400', name: 'Receivables', kind: 'asset', parent: null },
   { code: '2000', name: 'Payables', kind: 'liability', parent: null },
   { code: '2100', name: 'Contract collateral owed', kind: 'liability', parent: null },
+  { code: '2200', name: 'Customer deposits', kind: 'liability', parent: null },
   { code: '3000', name: 'Opening balance equity', kind: 'equity', parent: null },
   { code: '3100', name: 'Intercompany', kind: 'equity', parent: null },
   { code: '4000', name: 'Revenue: market sales', kind: 'revenue', parent: null },

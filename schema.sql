@@ -12019,6 +12019,7 @@ insert into public.ledger_account (code, name, kind, parent_code) values
   ('1400', 'Receivables', 'asset', null),
   ('2000', 'Payables', 'liability', null),
   ('2100', 'Contract collateral owed', 'liability', null),
+  ('2200', 'Customer deposits', 'liability', null),
   ('3000', 'Opening balance equity', 'equity', null),
   ('3100', 'Intercompany', 'equity', null),
   ('4000', 'Revenue: market sales', 'revenue', null),
@@ -13675,7 +13676,7 @@ grant execute on function public.ledger_run_checksum(bigint) to authenticated, s
 --   lines       each entry has at least two lines
 --   equation    all lines of the run sum to zero (I-12 for the run)
 --   checksum    the stored lines give the checksum the job computed (I-6)
---   receivable  no counterparty has a negative 1400 balance
+--   deposit     no counterparty has a debit 2200 balance (more taken than paid)
 create or replace function public.ledger_run_check(p_run_id bigint)
 returns jsonb
 language plpgsql
@@ -13689,7 +13690,7 @@ declare
   n_short bigint;
   total numeric;
   stored_checksum text;
-  n_negative bigint;
+  n_over bigint;
   result jsonb;
   ok boolean;
 begin
@@ -13712,12 +13713,12 @@ begin
     group by e.entry_id
   ) x;
   stored_checksum := public.ledger_run_checksum(p_run_id);
-  select count(*) into n_negative from (
+  select count(*) into n_over from (
     select l.counterparty_id
     from public.ledger_line l
-    where l.run_id = p_run_id and l.account_code = '1400'
+    where l.run_id = p_run_id and l.account_code = '2200'
     group by l.counterparty_id
-    having sum(l.amount_cents) < 0
+    having sum(l.amount_cents) > 0
   ) x;
 
   result := jsonb_build_object(
@@ -13727,7 +13728,7 @@ begin
     'lines', jsonb_build_object('ok', n_short = 0, 'short', n_short),
     'equation', jsonb_build_object('ok', total = 0, 'sum_cents', total),
     'checksum', jsonb_build_object('ok', stored_checksum = r.checksum, 'stored', stored_checksum),
-    'receivable', jsonb_build_object('ok', n_negative = 0, 'negative_counterparties', n_negative));
+    'deposit', jsonb_build_object('ok', n_over = 0, 'overdrawn_counterparties', n_over));
   ok := (select bool_and((v->>'ok')::boolean) from jsonb_each(result) as t (k, v));
 
   update public.ledger_run

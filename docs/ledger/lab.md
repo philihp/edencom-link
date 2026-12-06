@@ -186,3 +186,9 @@ to a call, a pause), kept in `lab/ledger-copy/stage5-public.json`.
 On 2026-12-02 the lab ran on the owner's computer: a copy of 2,372 pages in
 about 17 minutes (slowest page 1.99 s, no error), then setup and measure in
 4.2 s.
+
+Rule version 2 (2026-12-03) also loads `<clock>_ledger_deposits.sql`, and
+`measure` reports the advance payments of the zero-price contracts. For the
+acceptors' corporations it calls public ESI `/characters/affiliation/` (no
+token, one id a call), kept in `lab/ledger-copy/stage5-affiliation.json`.
+On the same copy it ran in 8.7 s.

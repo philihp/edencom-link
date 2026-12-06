@@ -535,6 +535,7 @@ Steps 1 to 3 change nothing in production.
 | :--- | :---- |
 | 1 Design note | ✅ 2026-12-01 |
 | 2 Lab, 3 Tests | ✅ 2026-12-02: [measurements.md](measurements.md) "Stage 5". 15 receivables opened (46.6 B ISK at the Jita split), 0 settled, 15 written off. I-4, I-6, I-10, I-11, I-12, I-14 and the Receivable check pass |
-| 4 PR, migration | open; waits for gates 1 to 3, or the owner's word |
-| 6 Dry run, 7 Live | not started: `pnpm run ledger-build -- --user <uuid> --dry-run`, then a build with the budget (198 rows) |
+| 4 PR, migration | ✅ PR #1379 merged 2026-12-02; the migration is applied |
+| Rule version 2 | 2026-12-03 (the owner: gifts, except the capital ships paid in advance; 90 days; the same character or corporation): customer deposits `2200`, advance sales, gifts, a new migration `ledger_deposits`. Lab: [measurements.md](measurements.md) "Stage 5, rule version 2": 1 advance sale (5.6 B), 14 gifts (44.4 B), all checks pass. 8 of the 10 capital contracts have no payment in the record |
+| 6 Dry run, 7 Live | not started: `pnpm run ledger-build -- --user <uuid> --dry-run`, then a build with the budget (1,167 rows) |
 | 8 Soak, 9 Gate 5 | not started |

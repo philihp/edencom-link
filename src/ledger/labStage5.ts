@@ -14,11 +14,14 @@
 // it reads the group's contracts and player donations from the copy, the
 // Jita prices from production with the ANON key (200 probes to a call, a
 // pause, stopped on the first error, kept in <dir>/stage5-public.json), runs
-// the receivable rule and the build twice, writes two runs, checks them in
-// the database, activates one, changes to the other and back, reads
-// ledger_books for 90 days, and runs the parallel run against
-// src/app/market/payments.ts. It prints totals and counts only: no
-// character and no corporation name.
+// the contract-sale rule and the build twice, writes two runs, checks them
+// in the database, activates one, changes to the other and back, reads
+// ledger_books for 90 days, runs the parallel run against
+// src/app/market/payments.ts, and looks for the advance payments of the
+// zero-price contracts in every journal row of the group (four readings,
+// "Advance payments" below; the acceptors' corporations come from public
+// ESI /characters/affiliation/, kept in <dir>/stage5-affiliation.json). It
+// prints totals and counts only: no character and no corporation name.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -46,14 +49,19 @@ import { formatCents, toCents } from './money.ts'
 import { compare, type ContractMatches } from './parallelRun.ts'
 import {
   ACCOUNT,
-  WRITE_OFF_DAYS,
+  DEPOSIT_DAYS,
+  RULE_VERSION,
+  completedAt,
+  contractSales,
+  depositCheck,
   groupOf,
+  isZeroPriceSale,
+  payeeKeys,
   priceProbes,
-  receivableCheck,
-  receivables,
   toContract,
   toDonation,
   totalsOf,
+  type Contract,
   type ContractDbRow,
   type Donation,
   type ItemDbRow,
@@ -64,6 +72,7 @@ import { priceKey } from './replayEvents.ts'
 
 const LOCAL_STAGE5 = 'postgresql://postgres:postgres@127.0.0.1:54322/ledger_stage5'
 export const MIGRATION = 'supabase/migrations/20261201184116_ledger_run.sql'
+export const DEPOSITS_MIGRATION = 'supabase/migrations/20261203162505_ledger_deposits.sql'
 const PROBES_PER_CALL = 200
 const PAUSE_MS = 300
 // An account with no registration in the copy: the outsider of I-11.
@@ -243,7 +252,7 @@ const writeRun = (url: string, dir: string, built: Built, params: object, label:
     psqlText(
       url,
       `insert into public.ledger_run (user_id, kind, params, rule_version, entry_count, line_count, checksum)
-       values ('${LAB_USER}', 'receivable', '${JSON.stringify(params)}', 1, ${built.counts.entries}, ${built.counts.lines}, '${built.checksum}')
+       values ('${LAB_USER}', 'receivable', '${JSON.stringify(params)}', ${RULE_VERSION}, ${built.counts.entries}, ${built.counts.lines}, '${built.checksum}')
        returning id`
     ).split('\n')[0]
   )
@@ -303,6 +312,136 @@ const writeRun = (url: string, dir: string, built: Built, params: object, label:
   return { id, writeMs, checks, checkMs }
 }
 
+// ── advance payments (the lab only) ─────────────────────────────────────────
+
+// Today's corporation of each acceptor, from public ESI (no token), one id to
+// a call so that an id that is not a character fails alone. Kept in
+// <dir>/stage5-affiliation.json.
+const readAffiliation = async (dir: string, ids: readonly number[]): Promise<Record<string, number>> => {
+  const file = resolve(dir, 'stage5-affiliation.json')
+  const cache: { corporationOf: Record<string, number>; none: number[] } = existsSync(file)
+    ? JSON.parse(readFileSync(file, 'utf8'))
+    : { corporationOf: {}, none: [] }
+  const missing = ids.filter((id) => cache.corporationOf[String(id)] === undefined && !cache.none.includes(id))
+  await missing.reduce(async (prev: Promise<void>, id) => {
+    await prev
+    const response = await fetch('https://esi.evetech.net/latest/characters/affiliation/', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify([id]),
+    })
+    const body = response.ok ? ((await response.json()) as { character_id: number; corporation_id: number }[]) : []
+    if (body.length === 1) cache.corporationOf[String(id)] = body[0].corporation_id
+    else cache.none.push(id)
+    await sleep(PAUSE_MS)
+  }, Promise.resolve())
+  writeFileSync(file, JSON.stringify(cache))
+  return Object.fromEntries(
+    ids.flatMap((id) => {
+      const corp = cache.corporationOf[String(id)]
+      return corp === undefined ? [] : [[String(id), corp]]
+    })
+  )
+}
+
+type PaymentRow = {
+  registration_id: string | null
+  corporation_id: number | null
+  date: string
+  ref_type: string
+  amount: string
+  first_party_id: number
+}
+
+// Every journal row of the group's wallets with money in from one of the
+// payers.
+const paymentsSql = (registrationIds: string[], corporationIds: number[], payers: number[]) => `
+select coalesce(json_agg(j), '[]') from (
+  select registration_id, null::bigint as corporation_id, date, ref_type, amount::text as amount, first_party_id
+  from public.character_wallet_journal
+  where registration_id = any (${arrayOf(registrationIds, 'uuid')}) and amount > 0
+    and first_party_id = any (${arrayOf(payers, 'bigint')})
+  union all
+  select null, corporation_id, date, ref_type, amount::text, first_party_id
+  from public.corp_wallet_journal
+  where corporation_id = any (${arrayOf(corporationIds, 'bigint')}) and amount > 0
+    and first_party_id = any (${arrayOf(payers, 'bigint')})
+) j`
+
+export type ReadingTotal = { contracts: number; rows: number; cents: bigint }
+export type AdvanceSet = {
+  label: string
+  contracts: number
+  estimateCents: bigint
+  readings: Record<'A' | 'B' | 'C' | 'D', ReadingTotal>
+  refTypes: Record<string, number>
+}
+
+// The capital ship contracts the owner named: completed 2026-07-15 to
+// 2026-07-26 (UTC).
+const CAPITALS = [Date.parse('2026-07-15T00:00:00Z'), Date.parse('2026-07-27T00:00:00Z')]
+const DAY_MS = 86_400_000
+
+const advanceReport = (
+  group: ReturnType<typeof groupOf>,
+  zeroPrice: readonly Contract[],
+  affiliation: Record<string, number>,
+  rows: readonly PaymentRow[],
+  estimates: ReadonlyMap<number, bigint>
+): AdvanceSet[] => {
+  const perContract = map((c: Contract) => {
+    const at = completedAt(c) as number
+    const acceptor = c.acceptorId as number
+    const acceptorCorp = affiliation[String(acceptor)]
+    const payees = payeeKeys(group, c)
+    const before = rows
+      .filter((r) => Date.parse(r.date) <= at)
+      .filter((r) => r.first_party_id === acceptor || (acceptorCorp !== undefined && r.first_party_id === acceptorCorp))
+    const within = (r: PaymentRow) => at - Date.parse(r.date) <= DEPOSIT_DAYS * DAY_MS
+    const toPayee = (r: PaymentRow) =>
+      payees.has(r.registration_id !== null ? `r:${r.registration_id}` : `c:${r.corporation_id}`)
+    const readings = {
+      A: before.filter(
+        (r) => r.ref_type === 'player_donation' && r.first_party_id === acceptor && toPayee(r) && within(r)
+      ),
+      B: before.filter((r) => r.first_party_id !== acceptor && toPayee(r) && within(r)),
+      C: before.filter(within),
+      D: before,
+    }
+    return { c, at, readings }
+  }, zeroPrice)
+  const setOf = (label: string, list: typeof perContract): AdvanceSet => ({
+    label,
+    contracts: list.length,
+    estimateCents: list.reduce((sum, x) => sum + (estimates.get(x.c.contractId) ?? 0n), 0n),
+    readings: Object.fromEntries(
+      (['A', 'B', 'C', 'D'] as const).map((k) => [
+        k,
+        {
+          contracts: list.filter((x) => x.readings[k].length > 0).length,
+          rows: list.reduce((n, x) => n + x.readings[k].length, 0),
+          cents: list.reduce((sum, x) => sum + x.readings[k].reduce((s2, r) => s2 + (toCents(r.amount) ?? 0n), 0n), 0n),
+        },
+      ])
+    ) as AdvanceSet['readings'],
+    refTypes: list.reduce((acc: Record<string, number>, x) => {
+      x.readings.D.forEach((r) => {
+        acc[r.ref_type] = (acc[r.ref_type] ?? 0) + 1
+      })
+      return acc
+    }, {}),
+  })
+  const isCapital = (x: { at: number }) => x.at >= CAPITALS[0] && x.at < CAPITALS[1]
+  return [
+    setOf('All zero-price contracts', perContract),
+    setOf('Capital ships (2026-07-15 to 2026-07-26)', perContract.filter(isCapital)),
+    setOf(
+      'The others',
+      perContract.filter((x) => !isCapital(x))
+    ),
+  ]
+}
+
 // ── the report ──────────────────────────────────────────────────────────────
 
 const isk = (cents: bigint): string => {
@@ -338,16 +477,25 @@ const measure = async (url: string, dir: string) => {
   const prices = pricesOf(cache)
 
   // Build twice; the second from the sources in the other order (I-6).
-  const [result, foldMs] = timed(() => receivables({ group, contracts, donations, prices, asOf }))
+  const [result, foldMs] = timed(() =>
+    contractSales({ group, contracts, donations, prices, asOf, depositDays: DEPOSIT_DAYS })
+  )
   const [built, buildMs] = timed(() => build(result.entries))
   const again = build(
-    receivables({ group, contracts: reverse(contracts), donations: reverse(donations), prices, asOf }).entries
+    contractSales({
+      group,
+      contracts: reverse(contracts),
+      donations: reverse(donations),
+      prices,
+      asOf,
+      depositDays: DEPOSIT_DAYS,
+    }).entries
   )
-  const check = receivableCheck(result.entries, result.open)
-  const totals = totalsOf(result.entries, result.open)
+  const check = depositCheck(result.entries, result.open)
+  const totals = totalsOf(result)
 
   // Write, check, activate, change, go back.
-  const params = { as_of: new Date(asOf).toISOString(), write_off_days: WRITE_OFF_DAYS }
+  const params = { as_of: new Date(asOf).toISOString(), deposit_days: DEPOSIT_DAYS }
   const run1 = writeRun(url, dir, built, params, 'run1')
   const run2 = writeRun(url, dir, again, params, 'run2')
   const sizes = queryJson<Record<string, number>>(
@@ -435,28 +583,53 @@ const measure = async (url: string, dir: string) => {
     d.wallet.registrationId !== null
       ? characterWallet(characterIdOf(d.wallet.registrationId) ?? 0)
       : corporationWallet(d.wallet.corporationId)
-  const estimateOf = new Map(
-    chain(
-      (e: NumberedEntry) =>
-        e.sourceKind === 'contract' ? [[Number(e.sourceId), e.lines[0].amountCents] as [number, bigint]] : [],
-      built.entries
-    )
-  )
+  // The zero-price contracts of the rule: advance sales and gifts, with
+  // their Jita estimate.
+  const zeroPrice = contracts.filter(isZeroPriceSale(group))
+  const estimateOf = new Map<number, bigint>([
+    ...map((g) => [g.contractId, g.estimateCents] as [number, bigint], result.gifts),
+    ...map(
+      (c: Contract) =>
+        [
+          c.contractId,
+          c.items
+            .filter((i) => i.isIncluded && i.quantity > 0)
+            .reduce(
+              (sum, i) =>
+                sum +
+                BigInt(
+                  Math.round(
+                    (cache.hulls[String(i.typeId)] ??
+                      cache.prices[priceKey(i.typeId, completedAt(c) as number)]?.price ??
+                      0) * 100
+                  )
+                ) *
+                  BigInt(i.quantity),
+              0n
+            ),
+        ] as [number, bigint],
+      zeroPrice.filter((c) => result.takenBy.has(c.contractId))
+    ),
+  ])
   const giftById = new Map(map((g) => [String(g.contract_id), g] as const, gifts))
   const contractIds = [...new Set([...estimateOf.keys(), ...map((g) => Number(g.contract_id), gifts)])].sort(
     (a, b) => a - b
   )
   const rows: ContractMatches[] = map((id) => {
-    const settled = result.settledBy.get(id)
+    const taken = result.takenBy.get(id)
     const paid = payments.get(String(id))
     const gift = giftById.get(String(id))
     return {
       contractId: id,
       estimateCents: estimateOf.get(id) ?? 0n,
-      receivable:
-        settled === undefined
+      rule:
+        taken === undefined
           ? null
-          : { wallet: walletOf(settled), entryId: settled.entryId, amountCents: settled.amountCents },
+          : {
+              wallet: walletOf(taken[0]),
+              entryId: taken[0].entryId,
+              amountCents: taken.reduce((sum, d) => sum + d.amountCents, 0n),
+            },
       payments:
         paid === undefined || gift === undefined
           ? null
@@ -465,19 +638,31 @@ const measure = async (url: string, dir: string) => {
   }, contractIds)
   const parallel = compare(rows)
   const onlyGift = contractIds.filter((id) => giftById.has(String(id)) && !estimateOf.has(id)).length
-  const onlyReceivable = contractIds.filter((id) => !giftById.has(String(id)) && estimateOf.has(id)).length
+  const onlyRule = contractIds.filter((id) => !giftById.has(String(id)) && estimateOf.has(id)).length
+
+  // Advance payments: every journal row of the group, money in, from the
+  // acceptor of a zero-price contract or the acceptor's corporation, before
+  // the contract completed.
+  const acceptors = [...new Set(map((c) => c.acceptorId as number, zeroPrice))]
+  const affiliation = await readAffiliation(dir, acceptors)
+  const payers = [...new Set([...acceptors, ...map(Number, Object.values(affiliation))])]
+  const [paymentRows, paymentReadMs] = timed(() =>
+    queryJson<PaymentRow[]>(url, paymentsSql(registrationIds, corporationIds, payers))
+  )
+  const advance = advanceReport(group, zeroPrice, affiliation, paymentRows, estimateOf)
 
   const report = [
     '# Ledger stage 5 — lab report',
     '',
     `Group: ${registrationIds.length} characters, ${corporationIds.length} corporations. As of ${params.as_of} (newest journal row).`,
-    `Read: ${rawContracts.length} item exchanges issued by the group (${contractReadMs.toFixed(0)} ms), ${journal.character.length + journal.corporation.length} player donations (${donationReadMs.toFixed(0)} ms), ${probes.length} price probes (${publicCalls} public calls this run).`,
+    `Read: ${rawContracts.length} item exchanges issued by the group (${contractReadMs.toFixed(0)} ms), ${journal.character.length + journal.corporation.length} player donations (${donationReadMs.toFixed(0)} ms), ${probes.length} price probes (${publicCalls} public calls this run), ${paymentRows.length} journal rows from acceptors and their corporations (${paymentReadMs.toFixed(0)} ms).`,
     `Fold ${foldMs.toFixed(0)} ms, build ${buildMs.toFixed(0)} ms.`,
     '',
     '## Counts',
     `Entries ${built.counts.entries}, lines ${built.counts.lines}, rows ${built.counts.rows}. Memos: ${JSON.stringify(built.memos)}.`,
-    `Receivables opened ${totals.count.opened} (${isk(totals.opened)}), settled ${totals.count.settled} (${isk(totals.settled)} of estimate, paid ${isk(totals.paid)}), written off ${totals.count.writtenOff} (${isk(totals.writtenOff)}), open ${totals.open.count} (${isk(totals.open.cents)}).`,
-    `Revenue 4100 of the run: ${isk(-(built.balance[ACCOUNT.contractSales] ?? 0n))}; 4900 moved: ${isk(built.balance[ACCOUNT.otherIncome] ?? 0n)}; 5900 write-off: ${isk(built.balance[ACCOUNT.otherExpense] ?? 0n)}.`,
+    `Zero-price contracts to outsiders ${zeroPrice.length}: paid in advance ${totals.sales.count} (${isk(totals.sales.cents)} paid), gifts ${totals.gifts.count} (${isk(totals.gifts.estimateCents)} at the Jita split, not posted).`,
+    `Deposits ${totals.count.deposited} (${isk(totals.deposited)}), taken by a contract ${totals.count.taken} (${isk(totals.taken)}), released ${totals.count.released} (${isk(totals.released)}), open ${totals.open.count} (${isk(totals.open.cents)}).`,
+    `Revenue 4100 of the run: ${isk(-(built.balance[ACCOUNT.contractSales] ?? 0n))}; 4900 moved to 2200 and not back: ${isk(built.balance[ACCOUNT.otherIncome] ?? 0n)}; 2200 balance: ${isk(-(built.balance[ACCOUNT.customerDeposits] ?? 0n))}.`,
     `Bytes after two runs: ${JSON.stringify(sizes)}.`,
     '',
     '## Checks',
@@ -489,15 +674,31 @@ const measure = async (url: string, dir: string) => {
     `I-12 over ledger_books (sum of all kinds, cents): ${map((e) => `${e.at} ${String(e.sum)}`, equations).join('; ')}.`,
     `I-12 by kind at ${equations[2].at}: ${JSON.stringify(equations[2].kinds)}.`,
     `I-14: rows ${built.counts.rows}; a budget of this count + 20% is ${Math.ceil(built.counts.rows * 1.2)}.`,
-    `Receivable: ${JSON.stringify(check)}; opened − settled − written off − open = ${String(totals.opened - totals.settled - totals.writtenOff - totals.open.cents)} cents.`,
+    `Deposit: ${JSON.stringify(check)}; database ${JSON.stringify(run1.checks.deposit)}; deposited − taken − released − open = ${String(totals.deposited - totals.taken - totals.released - totals.open.cents)} cents.`,
     `ledger_books, 90 days (${from.slice(0, 10)} to ${params.as_of.slice(0, 10)}), as the group: ${map((m) => `${m.toFixed(0)} ms`, readMs).join(', ')} (execution time, three reads).`,
     '',
     '## Parallel run with payments.ts',
-    `Contracts: receivable rule ${estimateOf.size}, payments.ts gifts ${gifts.length}; a gift only (no receivable) ${onlyGift}; a receivable only (not a gift) ${onlyReceivable}.`,
+    `Contracts: the rule ${estimateOf.size}, payments.ts gifts ${gifts.length}; payments.ts only ${onlyGift}; the rule only ${onlyRule}.`,
     ...map(
       ([k, v]) =>
-        `- ${k}: ${v.count} contracts, estimate ${isk(v.estimateCents)}, paid by the receivable match ${isk(v.receivablePaidCents)}, paid by the payments.ts match ${isk(v.paymentsPaidCents)}`,
+        `- ${k}: ${v.count} contracts, estimate ${isk(v.estimateCents)}, paid by the rule's deposits ${isk(v.rulePaidCents)}, paid by the payments.ts match ${isk(v.paymentsPaidCents)}`,
       toPairs(parallel)
+    ),
+    '',
+    '## Advance payments',
+    `Acceptors ${acceptors.length}, of which ${Object.keys(affiliation).length} with a corporation from ESI affiliation (today's corporation, not the one at the time).`,
+    'Readings (journal rows, money in, before the contract completed):',
+    '- A (the rule): player_donation from the acceptor into the issuing character or its corporation, at most 90 days before.',
+    "- B: as A, but from the acceptor's corporation, any ref_type.",
+    "- C: any ref_type, from the acceptor or the acceptor's corporation, into any wallet of the group, at most 90 days before.",
+    '- D: as C, at any time before the contract.',
+    ...map(
+      (set: AdvanceSet) =>
+        `- ${set.label}: ${set.contracts} contracts, estimate ${isk(set.estimateCents)}. ${map(
+          ([k, v]: [string, ReadingTotal]) => `${k} ${v.contracts} contracts, ${v.rows} rows, ${isk(v.cents)}`,
+          toPairs(set.readings)
+        ).join('; ')}. Ref types (D): ${JSON.stringify(set.refTypes)}.`,
+      advance
     ),
     '',
     `Total ${((performance.now() - started) / 1000).toFixed(1)} s.`,
@@ -512,6 +713,7 @@ export const stage5After = [
   'create table if not exists auth.users (id uuid primary key);',
   `insert into auth.users values ('${LAB_USER}') on conflict do nothing;`,
   `\\i ${MIGRATION}`,
+  `\\i ${DEPOSITS_MIGRATION}`,
 ]
 
 const commands: Record<string, (url: string) => void | Promise<void>> = {
