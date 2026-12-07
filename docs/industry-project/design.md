@@ -501,18 +501,48 @@ from `loadRecipes` in `load.ts`.
 The owner's rule (2026-12-07): a pilot who delivers to a project gets an
 EVE mail with thanks and the link to the project, "so they can see their
 contribution"; the state "who was messaged" is saved, and everyone who
-delivered and has no mail gets one.
+delivered and has no mail gets one. The same day the owner made the mail a
+**digest**: "a digest of everything they've delivered since their last
+delivery, and also their total accumulated deliveries to that project.
+measured in number of items and how much money they've made". Reading:
+"since their last delivery" is since the last mail.
 
-- **One mail per pilot per project.** `industry_project_thanks` holds one
-  row per (project, EVE character id): the name, the units at that time,
-  the use-once `request_id` of the mail, `queued_at` and `mail_log_id`
-  (the row of `mail_send_log`). The owner reads the rows of own projects;
-  only the service role writes.
+- **A digest, one mail for each run that finds something new.** After the
+  thanks, the mail is a list of facts in sections, one section for each
+  scope ("more of a bulleted list of facts sectioned by scope", the owner,
+  2026-12-07): **Since our last mail to you** (not in the first mail),
+  **All your deliveries to <project>**, and **The build** (product,
+  corporation, the link). A delivery section has one line for each
+  component (units and ISK), then the items and the reward of the section.
+  The section names are bold (`<b>`, which EVE mail shows), each fact
+  starts with a hyphen. A pull is hourly, so a pilot gets at most one mail
+  an hour for a project.
+- **The ISK is the reward of the freelance jobs**: `contributed` ×
+  `reward_per_contribution` of each job the units went to
+  (`contributorRows`, the `reward` of a line). ESI does not say what was
+  paid; this is what the job promises for the delivery. A reward that is
+  not known is not shown.
+- **One row for each mail.** `industry_project_thanks` has the key
+  (project, EVE character id, `mail_number`): the name, `lines` (what the
+  pilot had delivered at that mail, by component, counted from the first
+  delivery: units and reward), their sums `units` and `reward`, the
+  use-once `request_id` of the mail, `queued_at` and `mail_log_id` (the
+  row of `mail_send_log`). The next mail is the difference to the last
+  row. The owner reads the rows of own projects; only the service role
+  writes.
 - **Who is owed a mail** (`thanks.ts`, pure, tested): each contributor
-  with a delivery and no queued mail. Not a pilot who only signed up, and
-  not a character of the project's owner. There is no cut-off date: a
-  delivery made before the mail existed, or while it was off, gets its
-  mail on the next run.
+  with a delivery that the last row does not cover (a component with more
+  units), or with a row that has no queued mail. Not a pilot who only
+  signed up, and not a character of the project's owner. There is no
+  cut-off date: a delivery made before the mail existed, or while it was
+  off, is in the next mail.
+- **A refused mail** (the log row is `error`) is not sent again by itself.
+  When the pilot delivers more, the next mail counts from the last mail
+  that EVE did not refuse, or lists everything when there is none.
+- **A row of the first form of the mail** (written before the digest) can
+  have no components. The migration fills them where the deliveries still
+  add up to the row's units; otherwise the row is compared by its total,
+  and the next mail lists everything as "so far".
 - **When** (`sendThanks.ts`): after each pull of the corporation's
   freelance jobs (a second step of the `corp-freelance-jobs` workflow,
   best effort), when the owner closes the project, and when the owner
@@ -535,13 +565,15 @@ delivered and has no mail gets one.
   `mail_send_log`, and the `mail-queue-send` cron sends it within ten
   minutes. A pilot who charges for mail from strangers gets none (EVE
   refuses, the log row is `error`, nothing is retried).
-- **No second mail.** The thanks row is written before the mail is
+- **No mail twice.** The thanks row is written before the mail is
   queued, and its `request_id` is the mail's use-once id. A run that
-  stopped between the two is finished by the next run under the same id;
-  two runs at one time collide on the primary key or on the id.
+  stopped between the two is finished by the next run under the same id,
+  with what the row holds; two runs at one time collide on the primary key
+  (one `mail_number` is written once) or on the id.
 - **The switch.** `industry_project.thank_contributors`, on by default,
   with a button in the owner's controls. The contributor list shows the
-  owner a mark for each pilot: thanked, mail waits, mail failed.
+  owner a mark for each pilot, for the last mail: thanked, mail waits,
+  mail failed.
 
 ## 7. Calls and build checks
 

@@ -5,6 +5,7 @@ import { useRef, useState } from 'react'
 import { revokeCorpPlaceShare, saveCorpPlaceShare } from './corpShareActions'
 import { grantorKey, type PlaceGrantor, placeShareSubject, placeShareTab } from './placeShare'
 import { revokePlaceShare, savePlaceShare } from './shareActions'
+import { ShareButton } from './shareButton'
 import type { CorpShareDialogData, ShareDialogData } from './shareData'
 import styles from './shareDialog.module.css'
 import { ShareForm } from './shareDialog'
@@ -38,9 +39,7 @@ export const PlaceShareDialog = ({
 
   return (
     <>
-      <button type="button" onClick={() => ref.current?.showModal()}>
-        Share{shared.size > 0 ? 'd' : ''}
-      </button>
+      <ShareButton shared={shared.size > 0} onClick={() => ref.current?.showModal()} />
       <dialog ref={ref} className={styles.dialog}>
         {/* Names the share the form below edits, so the active tab is never in
             doubt. */}

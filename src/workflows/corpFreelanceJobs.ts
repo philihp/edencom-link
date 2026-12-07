@@ -16,7 +16,8 @@
 // harmless.
 //
 // After the pull of a corporation, a second step queues the thank-you EVE
-// mail for each pilot who delivered to one of its projects and has none yet
+// mail (a digest) for each pilot with a delivery to one of its projects that
+// no mail covers yet
 // (src/app/industry/project/sendThanks.ts). Best effort: a failure there is
 // logged and never fails the pull, and the next run finds the same pilots.
 

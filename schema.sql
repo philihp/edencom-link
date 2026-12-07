@@ -12303,30 +12303,38 @@ create trigger industry_project_share_default
   for each row execute function public.industry_project_share_default();
 
 -- ── industry_project_thanks ───────────────────────────────────────────────
--- Who got the thank-you EVE mail of a project (design section 6, "Thank-you
--- mail"): one row per project and pilot, so no pilot gets the mail twice and
--- a later run can find everyone who has none. The row is written BEFORE the
--- mail is queued; request_id is the use-once id of the mail in mail_send_log,
--- so a run that stopped between the two is finished by the next run with the
--- same id and never sends a second mail. queued_at says the mail is in
--- mail_send_log; mail_log_id points at it (null again if that row goes with
--- its sender's registration).
+-- The thank-you EVE mails of a project (design section 6, "Thank-you mail"):
+-- one row for each MAIL. The mail is a digest: what the pilot delivered since
+-- the last mail, and everything the pilot delivered to the project. So a
+-- pilot can have several rows for a project, numbered by mail_number (1, 2,
+-- ...), and a later run finds what no mail covers yet. The row is written
+-- BEFORE the mail is queued; request_id is the use-once id of the mail in
+-- mail_send_log, so a run that stopped between the two is finished by the
+-- next run with the same id and never sends a mail twice. queued_at says the
+-- mail is in mail_send_log; mail_log_id points at it (null again if that row
+-- goes with its sender's registration).
 --
--- character_id is the EVE id of the pilot. units is what the pilot had
--- delivered to the project when the mail was written.
+-- character_id is the EVE id of the pilot. lines is what the pilot had
+-- delivered to the project at that mail, by component, counted from the
+-- first delivery: [{ "type_id", "units", "reward" }], reward in the ISK that
+-- the freelance jobs paid. units and reward are their sums. A row of the
+-- first form of the mail (before the digest) can have no lines.
 --
 -- The owner of the project reads its rows. Only the service role writes
 -- (src/app/industry/project/sendThanks.ts).
 create table public.industry_project_thanks (
-  project_id   uuid   not null references public.industry_project(id) on delete cascade,
-  character_id bigint not null,
-  name         text   not null,
-  units        bigint not null check (units > 0),
-  request_id   uuid   not null default gen_random_uuid(),
+  project_id   uuid    not null references public.industry_project(id) on delete cascade,
+  character_id bigint  not null,
+  mail_number  integer not null default 1 check (mail_number > 0),
+  name         text    not null,
+  units        bigint  not null check (units > 0),
+  reward       numeric not null default 0 check (reward >= 0),
+  lines        jsonb   not null default '[]'::jsonb,
+  request_id   uuid    not null default gen_random_uuid(),
   mail_log_id  bigint references public.mail_send_log(id) on delete set null,
   queued_at    timestamptz,
   created_at   timestamptz not null default now(),
-  primary key (project_id, character_id)
+  primary key (project_id, character_id, mail_number)
 );
 
 alter table public.industry_project_thanks enable row level security;

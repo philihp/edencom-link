@@ -19,7 +19,8 @@ export type ThanksView = {
   // The character that sends the mail, or null when no character of the
   // owner in the project's corporation holds the send grant.
   senderName: string | null
-  // The state of the mail of each pilot that has one, by EVE character id.
+  // The state of the last mail of each pilot that has one, by EVE character
+  // id.
   marks: Record<number, ThanksMark>
 }
 
@@ -42,6 +43,8 @@ export const loadThanksView = async (
       .from('industry_project_thanks')
       .select('character_id, mail_log_id')
       .eq('project_id', project.id)
+      // The last mail of a pilot is the last row, so its mark is the one kept.
+      .order('mail_number')
       .returns<ThanksDbRow[]>(),
   ])
   if (error) console.error(`[industry project] thanks failed: ${error.message}`)

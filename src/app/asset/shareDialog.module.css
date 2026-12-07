@@ -119,3 +119,24 @@
   gap: 6pt;
   margin-top: 10pt;
 }
+
+/* The button that opens the dialog (shareButton.tsx): the share icon alone, in
+   the hue of a thing you can click. Square, so the icon sits in the middle. */
+.shareButton {
+  padding: 6px;
+  line-height: 0;
+}
+
+.shareIcon {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* Shared: the three nodes are solid. */
+.shareButton[data-shared] .shareIcon circle {
+  fill: currentColor;
+}

@@ -1,7 +1,8 @@
 // The thank-you EVE mail of the industry projects (docs/industry-project/
 // design.md section 6, "Thank-you mail"): after each pull of a corporation's
 // freelance jobs, and when the owner closes a project, every pilot who
-// delivered to a project of that corporation and has no mail yet gets one.
+// delivered something to a project of that corporation that no mail covers
+// yet gets one: a digest of what is new and of everything so far.
 // thanks.ts holds the rules; this file does the reads and queues the mail.
 //
 // Server-only, on the service role: it runs with no session (a workflow
@@ -13,12 +14,13 @@
 // delivered, never a corporation or an alliance. approved_cost is 0: a pilot
 // who charges for mail from strangers gets none, and the row says so.
 //
-// One mail per pilot per project. The row of industry_project_thanks is
-// written before the mail is queued, and its request_id is the use-once id of
-// the mail, so two runs at one time, or a run that stopped half way, never
-// send a second mail.
+// One row of industry_project_thanks for each mail, numbered per pilot and
+// project, with what the pilot had delivered at that mail. The row is written
+// before the mail is queued, and its request_id is the use-once id of the
+// mail, so two runs at one time, or a run that stopped half way, never send a
+// mail twice.
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { chain, filter, map, reduce, uniq } from 'ramda'
+import { chain, filter, map, reduce, sum, uniq } from 'ramda'
 
 import { getSdeTypeNames } from '@/sdeTypes'
 import { createServiceClient } from '@/utils/supabase/service'
@@ -30,6 +32,7 @@ import { contributorRows, type ContributionJob } from './contributors'
 import { corporationLabel, corporationNames, loadLinkedJobs, loadParticipants } from './load'
 import {
   MAX_THANKS_PER_RUN,
+  newSince,
   owedThanks,
   pickSender,
   THANKS_SOURCE,
@@ -37,6 +40,8 @@ import {
   thanksSubject,
   type Owed,
   type SenderCandidate,
+  type TextLine,
+  type ThanksLine,
   type ThanksRow,
 } from './thanks'
 
@@ -57,7 +62,32 @@ type RegistrationRow = {
   corporation_id: number | string | null
 }
 
-type ThanksDbRow = { character_id: number | string; request_id: string; queued_at: string | null }
+type LineDb = { type_id: number | string; units: number | string; reward: number | string }
+
+type ThanksDbRow = {
+  character_id: number | string
+  mail_number: number | string
+  request_id: string
+  queued_at: string | null
+  mail_log_id: number | string | null
+  units: number | string
+  lines: LineDb[] | null
+}
+
+const fromLineDb = (l: LineDb): ThanksLine => ({
+  typeId: Number(l.type_id),
+  units: Number(l.units),
+  reward: Number(l.reward),
+})
+
+const toLineDb = (l: ThanksLine): LineDb => ({ type_id: l.typeId, units: l.units, reward: l.reward })
+
+// The columns of a row that say what its mail covers.
+const coverage = (covered: readonly ThanksLine[]) => ({
+  units: sum(map((l) => l.units, covered)),
+  reward: sum(map((l) => l.reward, covered)),
+  lines: map(toLineDb, [...covered]),
+})
 
 export type ThanksSummary = {
   // Mails put in the queue by this run.
@@ -100,15 +130,40 @@ const loadRegistrations = async (supabase: SupabaseClient, userId: string): Prom
   return data ?? []
 }
 
+// The mails among these that EVE refused.
+const refusedMails = async (supabase: SupabaseClient, logIds: readonly number[]): Promise<Set<number>> => {
+  if (logIds.length === 0) return new Set()
+  const { data, error } = await supabase
+    .from('mail_send_log')
+    .select('id')
+    .in('id', [...logIds])
+    .eq('status', 'error')
+    .returns<Array<{ id: number | string }>>()
+  if (error) throw new Error(`mail log read failed: ${error.message}`)
+  return new Set(map((r) => Number(r.id), data ?? []))
+}
+
 const loadThanks = async (supabase: SupabaseClient, projectId: string): Promise<ThanksRow[]> => {
   const { data, error } = await supabase
     .from('industry_project_thanks')
-    .select('character_id, request_id, queued_at')
+    .select('character_id, mail_number, request_id, queued_at, mail_log_id, units, lines')
     .eq('project_id', projectId)
     .returns<ThanksDbRow[]>()
   if (error) throw new Error(`thanks read failed: ${error.message}`)
+  const refused = await refusedMails(
+    supabase,
+    chain((r: ThanksDbRow) => (r.mail_log_id == null ? [] : [Number(r.mail_log_id)]), data ?? [])
+  )
   return map(
-    (r): ThanksRow => ({ characterId: Number(r.character_id), requestId: r.request_id, queued: r.queued_at != null }),
+    (r): ThanksRow => ({
+      characterId: Number(r.character_id),
+      mailNumber: Number(r.mail_number),
+      requestId: r.request_id,
+      queued: r.queued_at != null,
+      failed: r.mail_log_id != null && refused.has(Number(r.mail_log_id)),
+      units: Number(r.units),
+      lines: map(fromLineDb, r.lines ?? []),
+    }),
     data ?? []
   )
 }
@@ -135,7 +190,7 @@ const senderCandidates = async (
     )
   )
 
-// The row of the pilot, written before the mail: its request_id. Null when
+// The row of this mail, written before the mail: its request_id. Null when
 // another run wrote the row at the same moment; that run sends the mail.
 const claim = async (supabase: SupabaseClient, projectId: string, owed: Owed): Promise<string | null> => {
   if (owed.requestId != null) return owed.requestId
@@ -144,8 +199,9 @@ const claim = async (supabase: SupabaseClient, projectId: string, owed: Owed): P
     .insert({
       project_id: projectId,
       character_id: owed.contributor.characterId,
+      mail_number: owed.mailNumber,
       name: owed.contributor.name,
-      units: owed.contributor.units,
+      ...coverage(owed.covered),
     })
     .select('request_id')
     .maybeSingle<{ request_id: string }>()
@@ -154,12 +210,16 @@ const claim = async (supabase: SupabaseClient, projectId: string, owed: Owed): P
   return data.request_id
 }
 
-const markQueued = async (supabase: SupabaseClient, projectId: string, characterId: number, logId: number | null) => {
+// The mail is in the queue. The row gets what the mail covered again: a row
+// of the first form of the mail did not record its components.
+const markQueued = async (supabase: SupabaseClient, projectId: string, owed: Owed, logId: number | null) => {
+  const characterId = owed.contributor.characterId
   const { error } = await supabase
     .from('industry_project_thanks')
-    .update({ mail_log_id: logId, queued_at: new Date().toISOString() })
+    .update({ ...coverage(owed.covered), mail_log_id: logId, queued_at: new Date().toISOString() })
     .eq('project_id', projectId)
     .eq('character_id', characterId)
+    .eq('mail_number', owed.mailNumber)
   if (error) console.error(`[${TAG}] row of ${characterId} not marked: ${error.message}`)
 }
 
@@ -186,6 +246,9 @@ type MailContext = {
   url: string
 }
 
+const textLines = (names: Readonly<Record<number, string>>, lines: readonly ThanksLine[]): TextLine[] =>
+  map((l) => ({ units: l.units, name: names[l.typeId] ?? `#${l.typeId}`, reward: l.reward }), [...lines])
+
 // Queue the mail of one pilot. True when a mail went into the queue.
 const thankOne = async (context: MailContext, owed: Owed): Promise<boolean> => {
   const { supabase, caller, sender, project } = context
@@ -206,7 +269,8 @@ const thankOne = async (context: MailContext, owed: Owed): Promise<boolean> => {
         projectName: project.name,
         productName: context.productName,
         corporationName: context.corporationName,
-        lines: map((l) => ({ units: l.units, name: context.names[l.typeId] ?? `#${l.typeId}` }), contributor.lines),
+        fresh: owed.before == null ? null : textLines(context.names, newSince(owed.covered, owed.before)),
+        total: textLines(context.names, owed.covered),
         url: context.url,
       }),
       approvedCost: 0,
@@ -215,12 +279,12 @@ const thankOne = async (context: MailContext, owed: Owed): Promise<boolean> => {
   )
 
   if (!isFailure(outcome)) {
-    await markQueued(supabase, project.id, contributor.characterId, outcome.logId)
+    await markQueued(supabase, project.id, owed, outcome.logId)
     return true
   }
   if (outcome.status === 409) {
     // The id is spent: an earlier run queued this mail. Mark the row.
-    await markQueued(supabase, project.id, contributor.characterId, await queuedBefore(caller, requestId))
+    await markQueued(supabase, project.id, owed, await queuedBefore(caller, requestId))
     return false
   }
   // Not queued. A row that this run wrote goes away, so the next run tries
@@ -232,6 +296,7 @@ const thankOne = async (context: MailContext, owed: Owed): Promise<boolean> => {
       .delete()
       .eq('project_id', project.id)
       .eq('character_id', contributor.characterId)
+      .eq('mail_number', owed.mailNumber)
       .is('queued_at', null)
   }
   return false
@@ -260,7 +325,10 @@ const thankProject = async (supabase: SupabaseClient, project: ProjectRow, budge
   ])
   const jobs = Object.fromEntries(
     map(
-      (l): [string, ContributionJob] => [l.job.jobId, { typeId: l.typeId, multiplier: l.job.submissionMultiplier }],
+      (l): [string, ContributionJob] => [
+        l.job.jobId,
+        { typeId: l.typeId, multiplier: l.job.submissionMultiplier, reward: l.job.rewardPerContribution },
+      ],
       linked
     )
   )
@@ -282,10 +350,7 @@ const thankProject = async (supabase: SupabaseClient, project: ProjectRow, budge
   }
 
   const now = owed.slice(0, Math.max(0, budget))
-  const typeIds = uniq([
-    Number(project.product_type_id),
-    ...chain((o) => map((l) => l.typeId, o.contributor.lines), now),
-  ])
+  const typeIds = uniq([Number(project.product_type_id), ...chain((o) => map((l) => l.typeId, o.covered), now)])
   const [names, corpNames] = await Promise.all([getSdeTypeNames(typeIds), corporationNames(supabase, [corporationId])])
   const context: MailContext = {
     supabase,
