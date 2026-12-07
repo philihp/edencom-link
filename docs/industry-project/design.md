@@ -648,7 +648,13 @@ PR so pilots re-auth once **(Q 10)**:
 | `esi-corporations.read_freelance_jobs.v1` | a director or Project Manager of the project's corporation | jobs, progress, every contributor |
 | `esi-characters.read_freelance_jobs.v1` | a pilot who calls | the pilot's sign-up, read at once from the pilot's side |
 
-Warnings, each with a link to `/account/registrations`.
+Warnings, each with a link to the ESI Access page (`/settings/grants`) and
+to `/account/registrations`. The grant of a corporation job is turned on in
+the request template on the ESI Access page: the registrations page has
+tick boxes for the character jobs only. An account that saved its template
+before a scope existed does not ask EVE for that scope until it is ticked
+there, so the warning says where to tick and how to sign in again (the
+owner found this on production, 2026-12-06).
 
 On `/industry/project` (the owner's rule, 2026-11-30), two notices. Each
 shows only to the account it is about, so it can name the characters. The

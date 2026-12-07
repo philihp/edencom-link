@@ -211,6 +211,8 @@ test('no pull and no grant warns at once', () => {
   const access = corporationAccess(false, [])
   assert.deepEqual(access, { kind: 'no-grant', at: null })
   assert.match(accessNotice(access, 'A Corp') ?? '', /no character of yours in it grants/)
+  // The grant is turned on in the request template, not on the registrations page.
+  assert.match(accessNotice(access, 'A Corp') ?? '', /Tick it on the ESI Access page/)
   assert.equal(lastPullAt(access), null)
 })
 
@@ -233,6 +235,7 @@ test('a refusal for the role is named, and does not count as a pull', () => {
   ])
   assert.deepEqual(access, { kind: 'refused', at: '2026-12-01T07:16:30Z', reason })
   assert.match(accessNotice(access, 'A Corp') ?? '', /Project Manager or Director/)
+  assert.match(accessNotice(access, 'A Corp') ?? '', /Tick it on the ESI Access page/)
 })
 
 test('a failed pull with a token is named with its error', () => {
