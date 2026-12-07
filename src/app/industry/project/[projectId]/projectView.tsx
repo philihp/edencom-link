@@ -10,6 +10,7 @@ import { formatDay, formatIskShort, formatPercent, formatUnits, unpricedNote } f
 import { deliveredByType, deliveredUnits, isActive, targetUnits, type LinkedJob } from '../freelance'
 import type { Project } from '../load'
 import type { StockView } from '../loadStock'
+import { billMaterialCost, COMPONENT_ME, materialCost, materialsHint, type NeedCost, type Recipe } from '../materials'
 import { billValue, costToBuy, needParts, overallProgress, share, type NeedCounts } from '../progress'
 import { ProgressBar, ProgressLegend } from '../progressBar'
 import styles from '../project.module.css'
@@ -28,15 +29,21 @@ import { ValueTimelineChart } from './valueTimelineChart'
 // owner's controls. Plain data in, so the page that loads it decides who the
 // viewer is. Stage 5 of the design: the freelance jobs that the project holds
 // fill its needs, and so does the stock that the project holds (in hand is the
-// larger of the two). Nothing is in build and nothing is called yet; those
-// parts of the bars come with the later stages.
+// larger of the two). Each component shows the cost of its raw materials
+// beside its Jita split (the owner's rule, 2026-12-07). Nothing is in build
+// and nothing is called yet; those parts of the bars come with the later
+// stages.
 
 type ProjectViewProps = {
   project: Project
   // Type names of the product and of every need.
   names: Record<number, string>
-  // The Jita split of each need; a type with no bid and no ask is absent.
+  // The Jita split of each need and of each input of a component; a type
+  // with no bid and no ask is absent.
   prices: Record<number, number>
+  // The blueprint that makes each component, for the cost of its raw
+  // materials; a need that nothing makes is absent.
+  recipes: Readonly<Record<number, Recipe>>
   // The altcorp's name, or null for a project with no corporation.
   corporationName: string | null
   // The viewer made the project, so the controls show.
@@ -72,6 +79,7 @@ export const ProjectView = ({
   project,
   names,
   prices,
+  recipes,
   corporationName,
   isOwner,
   linked,
@@ -94,9 +102,11 @@ export const ProjectView = ({
       tentative: 0,
       price: prices[need.typeId] ?? null,
     }
+    const recipe = need.buildable ? recipes[need.typeId] : undefined
     return {
       need,
       counts,
+      materials: recipe ? materialCost(recipe, need.quantity, prices, project.assumption) : null,
       parts: needParts(counts),
       name: names[need.typeId] ?? `#${need.typeId}`,
       jobs: jobsByType[String(need.typeId)] ?? [],
@@ -109,6 +119,9 @@ export const ProjectView = ({
   const write = byValue ? formatIskShort : formatUnits
   const toBuy = costToBuy(counts)
   const value = billValue(counts)
+  const fromMaterials = billMaterialCost(
+    map((r): NeedCost => ({ quantity: r.need.quantity, price: r.counts.price, materials: r.materials }), rows)
+  )
   const productName = names[project.productTypeId] ?? `#${project.productTypeId}`
   const built = rows.filter((r) => r.need.buildable).length
   const bought = rows.length - built
@@ -249,6 +262,13 @@ export const ProjectView = ({
               (bought === 0 ? 'every need at Jita split' : 'with the materials that are bought')}
           </div>
         </div>
+        <div className={styles.stat}>
+          <div className={styles.statKey}>raw materials</div>
+          <div className={styles.statValue}>{formatIskShort(fromMaterials.isk)}</div>
+          <div className={styles.statNote}>
+            {unpricedNote(fromMaterials.unpriced) ?? `to build every component, at ME ${COMPONENT_ME}`}
+          </div>
+        </div>
       </div>
 
       <section className={industryStyles.panel}>
@@ -291,12 +311,13 @@ export const ProjectView = ({
             <span className={styles.num}>base</span>
             <span className={styles.num}>need</span>
             <span className={styles.num}>jita split</span>
+            <span className={styles.num}>raw materials</span>
             <span>progress</span>
             <span className={styles.num}>delivered</span>
             <span className={styles.num}>open</span>
             <span className={styles.num}>to buy</span>
           </div>
-          {rows.map(({ need, counts: c, parts, name, jobs }) => (
+          {rows.map(({ need, counts: c, materials, parts, name, jobs }) => (
             <div key={need.typeId} className={styles.needGroup}>
               <div className={`${styles.row} ${styles.needRow}`}>
                 <span className={styles.component}>
@@ -309,6 +330,15 @@ export const ProjectView = ({
                 <span className={styles.num}>{formatUnits(need.quantity)}</span>
                 <span className={styles.num}>
                   {c.price == null ? <span className={industryStyles.faint}>no price</span> : formatIskValue(c.price)}
+                </span>
+                <span className={styles.num} title={materials ? materialsHint(materials, names) : undefined}>
+                  {materials == null ? (
+                    <span className={industryStyles.faint}>—</span>
+                  ) : materials.each == null ? (
+                    <span className={industryStyles.faint}>no price</span>
+                  ) : (
+                    `${materials.unpriced > 0 ? '≥ ' : ''}${formatIskValue(materials.each)}`
+                  )}
                 </span>
                 <span>
                   <ProgressBar parts={parts} />
@@ -351,6 +381,11 @@ export const ProjectView = ({
           <span>
             Delivered counts what the linked freelance jobs took in, or the stock that the project holds when that is
             more; never more than the need. Builds in progress and calls come in the next stages.
+          </span>
+          <span>
+            Raw materials: what the inputs of the component&apos;s blueprint cost for one unit, at today&apos;s Jita
+            split, with a blueprint at ME {COMPONENT_ME} in {ASSUMPTION_LABEL}. No job fee. A guide for the reward of a
+            freelance job; point at a price to see the inputs.
           </span>
         </div>
       </section>

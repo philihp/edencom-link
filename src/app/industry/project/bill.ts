@@ -67,8 +67,9 @@ export const ASSUMPTION: Assumption = {
 export const ASSUMPTION_LABEL = 'a Sotiyo with a Tech II material rig, in nullsec'
 
 // The casts are safe for ASSUMPTION and for a stored row, which holds only
-// values that came from it.
-const modifiers = (me: number, a: Assumption) => ({
+// values that came from it. The cost of a component's materials (materials.ts)
+// gives the module the same inputs.
+export const modifiers = (me: number, a: Assumption) => ({
   blueprint: (me / 100) as BlueprintME,
   structure: a.roleBonus as StructureBonus,
   rig: a.rigBonus as RigBonus,

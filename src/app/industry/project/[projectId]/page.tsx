@@ -19,6 +19,7 @@ import {
   loadParticipants,
   loadProgressHistory,
   loadProjectLinks,
+  loadRecipes,
 } from '../load'
 import { loadOwnStock, loadStockView } from '../loadStock'
 import { allocatedByType } from '../stock'
@@ -28,9 +29,10 @@ import { ProjectView } from './projectView'
 // design.md section 10). Stage 5 of the design: the owner's page only. The
 // page loads the stored bill, the names, today's Jita split, the freelance
 // jobs that the project holds with their participants and progress history,
-// the stock that the project holds with the place of each stack, and, for a
-// project with a corporation, that corporation's other jobs and what the last
-// pulls say about our access; projectView draws them.
+// the stock that the project holds with the place of each stack, the recipe
+// of each component with the Jita split of its inputs (the raw materials),
+// and, for a project with a corporation, that corporation's other jobs and
+// what the last pulls say about our access; projectView draws them.
 
 type ProjectParams = {
   params: Promise<{ projectId: string }>
@@ -53,19 +55,28 @@ const ProjectPage = async ({ params }: ProjectParams) => {
 
   const typeIds = map((n) => n.typeId, project.needs)
   const corporationId = project.corporationId
-  const [prices, corpNames, active, closed, access, links, characters, stockRows, projects] = await Promise.all([
-    loadJitaSplit(typeIds),
-    corporationNames(supabase, corporationId == null ? [] : [corporationId]),
-    corporationId == null ? [] : loadActiveFreelanceJobs(supabase, corporationId),
-    corporationId == null ? [] : loadClosedFreelanceJobs(supabase, corporationId, typeIds),
-    loadFreelanceAccess(supabase, user.id, corporationId == null ? [] : [corporationId]),
-    loadProjectLinks(supabase, user.id, project.id),
-    loadOwnCharacters(supabase),
-    loadOwnStock(supabase),
-    loadOwnProjects(supabase, user.id),
-  ])
+  const builtTypeIds = map(
+    (n) => n.typeId,
+    project.needs.filter((n) => n.buildable)
+  )
+  const [needPrices, recipes, corpNames, active, closed, access, links, characters, stockRows, projects] =
+    await Promise.all([
+      loadJitaSplit(typeIds),
+      loadRecipes(builtTypeIds),
+      corporationNames(supabase, corporationId == null ? [] : [corporationId]),
+      corporationId == null ? [] : loadActiveFreelanceJobs(supabase, corporationId),
+      corporationId == null ? [] : loadClosedFreelanceJobs(supabase, corporationId, typeIds),
+      loadFreelanceAccess(supabase, user.id, corporationId == null ? [] : [corporationId]),
+      loadProjectLinks(supabase, user.id, project.id),
+      loadOwnCharacters(supabase),
+      loadOwnStock(supabase),
+      loadOwnProjects(supabase, user.id),
+    ])
+  // The inputs of the components: the raw materials.
+  const materialTypeIds = uniq(chain((r) => map((m) => m.typeId, r.materials), Object.values(recipes)))
   const linkedJobIds = map((l) => l.job.jobId, links.linked)
-  const [participants, history, stock] = await Promise.all([
+  const [materialPrices, participants, history, stock] = await Promise.all([
+    loadJitaSplit(materialTypeIds),
     loadParticipants(supabase, linkedJobIds),
     loadProgressHistory(supabase, linkedJobIds),
     loadStockView(supabase, {
@@ -81,7 +92,8 @@ const ProjectPage = async ({ params }: ProjectParams) => {
   // The types the listed jobs take, so a job for a type that is not on the
   // bill still reads by name.
   const jobTypeIds = chain((r) => r.job.itemTypeIds, rows)
-  const names = await getSdeTypeNames(uniq([project.productTypeId, ...typeIds, ...jobTypeIds]))
+  const names = await getSdeTypeNames(uniq([project.productTypeId, ...typeIds, ...jobTypeIds, ...materialTypeIds]))
+  const prices = { ...materialPrices, ...needPrices }
   const corporationName = corporationId == null ? null : corporationLabel(corpNames, corporationId)
 
   return (
@@ -89,6 +101,7 @@ const ProjectPage = async ({ params }: ProjectParams) => {
       project={project}
       names={names}
       prices={prices}
+      recipes={recipes}
       corporationName={corporationName}
       isOwner
       linked={links.linked}

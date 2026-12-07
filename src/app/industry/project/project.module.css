@@ -265,8 +265,8 @@
 }
 
 .needRow {
-  grid-template-columns: minmax(240px, 1.6fr) 72px 72px 110px minmax(160px, 1.2fr) 76px 72px 110px;
-  min-width: 980px;
+  grid-template-columns: minmax(240px, 1.6fr) 72px 72px 110px 110px minmax(160px, 1.2fr) 76px 72px 110px;
+  min-width: 1100px;
 }
 
 /* A need and the freelance jobs that fill it. Inside a group every row keeps

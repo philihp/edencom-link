@@ -470,6 +470,32 @@ page says how many types have no price.
 Pure module `src/app/industry/project/progress.ts` (the bar's parts by
 units and by value, the cost to buy), tested.
 
+### Raw materials
+
+Beside the Jita split, each component row shows what the component costs
+**to build** (the owner's rule, 2026-12-07: "i want it to suggest the price
+of the raw materials of each of these components"). It is a guide for the
+reward of a freelance job. The Jita split of a structure component is a weak
+number: the gap between bid and ask is often larger than the bid.
+
+- The raw materials of a component are the direct inputs of the blueprint
+  that makes it (for a structure component: planetary goods and minerals).
+  One level only, not the inputs of those inputs.
+- The pilot's blueprint and structure are not known, so the page uses one
+  assumption: the component blueprint at ME 10, with the structure inputs of
+  the project (a Sotiyo, a Tech II rig, nullsec). The module `eve-industry`
+  does the arithmetic and the rounding, for one job that makes all the units
+  of the need. The page shows the cost of one unit.
+- Each input is at today's Jita split. An input with no price adds nothing,
+  and the cell then shows "≥". The hint of a cell lists the inputs.
+- The job fee is not included.
+- The "raw materials" tile is the whole bill built this way: each component
+  at the cost of its inputs, each bought need at Jita split.
+
+Nothing is stored: the recipes are read from the SDE mirror at page load.
+Pure module `src/app/industry/project/materials.ts`, tested; the recipes come
+from `loadRecipes` in `load.ts`.
+
 ## 7. Calls and build checks
 
 A **call** is a pilot's statement: "I will deliver Q of this component".

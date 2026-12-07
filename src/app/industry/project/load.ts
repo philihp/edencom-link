@@ -5,6 +5,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ascend, chain, filter, forEach, groupBy, indexBy, map, sortWith, uniq } from 'ramda'
 
+import { getBlueprintsForProducts } from '@/sdeBlueprints'
 import { sdeSupabase } from '@/utils/supabase/sde'
 
 import { splitPrice } from '../lift'
@@ -23,6 +24,7 @@ import {
   type JobLinks,
   type LinkedJob,
 } from './freelance'
+import type { Recipe } from './materials'
 import type { ProgressPoint } from './timeline'
 
 export type ProjectStatus = 'open' | 'done'
@@ -630,5 +632,26 @@ export const loadJitaSplit = async (typeIds: readonly number[]): Promise<Record<
       const price = splitPrice(toNumber(r.buy_max), toNumber(r.sell_min))
       return price == null ? [] : [[Number(r.type_id), price]]
     })
+  )
+}
+
+// ── Raw materials ──────────────────────────────────────────────────────────
+
+// The blueprint that makes each of these types, as a recipe for one run at
+// ME 0 (materials.ts). A type that nothing makes is absent. From the SDE
+// mirror, like the blueprint choices.
+export const loadRecipes = async (typeIds: readonly number[]): Promise<Record<number, Recipe>> => {
+  const blueprints = await getBlueprintsForProducts(typeIds)
+  return Object.fromEntries(
+    map(
+      (b): [number, Recipe] => [
+        b.productTypeID,
+        {
+          productQuantity: b.productQuantity,
+          materials: map((m) => ({ typeId: m.typeID, quantity: m.quantity }), b.materials),
+        },
+      ],
+      Object.values(blueprints)
+    )
   )
 }
