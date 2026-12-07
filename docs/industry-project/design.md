@@ -743,9 +743,17 @@ industry_project_share (
   list would hold every project of the site. A list of the projects that
   the viewer's characters delivered to is the better form, if wanted.
 - Link preview: `generateMetadata` with `shareCardMetadata`, and
-  `card/route.tsx` with `summaryCardResponse`: product icon, project name,
-  percent delivered, components done. Drawn only for what a signed-out
-  visitor can open.
+  `card/route.tsx` with `summaryCardResponse`: product picture, project
+  name, the percent of the total value that is delivered, components
+  done, and one small progress bar for each component that pilots build
+  (the owner's rule, 2026-12-07). The length of a bar shows what the
+  component is worth (units at today's Jita split, 1 for the most
+  valuable), the full part of it the share of its units in hand; so the
+  full share of all the bars is the percent of the card. The most
+  valuable first, in one or two columns, at most 30; a component with no
+  price has the shortest bar. Pure `src/app/cardBars.ts` (the grid, the
+  pixels) and `card/cardModel.ts` (`componentBars`), both tested. Drawn
+  only for what a signed-out visitor can open.
 - A signed-out visitor with a link sees the project, the needs, the jobs
   and the contributor list. Calling needs an account. No visitor sees the
   stock panel (the places of the stacks), the corporation's other jobs,
