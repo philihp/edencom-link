@@ -14,6 +14,11 @@
 // of a project page with an OnDemandTarget that names the corporation.
 // corp_freelance_job is written in place, so a retried or replayed step is
 // harmless.
+//
+// After the pull of a corporation, a second step queues the thank-you EVE
+// mail for each pilot who delivered to one of its projects and has none yet
+// (src/app/industry/project/sendThanks.ts). Best effort: a failure there is
+// logged and never fails the pull, and the next run finds the same pilots.
 
 import { map, reduce, splitEvery, transpose } from 'ramda'
 
@@ -41,6 +46,14 @@ async function syncCorporation(unit: Unit, taskId?: string) {
   await withRefreshTask(taskId, () => runCorpFreelanceJobs(unit))
 }
 
+// Step: thank the pilots who delivered to the corporation's projects. The
+// ledger row and the use-once id of each mail make a retried step harmless.
+async function thankContributors(corporationId: number) {
+  'use step'
+  const { thankContributors: thank } = await import('@/app/industry/project/sendThanks')
+  await thank(corporationId)
+}
+
 export async function corpFreelanceJobsWorkflow(target?: OnDemandTarget) {
   'use workflow'
   const units: Unit[] =
@@ -62,10 +75,16 @@ export async function corpFreelanceJobsWorkflow(target?: OnDemandTarget) {
     reduce(
       (p, unit) =>
         p.then(() =>
-          syncCorporation(unit, target?.taskId).catch((err) => {
-            console.error(`[corp-freelance-jobs] corp ${unit.corporationId} failed:`, err)
-            failures.push(unit.corporationId)
-          })
+          syncCorporation(unit, target?.taskId)
+            .then(() =>
+              thankContributors(unit.corporationId).catch((err) => {
+                console.error(`[corp-freelance-jobs] thanks for corp ${unit.corporationId} failed:`, err)
+              })
+            )
+            .catch((err) => {
+              console.error(`[corp-freelance-jobs] corp ${unit.corporationId} failed:`, err)
+              failures.push(unit.corporationId)
+            })
         ),
       Promise.resolve(),
       lane

@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, useTransition } from 'react'
+import { useRef, useState, useSyncExternalStore, useTransition } from 'react'
 
 import type { SaveShareInput, SaveShareResult } from './shareActions'
 import type { ShareDialogData, ShareState } from './shareData'
@@ -29,6 +29,9 @@ type ShareFormProps = {
   onClose: () => void
 }
 
+// The origin never changes while the page is open.
+const subscribeToNothing = () => () => {}
+
 // The Share button + native <dialog> editor over a subject's single share row
 // (docs/sharing-layer/03-share-dialog.md): corporation/alliance checkboxes,
 // a signed share link, or fully public — saved via cookie-session server
@@ -55,12 +58,17 @@ export const ShareForm = ({
   const [error, setError] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()
 
-  const shareUrl =
-    share?.shareParam && typeof window !== 'undefined'
-      ? `${window.location.origin}${urlPath}?share=${share.shareParam}`
-      : null
+  // The origin of the page, known in the browser only. The server render and
+  // the first client render both see null, so they agree; a share that is
+  // there from the start (a link, or public) then shows its URL.
+  const origin = useSyncExternalStore(
+    subscribeToNothing,
+    () => window.location.origin,
+    () => null
+  )
+  const shareUrl = share?.shareParam && origin != null ? `${origin}${urlPath}?share=${share.shareParam}` : null
   // A public share has no token to carry: the page's own URL is the link.
-  const publicUrl = share?.isPublic && typeof window !== 'undefined' ? `${window.location.origin}${urlPath}` : null
+  const publicUrl = share?.isPublic && origin != null ? `${origin}${urlPath}` : null
 
   const toggle = (set: Set<number>, id: number): Set<number> => {
     const next = new Set(set)

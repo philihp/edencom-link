@@ -2,13 +2,11 @@
 // authorization is a Revision 3 share row rather than RLS: fully public, a
 // signed ?share= link, then the audience arrays. Shared by the pages that read
 // their subject through the service role and so have to decide this
-// themselves — /bpos and /corpses.
+// themselves — /bpos, /corpses and /industry/project.
 //
 // `visible` is the caller's own cookie-session read of the same share table,
 // so membership is Postgres's share_audience_matches rather than a second
 // implementation up here.
-import type { User } from '@supabase/supabase-js'
-
 import { parseShareParam, tokenSalt, verifyShareToken } from '@/shareToken'
 
 export type ShareRow = {
@@ -35,7 +33,8 @@ export const linkMatches = (share: ShareRow, param: string | undefined): boolean
 
 export const shareAccess = async (
   share: ShareRow | null,
-  viewer: User | null,
+  // Only "is someone signed in" is read, so any session user fits.
+  viewer: { id: string } | null,
   shareParam: string | undefined,
   visible: () => Promise<boolean>
 ): Promise<ShareAccess | null> => {

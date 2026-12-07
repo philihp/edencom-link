@@ -1,6 +1,8 @@
 import Link from 'next/link'
 import { filter, groupBy, map } from 'ramda'
 
+import { ShareDialog } from '../../../asset/shareDialog'
+import type { ShareDialogData } from '../../../asset/shareData'
 import { formatIskValue } from '../../../isk'
 import { TypeIcon } from '../../../typeIcon'
 import industryStyles from '../../industry.module.css'
@@ -10,10 +12,12 @@ import { formatDay, formatIskShort, formatPercent, formatUnits, unpricedNote } f
 import { deliveredByType, deliveredUnits, isActive, targetUnits, type LinkedJob } from '../freelance'
 import type { Project } from '../load'
 import type { StockView } from '../loadStock'
+import type { ThanksView } from '../loadThanks'
 import { billMaterialCost, COMPONENT_ME, materialCost, materialsHint, type NeedCost, type Recipe } from '../materials'
 import { billValue, costToBuy, needParts, overallProgress, share, type NeedCounts } from '../progress'
 import { ProgressBar, ProgressLegend } from '../progressBar'
 import styles from '../project.module.css'
+import { revokeProjectShare, saveProjectShare } from '../shareActions'
 import { inHand } from '../stock'
 import { framedTimeline, valueTimeline, type ProgressPoint, type TimelineNeed } from '../timeline'
 import { ContributorsPanel } from './contributorsPanel'
@@ -21,13 +25,15 @@ import { FreelancePanel, type FreelanceView } from './freelancePanel'
 import { LinkButton } from './linkButton'
 import { ProjectControls } from './projectControls'
 import { StockPanel } from './stockPanel'
+import { ThanksControl } from './thanksControl'
 import { ValueTimelineChart } from './valueTimelineChart'
 
 // One project as a page: the identity strip, the overall bar weighted by
 // value with the product image, the number tiles, the value timeline, the
 // component rows with their freelance jobs, the contributors, and the
 // owner's controls. Plain data in, so the page that loads it decides who the
-// viewer is. Stage 5 of the design: the freelance jobs that the project holds
+// viewer is: the owner, or a visitor of a shared project (design section 8),
+// who gets no control, no stock panel and no list of the other jobs. Stage 5 of the design: the freelance jobs that the project holds
 // fill its needs, and so does the stock that the project holds (in hand is the
 // larger of the two). Each component shows the cost of its raw materials
 // beside its Jita split (the owner's rule, 2026-12-07). Nothing is in build
@@ -48,6 +54,8 @@ type ProjectViewProps = {
   corporationName: string | null
   // The viewer made the project, so the controls show.
   isOwner: boolean
+  // The viewer has an account here, so the link to their own projects shows.
+  signedIn: boolean
   // The freelance jobs that the project holds, with the need each fills.
   linked: readonly LinkedJob[]
   // Who signed up for those jobs and what each delivered.
@@ -66,7 +74,17 @@ type ProjectViewProps = {
   // The stacks behind those units and the free stock, for the owner; null
   // for any other viewer.
   stock: StockView | null
+  // The share dialog's data, for the owner; null for any other viewer.
+  share: ShareDialogData | null
+  // The thank-you mail: its switch, its sender and the state of each pilot's
+  // mail, for the owner; null for any other viewer.
+  thanks: ThanksView | null
 }
+
+const SHARE_HINT =
+  'Whoever you share with can see this project: its bill, its freelance jobs, and the pilots who delivered with what ' +
+  'each delivered. They do not see your stock or where it is. A project is public from the start; the link of the ' +
+  'page is the link to give to a pilot.'
 
 const jobProgress = (l: LinkedJob): string => {
   const target = targetUnits(l.job)
@@ -82,6 +100,7 @@ export const ProjectView = ({
   recipes,
   corporationName,
   isOwner,
+  signedIn,
   linked,
   participants,
   history,
@@ -90,6 +109,8 @@ export const ProjectView = ({
   freelance,
   allocated,
   stock,
+  share: shareData,
+  thanks,
 }: ProjectViewProps) => {
   const delivered = deliveredByType(linked)
   const jobsByType = groupBy((l: LinkedJob) => String(l.typeId), [...linked])
@@ -174,9 +195,21 @@ export const ProjectView = ({
           </div>
         </div>
         <div className={industryStyles.headerRight}>
-          <span className={industryStyles.headerLinks}>
-            <Link href="/industry/project">&laquo; projects</Link>
-          </span>
+          {isOwner && shareData ? (
+            <ShareDialog
+              subjectLabel="project"
+              urlPath={`/industry/project/${project.id}`}
+              data={shareData}
+              save={saveProjectShare.bind(null, project.id)}
+              revoke={revokeProjectShare.bind(null, project.id)}
+              hint={SHARE_HINT}
+            />
+          ) : null}
+          {signedIn ? (
+            <span className={industryStyles.headerLinks}>
+              <Link href="/industry/project">&laquo; {isOwner ? 'projects' : 'your projects'}</Link>
+            </span>
+          ) : null}
         </div>
       </div>
 
@@ -394,7 +427,8 @@ export const ProjectView = ({
         contributors={contributors}
         names={names}
         hasJobs={linked.length > 0}
-        namesRead={freelance?.access.kind === 'manager'}
+        namesRead={isOwner ? freelance?.access.kind === 'manager' : true}
+        marks={thanks?.marks ?? null}
       />
 
       {isOwner && freelance ? (
@@ -418,6 +452,15 @@ export const ProjectView = ({
             <span>only you see these controls</span>
           </div>
           <ProjectControls projectId={project.id} name={project.name} status={project.status} />
+          {thanks ? (
+            <ThanksControl
+              projectId={project.id}
+              on={thanks.on}
+              senderName={thanks.senderName}
+              corporationName={corporationName}
+              isPublic={shareData?.share?.isPublic ?? false}
+            />
+          ) : null}
         </section>
       ) : null}
     </>

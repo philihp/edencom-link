@@ -3,6 +3,7 @@ import industryStyles from '../../industry.module.css'
 import { contributorShare, contributorTotals, type Contributor } from '../contributors'
 import { formatIskShort, formatPercent, formatUnits } from '../format'
 import styles from '../project.module.css'
+import { thanksMarkText, type ThanksMark } from '../thanks'
 
 // Who delivered what to the linked jobs of a project (design section 6,
 // "Contributors"): one row for each character, the largest value first. It
@@ -18,6 +19,19 @@ type ContributorsPanelProps = {
   // The last pull was a manager's, so it gave names. The public listing
   // gives none.
   namesRead: boolean
+  // The state of the thank-you mail of each pilot that has one, by EVE
+  // character id, for the owner; null for any other viewer.
+  marks: Readonly<Record<number, ThanksMark>> | null
+}
+
+const markClass = (mark: ThanksMark): string =>
+  mark === 'sent' ? styles.tagGood : mark === 'failed' ? styles.tagWarn : ''
+
+const MARK_TITLE: Record<ThanksMark, string> = {
+  sent: 'The thank-you EVE mail went to this pilot.',
+  waiting: 'The thank-you EVE mail is in the queue. It goes out in ten minutes or less.',
+  failed:
+    'EVE refused the thank-you mail (for example, this pilot charges for mail from strangers). It is not sent again.',
 }
 
 // A row names this many components, then "+ n more".
@@ -30,7 +44,7 @@ const emptyText = (hasJobs: boolean, namesRead: boolean): string =>
       ? 'No pilot signed up for a linked job yet.'
       : 'The names of the pilots come only with a pull by a character with the Project Manager or Director role. The delivered units above are counted without them.'
 
-export const ContributorsPanel = ({ contributors, names, hasJobs, namesRead }: ContributorsPanelProps) => {
+export const ContributorsPanel = ({ contributors, names, hasJobs, namesRead, marks }: ContributorsPanelProps) => {
   const totals = contributorTotals(contributors)
   return (
     <section className={`${industryStyles.panel} ${industryStyles.listPanel}`}>
@@ -66,6 +80,14 @@ export const ContributorsPanel = ({ contributors, names, hasJobs, namesRead }: C
                 />
                 <span className={styles.componentName}>{c.name}</span>
                 {c.yours ? <span className={`${styles.tag} ${styles.tagGood}`}>yours</span> : null}
+                {marks?.[c.characterId] ? (
+                  <span
+                    className={`${styles.tag} ${markClass(marks[c.characterId])}`}
+                    title={MARK_TITLE[marks[c.characterId]]}
+                  >
+                    {thanksMarkText(marks[c.characterId])}
+                  </span>
+                ) : null}
               </span>
               <span className={c.signedUpOnly ? industryStyles.faint : industryStyles.soft}>
                 {c.signedUpOnly

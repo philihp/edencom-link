@@ -1,10 +1,15 @@
-import { notFound, redirect } from 'next/navigation'
+import type { Metadata, Viewport } from 'next'
+import { notFound } from 'next/navigation'
 import { chain, map, uniq } from 'ramda'
 
 import { getSdeTypeNames } from '@/sdeTypes'
 import { createClient } from '@/utils/supabase/server'
 
 import { establishedUser } from '../../../account/lib/establishedUser'
+import { shareCardMetadata, shareQuery } from '../../../shareCardMetadata'
+import { ShareUrlCleanup } from '../../../shareUrlCleanup'
+import { CARD_HEIGHT, CARD_WIDTH } from '../../../ship/[itemId]/card/cardModel'
+import { openProject } from '../access'
 import { deliveredByType, notLinkedRows } from '../freelance'
 import {
   corporationLabel,
@@ -14,69 +19,148 @@ import {
   loadFreelanceAccess,
   loadJitaSplit,
   loadOwnCharacters,
-  loadOwnProject,
   loadOwnProjects,
   loadParticipants,
   loadProgressHistory,
   loadProjectLinks,
   loadRecipes,
+  type Project,
 } from '../load'
+import { loadSharedProject } from '../loadShared'
 import { loadOwnStock, loadStockView } from '../loadStock'
+import { loadThanksView } from '../loadThanks'
+import { fetchProjectShareDialogData } from '../shareData'
 import { allocatedByType } from '../stock'
+import { loadProjectCard } from './card/loadCard'
 import { ProjectView } from './projectView'
 
 // /industry/project/[projectId] — one group build (docs/industry-project/
-// design.md section 10). Stage 5 of the design: the owner's page only. The
-// page loads the stored bill, the names, today's Jita split, the freelance
-// jobs that the project holds with their participants and progress history,
-// the stock that the project holds with the place of each stack, the recipe
-// of each component with the Jita split of its inputs (the raw materials),
-// and, for a project with a corporation, that corporation's other jobs and
-// what the last pulls say about our access; projectView draws them.
+// design.md sections 8 and 10). A project is public by default (the owner's
+// rule, 2026-12-07): anyone with the link sees the project, its needs, its
+// jobs and its contributors, signed in or not, until the owner narrows the
+// audience or stops the sharing (access.ts). A project that the visitor
+// cannot open is a 404, the same as an id that is no project.
+//
+// The owner's page loads more, on the owner's own session: the stock that the
+// project holds with the place of each stack, the corporation's other
+// freelance jobs and what the last pulls say about our access, the share
+// dialog, and the state of the thank-you mail. A visitor's page is read on
+// the service role for this one project (loadShared.ts).
+export const dynamic = 'force-dynamic'
 
 type ProjectParams = {
   params: Promise<{ projectId: string }>
+  searchParams: Promise<{ share?: string }>
 }
 
-const ProjectPage = async ({ params }: ProjectParams) => {
+const pathOf = (projectId: string): string => `/industry/project/${projectId}`
+
+// The link preview that a chat client unfurls, only for a project that a
+// visitor who is not signed in can open (./card/loadCard.ts). The title of
+// any other project says nothing about it.
+export const generateMetadata = async ({ params, searchParams }: ProjectParams): Promise<Metadata> => {
   const { projectId } = await params
-  const supabase = await createClient()
-  const user = await establishedUser(supabase)
-  if (!user) {
-    redirect('/')
-  }
+  const { share } = await searchParams
+  const card = await loadProjectCard(projectId, share)
+  if (!card) return { title: 'Project' }
+  return shareCardMetadata({
+    title: card.title,
+    typeName: card.title,
+    description: card.description,
+    imagePath: `${pathOf(projectId)}/card${share ? `?${shareQuery({ share })}` : ''}`,
+    width: CARD_WIDTH,
+    height: CARD_HEIGHT,
+  })
+}
 
-  // Not a project, or not the caller's: the same answer, so an id confirms
-  // nothing to anyone but its owner.
-  const project = await loadOwnProject(supabase, user.id, projectId)
-  if (!project) {
-    notFound()
-  }
+export const generateViewport = async ({ params, searchParams }: ProjectParams): Promise<Viewport> => {
+  const { projectId } = await params
+  const { share } = await searchParams
+  const card = await loadProjectCard(projectId, share)
+  return card ? { themeColor: card.color } : {}
+}
 
-  const typeIds = map((n) => n.typeId, project.needs)
-  const corporationId = project.corporationId
-  const builtTypeIds = map(
+// The type ids of the bill, and of the components that pilots build.
+const billTypes = (project: Project) => ({
+  typeIds: map((n) => n.typeId, project.needs),
+  builtTypeIds: map(
     (n) => n.typeId,
     project.needs.filter((n) => n.buildable)
-  )
-  const [needPrices, recipes, corpNames, active, closed, access, links, characters, stockRows, projects] =
-    await Promise.all([
-      loadJitaSplit(typeIds),
-      loadRecipes(builtTypeIds),
-      corporationNames(supabase, corporationId == null ? [] : [corporationId]),
-      corporationId == null ? [] : loadActiveFreelanceJobs(supabase, corporationId),
-      corporationId == null ? [] : loadClosedFreelanceJobs(supabase, corporationId, typeIds),
-      loadFreelanceAccess(supabase, user.id, corporationId == null ? [] : [corporationId]),
-      loadProjectLinks(supabase, user.id, project.id),
-      loadOwnCharacters(supabase),
-      loadOwnStock(supabase),
-      loadOwnProjects(supabase, user.id),
-    ])
-  // The inputs of the components: the raw materials.
+  ),
+})
+
+// Today's Jita split of every need and of every input of a component, with
+// the recipes (the raw materials). Public data, the same for every viewer.
+const loadPrices = async (project: Project) => {
+  const { typeIds, builtTypeIds } = billTypes(project)
+  const [needPrices, recipes] = await Promise.all([loadJitaSplit(typeIds), loadRecipes(builtTypeIds)])
   const materialTypeIds = uniq(chain((r) => map((m) => m.typeId, r.materials), Object.values(recipes)))
+  const materialPrices = await loadJitaSplit(materialTypeIds)
+  return { recipes, materialTypeIds, prices: { ...materialPrices, ...needPrices } }
+}
+
+const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
+  const { projectId } = await params
+  const { share: shareParam } = await searchParams
+  const supabase = await createClient()
+  const user = await establishedUser(supabase)
+
+  const opened = await openProject(projectId, user, supabase, shareParam)
+  if (!opened) {
+    notFound()
+  }
+  const { project } = opened
+  const { typeIds } = billTypes(project)
+  const corporationId = project.corporationId
+
+  // A visitor: the project, its needs, its jobs and its contributors.
+  if (opened.access !== 'owner' || !user) {
+    const [shared, priced, characters] = await Promise.all([
+      loadSharedProject(project),
+      loadPrices(project),
+      user ? loadOwnCharacters(supabase) : [],
+    ])
+    const names = await getSdeTypeNames(uniq([project.productTypeId, ...typeIds, ...priced.materialTypeIds]))
+    return (
+      <>
+        {shareParam && <ShareUrlCleanup />}
+        <ProjectView
+          project={project}
+          names={names}
+          prices={priced.prices}
+          recipes={priced.recipes}
+          corporationName={shared.corporationName}
+          isOwner={false}
+          signedIn={user != null}
+          linked={shared.linked}
+          participants={shared.participants}
+          history={shared.history}
+          ownCharacterIds={map((c) => c.characterId, characters)}
+          now={Date.now()}
+          freelance={null}
+          allocated={shared.allocated}
+          stock={null}
+          share={null}
+          thanks={null}
+        />
+      </>
+    )
+  }
+
+  const [priced, corpNames, active, closed, access, links, characters, stockRows, projects, share] = await Promise.all([
+    loadPrices(project),
+    corporationNames(supabase, corporationId == null ? [] : [corporationId]),
+    corporationId == null ? [] : loadActiveFreelanceJobs(supabase, corporationId),
+    corporationId == null ? [] : loadClosedFreelanceJobs(supabase, corporationId, typeIds),
+    loadFreelanceAccess(supabase, user.id, corporationId == null ? [] : [corporationId]),
+    loadProjectLinks(supabase, user.id, project.id),
+    loadOwnCharacters(supabase),
+    loadOwnStock(supabase),
+    loadOwnProjects(supabase, user.id),
+    fetchProjectShareDialogData(supabase, project.id),
+  ])
   const linkedJobIds = map((l) => l.job.jobId, links.linked)
-  const [materialPrices, participants, history, stock] = await Promise.all([
-    loadJitaSplit(materialTypeIds),
+  const [participants, history, stock, thanks] = await Promise.all([
     loadParticipants(supabase, linkedJobIds),
     loadProgressHistory(supabase, linkedJobIds),
     loadStockView(supabase, {
@@ -87,23 +171,26 @@ const ProjectPage = async ({ params }: ProjectParams) => {
       characters,
       projects,
     }),
+    loadThanksView(supabase, user.id, project, characters),
   ])
   const rows = notLinkedRows([...active, ...closed], new Set(typeIds), links.links)
   // The types the listed jobs take, so a job for a type that is not on the
   // bill still reads by name.
   const jobTypeIds = chain((r) => r.job.itemTypeIds, rows)
-  const names = await getSdeTypeNames(uniq([project.productTypeId, ...typeIds, ...jobTypeIds, ...materialTypeIds]))
-  const prices = { ...materialPrices, ...needPrices }
+  const names = await getSdeTypeNames(
+    uniq([project.productTypeId, ...typeIds, ...jobTypeIds, ...priced.materialTypeIds])
+  )
   const corporationName = corporationId == null ? null : corporationLabel(corpNames, corporationId)
 
   return (
     <ProjectView
       project={project}
       names={names}
-      prices={prices}
-      recipes={recipes}
+      prices={priced.prices}
+      recipes={priced.recipes}
       corporationName={corporationName}
       isOwner
+      signedIn
       linked={links.linked}
       participants={participants}
       history={history}
@@ -116,6 +203,8 @@ const ProjectPage = async ({ params }: ProjectParams) => {
       }
       allocated={allocatedByType(stockRows.filter((r) => r.projectId === project.id))}
       stock={stock}
+      share={share}
+      thanks={thanks}
     />
   )
 }

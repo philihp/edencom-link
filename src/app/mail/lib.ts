@@ -17,9 +17,11 @@
 //                  Called by `pnpm run mail-send` (src/mailSend.ts) for a
 //                  fresh draft, and through sendQueuedMail for a queued row.
 //
-// No page on the site calls either. Every caller hands over a Caller on the
-// service role (the CLI builds one, the tool takes callerForUser's), so every
-// query below scopes itself to the caller's registrations by hand.
+// One more caller queues mail with no person in the call: the thank-you mail
+// of the industry projects (src/app/industry/project/sendThanks.ts), to the
+// one character who delivered. Every caller hands over a Caller on the
+// service role (the CLI builds one, the others take callerForUser's), so
+// every query below scopes itself to the caller's registrations by hand.
 //
 // Imports are relative with extensions, and the fittings types `import type`
 // only, so the CLI can run this file under plain `node` (type stripping) as
