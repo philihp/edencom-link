@@ -195,20 +195,17 @@ const text = {
 
 const closing = [
   '',
-  'This page shows the progress of the build and your part of it:',
-  '<a href="https://edencom.link/industry/project/abc">https://edencom.link/industry/project/abc</a>',
+  '<b>The build</b>',
+  '- Product: Sotiyo',
+  "- Corporation: Big Brother's Holdings Inc.",
+  '- Progress and your part of it: <a href="https://edencom.link/industry/project/abc">https://edencom.link/industry/project/abc</a>',
   '',
   "Big Brother's Holdings Inc.",
 ]
 
-const opening = [
-  'Hello Kina Asaya,',
-  '',
-  "Thank you for your delivery to X1-Sotiyo, the Sotiyo build of Big Brother's Holdings Inc.",
-  '',
-]
+const opening = ['Hello Kina Asaya,', '', 'Thank you for your delivery to X1-Sotiyo.', '']
 
-test('the first mail lists every delivery so far, in items and in reward ISK', () => {
+test('the first mail has two sections of facts: all the deliveries, and the build', () => {
   const body = thanksBody({
     ...text,
     fresh: null,
@@ -221,16 +218,17 @@ test('the first mail lists every delivery so far, in items and in reward ISK', (
     body,
     [
       ...opening,
-      'Your deliveries so far:',
-      '1,022 x Marines, 70,947,240 ISK',
-      '4 x Structure Factory, 200,000,000 ISK',
-      'Total: 1,026 items, 270,947,240 ISK in rewards',
+      '<b>All your deliveries to X1-Sotiyo</b>',
+      '- 1,022 x Marines: 70,947,240 ISK',
+      '- 4 x Structure Factory: 200,000,000 ISK',
+      '- Items: 1,026',
+      '- Reward: 270,947,240 ISK',
       ...closing,
     ].join('<br>')
   )
 })
 
-test('a later mail is a digest: what is new since the last mail, then the total', () => {
+test('a later mail is a digest: a section for what is new since the last mail comes first', () => {
   const body = thanksBody({
     ...text,
     fresh: [
@@ -246,20 +244,30 @@ test('a later mail is a digest: what is new since the last mail, then the total'
     body,
     [
       ...opening,
-      'Since our last mail to you:',
-      '8 x Marines, 555,360 ISK',
-      '1 x Structure Docking Bay, 40,400,000 ISK',
-      'Subtotal: 9 items, 40,955,360 ISK in rewards',
+      '<b>Since our last mail to you</b>',
+      '- 8 x Marines: 555,360 ISK',
+      '- 1 x Structure Docking Bay: 40,400,000 ISK',
+      '- Items: 9',
+      '- Reward: 40,955,360 ISK',
       '',
-      'All your deliveries to this project: 31 items, 42,482,600 ISK in rewards',
+      '<b>All your deliveries to X1-Sotiyo</b>',
+      '- 30 x Marines: 2,082,600 ISK',
+      '- 1 x Structure Docking Bay: 40,400,000 ISK',
+      '- Items: 31',
+      '- Reward: 42,482,600 ISK',
       ...closing,
     ].join('<br>')
   )
 })
 
-test('a reward that is not known is not shown, and one item is "1 item"', () => {
+test('a reward that is not known is not shown', () => {
   const body = thanksBody({ ...text, fresh: null, total: [{ units: 1, name: 'Marines', reward: 0 }] })
-  assert.ok(body.includes('<br>1 x Marines<br>Total: 1 item<br>'))
+  assert.ok(body.includes('<br>- 1 x Marines<br>- Items: 1<br><br><b>The build</b>'))
+})
+
+test('a project name that ends with a full stop gets no second one', () => {
+  const body = thanksBody({ ...text, projectName: 'Keepstar Inc.', fresh: null, total: [] })
+  assert.ok(body.includes('Thank you for your delivery to Keepstar Inc.<br>'))
 })
 
 test('text that looks like markup arrives as text', () => {
@@ -273,8 +281,10 @@ test('text that looks like markup arrives as text', () => {
     url: 'https://edencom.link/industry/project/abc?x="1"&y=2',
   })
   assert.ok(body.includes('Hello &lt;b&gt;Pilot&lt;/b&gt;,'))
-  assert.ok(body.includes('Tom &amp; Jerry &lt;1&gt;'))
-  assert.ok(body.includes('2 x A &lt;b&gt; &amp; C'))
+  assert.ok(body.includes('Thank you for your delivery to Tom &amp; Jerry &lt;1&gt;.'))
+  assert.ok(body.includes('<b>All your deliveries to Tom &amp; Jerry &lt;1&gt;</b>'))
+  assert.ok(body.includes('- 2 x A &lt;b&gt; &amp; C'))
+  assert.ok(body.includes('- Corporation: A &amp; B'))
   assert.ok(body.includes('href="https://edencom.link/industry/project/abc?x=&quot;1&quot;&amp;y=2"'))
   assert.ok(body.endsWith('<br>A &amp; B'))
 })

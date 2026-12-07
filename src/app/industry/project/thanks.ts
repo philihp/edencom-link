@@ -195,43 +195,46 @@ const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text
 
 const count = (n: number): string => n.toLocaleString('en-US', { maximumFractionDigits: 0 })
 
-const items = (n: number): string => `${count(n)} ${n === 1 ? 'item' : 'items'}`
+// A section: its name in bold, then one fact on each line.
+const section = (title: string, facts: readonly string[]): string[] => [
+  `<b>${escapeText(title)}</b>`,
+  ...map((fact) => `- ${fact}`, facts),
+]
 
 // A reward that is not known (0) is not shown.
-const lineText = (l: TextLine): string =>
-  `${count(l.units)} x ${escapeText(l.name)}${l.reward > 0 ? `, ${count(l.reward)} ISK` : ''}`
+const lineFact = (l: TextLine): string =>
+  `${count(l.units)} x ${escapeText(l.name)}${l.reward > 0 ? `: ${count(l.reward)} ISK` : ''}`
 
-// "22 items, 1,527,240 ISK in rewards".
-const sumText = (lines: readonly TextLine[]): string => {
+// The deliveries of one scope: each component, then the sums.
+const deliveryFacts = (lines: readonly TextLine[]): string[] => {
   const reward = sum(map((l) => l.reward, lines))
-  return `${items(sum(map((l) => l.units, lines)))}${reward > 0 ? `, ${count(reward)} ISK in rewards` : ''}`
+  return [
+    ...map(lineFact, lines),
+    `Items: ${count(sum(map((l) => l.units, lines)))}`,
+    ...(reward > 0 ? [`Reward: ${count(reward)} ISK`] : []),
+  ]
 }
 
-const deliveries = (t: ThanksText): string[] =>
-  t.fresh == null
-    ? ['Your deliveries so far:', ...map(lineText, t.total), `Total: ${sumText(t.total)}`]
-    : [
-        'Since our last mail to you:',
-        ...map(lineText, t.fresh),
-        `Subtotal: ${sumText(t.fresh)}`,
-        '',
-        `All your deliveries to this project: ${sumText(t.total)}`,
-      ]
-
-// The body in EVE mail markup: <br> for a line break, and the link as an
-// anchor, since the EVE client does not make a link from a bare address.
+// The body in EVE mail markup: <br> for a line break, <b> for a section name,
+// and the link as an anchor, since the EVE client does not make a link from a
+// bare address. After the thanks, the mail is a list of facts in sections,
+// one section for each scope (the owner's rule, 2026-12-07): what is new
+// since the last mail (not in the first mail), all the pilot's deliveries to
+// the project, and the build.
 export const thanksBody = (t: ThanksText): string =>
   [
     `Hello ${escapeText(t.pilot)},`,
     '',
-    sentence(
-      `Thank you for your delivery to ${escapeText(t.projectName)}, the ${escapeText(t.productName)} build of ${escapeText(t.corporationName)}`
-    ),
+    sentence(`Thank you for your delivery to ${escapeText(t.projectName)}`),
     '',
-    ...deliveries(t),
+    ...(t.fresh == null ? [] : [...section('Since our last mail to you', deliveryFacts(t.fresh)), '']),
+    ...section(`All your deliveries to ${t.projectName}`, deliveryFacts(t.total)),
     '',
-    'This page shows the progress of the build and your part of it:',
-    `<a href="${escapeAttribute(t.url)}">${escapeText(t.url)}</a>`,
+    ...section('The build', [
+      `Product: ${escapeText(t.productName)}`,
+      `Corporation: ${escapeText(t.corporationName)}`,
+      `Progress and your part of it: <a href="${escapeAttribute(t.url)}">${escapeText(t.url)}</a>`,
+    ]),
     '',
     escapeText(t.corporationName),
   ].join('<br>')

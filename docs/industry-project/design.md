@@ -507,12 +507,16 @@ delivery, and also their total accumulated deliveries to that project.
 measured in number of items and how much money they've made". Reading:
 "since their last delivery" is since the last mail.
 
-- **A digest, one mail for each run that finds something new.** The first
-  mail of a pilot for a project lists every delivery so far, by component,
-  in items and ISK, with the total. A later mail lists what is new since
-  the last mail the same way, with a subtotal, and then one line with all
-  the pilot's deliveries to the project. A pull is hourly, so a pilot gets
-  at most one mail an hour for a project.
+- **A digest, one mail for each run that finds something new.** After the
+  thanks, the mail is a list of facts in sections, one section for each
+  scope ("more of a bulleted list of facts sectioned by scope", the owner,
+  2026-12-07): **Since our last mail to you** (not in the first mail),
+  **All your deliveries to <project>**, and **The build** (product,
+  corporation, the link). A delivery section has one line for each
+  component (units and ISK), then the items and the reward of the section.
+  The section names are bold (`<b>`, which EVE mail shows), each fact
+  starts with a hyphen. A pull is hourly, so a pilot gets at most one mail
+  an hour for a project.
 - **The ISK is the reward of the freelance jobs**: `contributed` ×
   `reward_per_contribution` of each job the units went to
   (`contributorRows`, the `reward` of a line). ESI does not say what was
