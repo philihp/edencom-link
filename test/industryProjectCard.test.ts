@@ -6,7 +6,7 @@ import test from 'node:test'
 import {
   buildText,
   cardNeeds,
-  componentIcons,
+  componentBars,
   componentsText,
   deliveredPercent,
   projectDescription,
@@ -24,14 +24,51 @@ const bill = [
 
 const prices = { [FACTORY]: 100, [LAB]: 300, [MARINES]: 1 }
 
-test('one icon for each component that pilots build, in the order of the bill', () => {
-  const icons = componentIcons(cardNeeds(bill, {}, prices))
+test('one bar for each component that pilots build, the most valuable first', () => {
+  // Laboratories: 10 x 300 = 3,000 ISK. Factories: 10 x 100 = 1,000 ISK.
+  const bars = componentBars(cardNeeds(bill, { [FACTORY]: 5, [MARINES]: 200 }, prices))
+  assert.deepEqual(bars, [
+    { typeId: LAB, variation: 'icon', length: 1, filled: 0 },
+    { typeId: FACTORY, variation: 'icon', length: 1 / 3, filled: 0.5 },
+  ])
+})
+
+test('the full part of a bar never passes the need', () => {
+  const [lab] = componentBars(cardNeeds(bill, { [LAB]: 25 }, prices))
+  assert.equal(lab.filled, 1)
+})
+
+test('a component with no price has the shortest bar, after the priced ones', () => {
+  const bars = componentBars(cardNeeds(bill, {}, { [FACTORY]: 100 }))
   assert.deepEqual(
-    icons.map((i) => [i.typeId, i.count, i.variation]),
+    bars.map((b) => [b.typeId, b.length]),
     [
-      [FACTORY, 10, 'icon'],
-      [LAB, 10, 'icon'],
+      [FACTORY, 1],
+      [LAB, 0],
     ]
+  )
+})
+
+test('with no price at all the bars are by units, in the order of the bill', () => {
+  const units = [
+    { typeId: LAB, quantity: 5, buildable: true, position: 1 },
+    { typeId: FACTORY, quantity: 5, buildable: true, position: 0 },
+    { typeId: MARINES, quantity: 20, buildable: true, position: 2 },
+  ]
+  assert.deepEqual(
+    componentBars(cardNeeds(units, {}, {})).map((b) => [b.typeId, b.length]),
+    [
+      [MARINES, 1],
+      [FACTORY, 0.25],
+      [LAB, 0.25],
+    ]
+  )
+})
+
+test('a project with no component that pilots build has no bar', () => {
+  assert.deepEqual(
+    componentBars(cardNeeds([{ typeId: MARINES, quantity: 1, buildable: false, position: 0 }], {}, prices)),
+    []
   )
 })
 

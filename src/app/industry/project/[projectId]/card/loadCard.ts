@@ -11,7 +11,7 @@ import { deliveredByType } from '../../freelance'
 import { corporationLabel, corporationNames, loadJitaSplit } from '../../load'
 import { loadSharedProgress } from '../../loadShared'
 import { inHandByType } from '../../stock'
-import { buildText, cardNeeds, componentIcons, componentsText, deliveredPercent, projectDescription } from './cardModel'
+import { buildText, cardNeeds, componentBars, componentsText, deliveredPercent, projectDescription } from './cardModel'
 
 // Everything the link-preview card says about a project, for a visitor who is
 // not signed in: a chat client that fetches a preview. So only a public
@@ -41,7 +41,8 @@ export const loadProjectCard = cache(async (projectId: string, share?: string): 
     picture: { url: renderOf(project.productTypeId), round: false },
     pictureLabel: productName,
     owner: null,
-    stacks: componentIcons(needs),
+    stacks: [],
+    bars: componentBars(needs),
     emptyText: 'No components',
     countText: componentsText(needs),
     figure: { label: 'Delivered', text: deliveredPercent(needs) },

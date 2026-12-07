@@ -341,7 +341,6 @@ export const ProjectView = ({
         <div className={styles.scroll}>
           <div className={`${styles.row} ${styles.rowHead} ${styles.needRow}`}>
             <span>component</span>
-            <span className={styles.num}>base</span>
             <span className={styles.num}>need</span>
             <span className={styles.num}>jita split</span>
             <span className={styles.num}>raw materials</span>
@@ -359,7 +358,6 @@ export const ProjectView = ({
                   {need.buildable ? null : <span className={styles.tag}>bought, not built</span>}
                   {jobs.length === 0 ? <span className={styles.tag}>no job</span> : null}
                 </span>
-                <span className={`${styles.num} ${industryStyles.soft}`}>{formatUnits(need.baseQuantity)}</span>
                 <span className={styles.num}>{formatUnits(need.quantity)}</span>
                 <span className={styles.num}>
                   {c.price == null ? <span className={industryStyles.faint}>no price</span> : formatIskValue(c.price)}

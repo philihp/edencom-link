@@ -2,6 +2,7 @@ import { ImageResponse } from 'next/og'
 
 import type { StackIcon } from './asset/[locationId]/card/cardModel'
 import { compactCount } from './asset/[locationId]/card/cardModel'
+import { barColumns, barGrid, barPercent, barPixels, COLUMN_GAP, type BarGrid, type CardBar } from './cardBars'
 import { iconUrl } from './iconVariation'
 import { CARD_CACHE_CONTROL, cardFonts, dataUri } from './shareCardRender'
 import { CARD_HEIGHT, CARD_WIDTH } from './ship/[itemId]/card/cardModel'
@@ -11,7 +12,9 @@ import type { ShipOwner } from './ship/[itemId]/shipHeading'
 // a container, a place, a blueprint library, a corpse collection, a Link. The
 // ship card (ship/[itemId]/card) shows a hull slot by slot; this one shows a
 // picture and an owner on the left, a title in a tier colour and a grid of
-// icons on the right, and a figure at the foot.
+// icons on the right, and a figure at the foot. A card with `bars` (an
+// industry project) shows one small progress bar for each part in place of
+// the icons.
 //
 // Drawn with next/og (Satori), which draws only flexbox and a subset of CSS:
 // every element with more than one child is display: flex, and every <img> is
@@ -28,6 +31,9 @@ export type SummaryCard = {
   pictureLabel: string
   owner: ShipOwner | null
   stacks: StackIcon[]
+  // One progress bar for each part of a whole, in place of the icons
+  // (cardBars.ts). Absent on a card that shows icons.
+  bars?: CardBar[]
   // Shown in place of the icons when there are none.
   emptyText: string
   // The count at the foot ("12 items"), or null.
@@ -52,6 +58,9 @@ const PANEL = '#10141c'
 const MUTED = '#8b93a3'
 const TEXT = '#e8ebf1'
 const GOLD = '#f2c14e'
+// The delivered part of a bar, as the page draws it (--ok of the dark theme).
+const DONE = '#3ecf7e'
+const TRACK = '#232a38'
 
 const ICON_SIZE = 56
 const PICTURE_SIZE = 300
@@ -59,6 +68,77 @@ const PICTURE_SIZE = 300
 type Images = { picture: string | null; portrait: string | null; icons: Map<string, string | null> }
 
 export const iconKey = (stack: Pick<StackIcon, 'typeId' | 'variation'>) => `${stack.typeId}:${stack.variation}`
+
+const PERCENT_WIDTH = 52
+
+// One part: its icon, its bar (as long as the part is worth) and how much of
+// it is done.
+const Bar = ({ bar, grid, src }: { bar: CardBar; grid: BarGrid; src: string | null | undefined }) => {
+  const icon = grid.rowHeight - 6
+  const thickness = Math.min(14, Math.round(grid.rowHeight * 0.4))
+  const { track, fill } = barPixels(bar, grid.columnWidth - icon - 10 - PERCENT_WIDTH)
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', height: grid.rowHeight }}>
+      <div
+        style={{
+          display: 'flex',
+          width: icon,
+          height: icon,
+          marginRight: 10,
+          borderRadius: 4,
+          background: PANEL,
+        }}
+      >
+        {src ? <img src={src} width={icon} height={icon} style={{ borderRadius: 4 }} /> : null}
+      </div>
+      <div
+        style={{
+          display: 'flex',
+          width: track,
+          height: thickness,
+          borderRadius: thickness / 2,
+          background: TRACK,
+          overflow: 'hidden',
+        }}
+      >
+        {fill > 0 ? <div style={{ display: 'flex', width: fill, height: thickness, background: DONE }} /> : null}
+      </div>
+      <div
+        style={{
+          display: 'flex',
+          marginLeft: 8,
+          fontSize: Math.min(18, grid.rowHeight - 8),
+          color: bar.filled >= 1 ? DONE : MUTED,
+        }}
+      >
+        {barPercent(bar.filled)}
+      </div>
+    </div>
+  )
+}
+
+const Bars = ({ bars, icons }: { bars: CardBar[]; icons: Images['icons'] }) => {
+  const grid = barGrid(bars.length)
+  return (
+    <div style={{ display: 'flex', flex: 1 }}>
+      {barColumns(bars).map((column, i) => (
+        <div
+          key={iconKey(column[0])}
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            width: grid.columnWidth,
+            marginLeft: i === 0 ? 0 : COLUMN_GAP,
+          }}
+        >
+          {column.map((bar) => (
+            <Bar key={iconKey(bar)} bar={bar} grid={grid} src={icons.get(iconKey(bar))} />
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
 
 const Icon = ({ stack, src }: { stack: StackIcon; src: string | null | undefined }) => (
   <div
@@ -191,15 +271,19 @@ const Card = ({ card, images }: { card: SummaryCard; images: Images }) => (
         <div style={{ display: 'flex', fontSize: 24, color: MUTED, marginTop: 6, marginBottom: 22 }}>
           {card.subtitle}
         </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignContent: 'flex-start', flex: 1 }}>
-          {card.stacks.length > 0 ? (
-            card.stacks.map((stack) => (
-              <Icon key={iconKey(stack)} stack={stack} src={images.icons.get(iconKey(stack))} />
-            ))
-          ) : (
-            <div style={{ display: 'flex', fontSize: 24, color: MUTED }}>{card.emptyText}</div>
-          )}
-        </div>
+        {card.bars && card.bars.length > 0 ? (
+          <Bars bars={card.bars} icons={images.icons} />
+        ) : (
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignContent: 'flex-start', flex: 1 }}>
+            {card.stacks.length > 0 ? (
+              card.stacks.map((stack) => (
+                <Icon key={iconKey(stack)} stack={stack} src={images.icons.get(iconKey(stack))} />
+              ))
+            ) : (
+              <div style={{ display: 'flex', fontSize: 24, color: MUTED }}>{card.emptyText}</div>
+            )}
+          </div>
+        )}
         <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             {card.countText ? <div style={{ display: 'flex', fontSize: 22, color: TEXT }}>{card.countText}</div> : null}
@@ -222,7 +306,8 @@ const Card = ({ card, images }: { card: SummaryCard; images: Images }) => (
 )
 
 const fetchImages = async (card: SummaryCard): Promise<Images> => {
-  const stacks = [...new Map(card.stacks.map((stack) => [iconKey(stack), stack])).values()]
+  const drawn = [...card.stacks, ...(card.bars ?? [])]
+  const stacks = [...new Map(drawn.map((stack) => [iconKey(stack), stack])).values()]
   const [picture, portrait, ...icons] = await Promise.all([
     card.picture ? dataUri(card.picture.url) : Promise.resolve(null),
     card.owner?.portrait ? dataUri(card.owner.portrait.url.replace('size=64', 'size=128')) : Promise.resolve(null),
