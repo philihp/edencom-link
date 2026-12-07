@@ -342,6 +342,21 @@ send it), then runs steps 3 and 4 on it; the `mail-queue-send` cron calls it.
    explicitly). The sent mail reaches `character_mail` on the next extract
    through the Sent label, so the module writes nothing there itself.
 
+**The database holds the sender rule too** (migration `20261207221642`,
+trigger `mail_send_log_own_sender`, `test/sql/mail_send_log.sql`). Every
+path that sends mail — MCP `send_mail`, the industry-project thank-you mail,
+`pnpm run mail-send` and the `mail-queue-send` cron, which sends only rows
+already in the table — writes its `mail_send_log` row before ESI is called,
+so the trigger is the one check they all pass. An insert is refused (`42501`)
+unless the registration belongs to the row's `user_id`, has a character, and
+holds a token carrying `esi-mail.send_mail.v1`: a character the account has
+logged in with and granted the send scope. After the insert the sender and the
+draft (`user_id`, `registration_id`, `request_id`, recipients, subject, body,
+`approved_cost`, `source`) cannot change; only the outcome columns move. The
+lib checks the same first (`admit`, `sendGrantHeld` — `sendMail` checks the
+grant before the row too since then), so the trigger speaks only if the two
+disagree.
+
 No page on the site calls it. `pnpm run mail-send` (`src/mailSend.ts`,
 beside `connect`/`ping`) sends a fresh draft (registration, recipients,
 subject, body) at once, never queued — the owner's end-to-end check. No job
