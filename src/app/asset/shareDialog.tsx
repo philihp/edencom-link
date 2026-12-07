@@ -3,6 +3,7 @@
 import { useRef, useState, useSyncExternalStore, useTransition } from 'react'
 
 import type { SaveShareInput, SaveShareResult } from './shareActions'
+import { ShareButton } from './shareButton'
 import type { ShareDialogData, ShareState } from './shareData'
 import styles from './shareDialog.module.css'
 
@@ -257,9 +258,7 @@ export const ShareDialog = ({ subjectLabel, ...form }: ShareDialogProps) => {
   const [shared, setShared] = useState(form.data.share != null)
   return (
     <>
-      <button type="button" onClick={() => ref.current?.showModal()}>
-        Share{shared ? 'd' : ''}
-      </button>
+      <ShareButton shared={shared} onClick={() => ref.current?.showModal()} />
       <dialog ref={ref} className={styles.dialog}>
         <h2>Share this {subjectLabel}</h2>
         <ShareForm {...form} onShareChange={(s) => setShared(s != null)} onClose={() => ref.current?.close()} />
