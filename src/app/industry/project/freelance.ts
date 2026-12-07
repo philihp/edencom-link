@@ -267,20 +267,28 @@ export const lastPullAt = (access: CorporationAccess): string | null => (access.
 
 const PUBLIC_ONLY = 'Until then the page shows the public jobs only, with no names.'
 
+// How the grant is given. The registrations page has no tick box for a
+// corporation job, so the grant is turned on in the request template on the
+// ESI Access page (/settings/grants). Its save button, when the page is
+// opened from here, goes on to EVE's sign-in, which asks for the new grant.
+const HOW_TO_GRANT =
+  'Tick it on the ESI Access page, press "Save and add character", and sign in at EVE Online with that character.'
+
 // The owner's warning for one corporation, or null when there is nothing to
-// say. Each one ends at /account/registrations, where the grant is given.
+// say. The notice that draws it (grantNotice.tsx) ends with the links to the
+// two pages.
 export const accessNotice = (access: CorporationAccess, corporationName: string): string | null =>
   match(access)
     .with({ kind: 'manager' }, { kind: 'pending' }, () => null)
     .with(
       { kind: 'no-grant' },
       () =>
-        `We cannot read the freelance jobs of ${corporationName} as a manager: no character of yours in it grants "Corporation freelance jobs". ${PUBLIC_ONLY}`
+        `We cannot read the freelance jobs of ${corporationName} as a manager: no character of yours in it grants "Corporation freelance jobs". ${HOW_TO_GRANT} ${PUBLIC_ONLY}`
     )
     .with(
       { kind: 'refused' },
       ({ reason }) =>
-        `We cannot read the freelance jobs of ${corporationName} as a manager: ${reason}. A character with the Project Manager or Director role must grant "Corporation freelance jobs". ${PUBLIC_ONLY}`
+        `We cannot read the freelance jobs of ${corporationName} as a manager: ${reason}. A character with the Project Manager or Director role must grant "Corporation freelance jobs". ${HOW_TO_GRANT} ${PUBLIC_ONLY}`
     )
     .with(
       { kind: 'failed' },
