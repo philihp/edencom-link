@@ -470,6 +470,79 @@ page says how many types have no price.
 Pure module `src/app/industry/project/progress.ts` (the bar's parts by
 units and by value, the cost to buy), tested.
 
+### Raw materials
+
+Beside the Jita split, each component row shows what the component costs
+**to build** (the owner's rule, 2026-12-07: "i want it to suggest the price
+of the raw materials of each of these components"). It is a guide for the
+reward of a freelance job. The Jita split of a structure component is a weak
+number: the gap between bid and ask is often larger than the bid.
+
+- The raw materials of a component are the direct inputs of the blueprint
+  that makes it (for a structure component: planetary goods and minerals).
+  One level only, not the inputs of those inputs.
+- The pilot's blueprint and structure are not known, so the page uses one
+  assumption: the component blueprint at ME 10, with the structure inputs of
+  the project (a Sotiyo, a Tech II rig, nullsec). The module `eve-industry`
+  does the arithmetic and the rounding, for one job that makes all the units
+  of the need. The page shows the cost of one unit.
+- Each input is at today's Jita split. An input with no price adds nothing,
+  and the cell then shows "≥". The hint of a cell lists the inputs.
+- The job fee is not included.
+- The "raw materials" tile is the whole bill built this way: each component
+  at the cost of its inputs, each bought need at Jita split.
+
+Nothing is stored: the recipes are read from the SDE mirror at page load.
+Pure module `src/app/industry/project/materials.ts`, tested; the recipes come
+from `loadRecipes` in `load.ts`.
+
+### Thank-you mail
+
+The owner's rule (2026-12-07): a pilot who delivers to a project gets an
+EVE mail with thanks and the link to the project, "so they can see their
+contribution"; the state "who was messaged" is saved, and everyone who
+delivered and has no mail gets one.
+
+- **One mail per pilot per project.** `industry_project_thanks` holds one
+  row per (project, EVE character id): the name, the units at that time,
+  the use-once `request_id` of the mail, `queued_at` and `mail_log_id`
+  (the row of `mail_send_log`). The owner reads the rows of own projects;
+  only the service role writes.
+- **Who is owed a mail** (`thanks.ts`, pure, tested): each contributor
+  with a delivery and no queued mail. Not a pilot who only signed up, and
+  not a character of the project's owner. There is no cut-off date: a
+  delivery made before the mail existed, or while it was off, gets its
+  mail on the next run.
+- **When** (`sendThanks.ts`): after each pull of the corporation's
+  freelance jobs (a second step of the `corp-freelance-jobs` workflow,
+  best effort), when the owner closes the project, and when the owner
+  turns the mail on. At most 5 mails per corporation per run
+  (`MAX_THANKS_PER_RUN`), the largest contribution first, because EVE
+  refuses a character that sends many mails in a short time and a refused
+  mail is not sent again; the other pilots get theirs after the next
+  pull.
+- **The sender.** "The mail should come from the corp who owns the
+  project." ESI sends mail only as a character, so the sender is a
+  character of the owner that is in the project's corporation and holds
+  `esi-mail.send_mail.v1`, the first by name (`pickSender`); the text is
+  signed with the corporation's name. With no such character no mail is
+  queued, no row is written, and the owner's page says which grant is
+  missing.
+- **The recipient** is the one character who delivered. Never a
+  corporation or an alliance (the standing rule for EVE mail).
+- **How it goes out.** `enqueueMail` (`src/app/mail/lib.ts`) with
+  `source = 'project'` and `approved_cost` 0: the whole draft is in
+  `mail_send_log`, and the `mail-queue-send` cron sends it within ten
+  minutes. A pilot who charges for mail from strangers gets none (EVE
+  refuses, the log row is `error`, nothing is retried).
+- **No second mail.** The thanks row is written before the mail is
+  queued, and its `request_id` is the mail's use-once id. A run that
+  stopped between the two is finished by the next run under the same id;
+  two runs at one time collide on the primary key or on the id.
+- **The switch.** `industry_project.thank_contributors`, on by default,
+  with a button in the owner's controls. The contributor list shows the
+  owner a mark for each pilot: thanked, mail waits, mail failed.
+
 ## 7. Calls and build checks
 
 A **call** is a pilot's statement: "I will deliver Q of this component".
@@ -620,6 +693,12 @@ industry_project_share (
 
 - No row: the owner only. A row that names nobody: public. Corporations,
   alliances and a signed `?share=` link compose, as on `/bpos`.
+- **A project is public by default** (the owner's rule, 2026-12-07): a
+  trigger on `industry_project` writes the row that names nobody for each
+  new project, and the migration wrote it for each project that was there.
+  So the bare `/industry/project/<id>` link opens for a visitor who is not
+  signed in; that is the link of the thank-you mail (section 6). The owner
+  narrows the audience in the share dialog, or stops the sharing (no row).
 - Policies: the owner manages; "audience reads shares aimed at them" with
   `share_audience_matches()`.
 - The page reads on the service role, scoped to the one project, after
@@ -628,13 +707,23 @@ industry_project_share (
   `src/app/bpos/access.ts`.
 - The generic `ShareDialog` on the project page, for the owner.
 - `/industry/project` lists "shared with you": the share rows the viewer's
-  own client can read.
+  own client can read. Not built: with projects public by default that
+  list would hold every project of the site. A list of the projects that
+  the viewer's characters delivered to is the better form, if wanted.
 - Link preview: `generateMetadata` with `shareCardMetadata`, and
   `card/route.tsx` with `summaryCardResponse`: product icon, project name,
   percent delivered, components done. Drawn only for what a signed-out
   visitor can open.
 - A signed-out visitor with a link sees the project, the needs, the jobs
-  and the contributor list. Calling needs an account.
+  and the contributor list. Calling needs an account. No visitor sees the
+  stock panel (the places of the stacks), the corporation's other jobs,
+  the controls, or the state of the thank-you mail; the bars count the
+  units of stock by type, as they do for the owner.
+
+Built: `access.ts` (`openProject`), `loadShared.ts` (the service-role
+reads, each for the one project), `shareData.ts` and `shareActions.ts`
+(the dialog), `[projectId]/card/` (the link preview), and
+`test/sql/industry_project_share_thanks.sql`.
 
 The project id in the URL is the row's uuid.
 
@@ -922,8 +1011,10 @@ Each is one PR. Each leaves the site working.
 5. **Stock.** Built: `industry_project_stock`, the reconcile function and
    its SQL test, the hand writes (allocate, release, move), the owner's
    stock panel, `H` in the bars of the project page and of the list.
-6. **Sharing.** The share table, the dialog, `access.ts`, the card,
-   "shared with you".
+6. **Sharing.** Built, with the thank-you mail of section 6: the share
+   table with the public default, the dialog, `access.ts`, the card,
+   `industry_project_thanks` and the mail step. "Shared with you" is not
+   built (section 8).
 7. **Calls.** The call table, `calls.ts`, the call dialog, the in-build
    and called parts of each bar and of the overall bar, pushed-out calls,
    builds from the pilot's characters and altcorps.

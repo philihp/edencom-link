@@ -14,6 +14,7 @@ import { ASSUMPTION, billNeeds, parseMe, parseName } from './bill'
 import { loadChoices } from './choices'
 import { oneTypeOf } from './freelance'
 import { isJobId, isProjectId, loadAltcorps, loadCorporationJob, loadOwnCharacters, loadOwnProject } from './load'
+import { thankContributors } from './sendThanks'
 import { parseQuantity } from './stock'
 
 // Every write is on the cookie session; RLS pins each row to the caller, and
@@ -63,6 +64,19 @@ const reconcileStock = async (corporationId: number | null): Promise<void> => {
     p_corporation_id: corporationId,
   })
   if (error) console.error(`[industry project] stock reconcile failed: ${error.message}`)
+}
+
+// Queue the thank-you EVE mail for the pilots of the corporation's projects
+// who have none yet (sendThanks.ts), in place of a wait for the next pull.
+// The corporation is the one of a project that the caller owns. Best effort:
+// each freelance pull runs it too.
+const thank = async (corporationId: number | null): Promise<void> => {
+  if (corporationId == null) return
+  try {
+    await thankContributors(corporationId)
+  } catch (e) {
+    console.error(`[industry project] thanks failed: ${(e as Error).message}`)
+  }
 }
 
 // Which altcorp the form named. No altcorp at all is a project with no
@@ -182,10 +196,32 @@ export const setProjectStatus = async (id: string, status: 'open' | 'done'): Pro
     .select('corporation_id')
     .maybeSingle<{ corporation_id: number | string | null }>()
   if (error) return { error: writeError(error) }
-  if (status === 'open') await autobind(data?.corporation_id == null ? null : Number(data.corporation_id))
+  const corporationId = data?.corporation_id == null ? null : Number(data.corporation_id)
+  if (status === 'open') await autobind(corporationId)
+  // A closed project gets no pull by itself, so the pilots that no mail has
+  // thanked yet are thanked now.
+  if (status === 'done') await thank(corporationId)
   revalidatePath(LIST)
   revalidatePath(pageOf(id))
   return { ok: status === 'done' ? 'Closed.' : 'Open again.' }
+}
+
+// Turn the thank-you EVE mail of a project on or off. On again: the pilots
+// who delivered while it was off, and have no mail, get theirs now.
+export const setThankContributors = async (id: string, on: boolean): Promise<ActionResult> => {
+  if (!isProjectId(id)) return { error: 'No such project.' }
+  const { supabase, userId } = await requireUser()
+  const { data, error } = await supabase
+    .from('industry_project')
+    .update({ thank_contributors: on, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .eq('user_id', userId)
+    .select('corporation_id')
+    .maybeSingle<{ corporation_id: number | string | null }>()
+  if (error) return { error: writeError(error) }
+  if (on) await thank(data?.corporation_id == null ? null : Number(data.corporation_id))
+  revalidatePath(pageOf(id))
+  return { ok: on ? 'Thank-you mail is on.' : 'Thank-you mail is off.' }
 }
 
 // Delete a project and its bill. On success the caller goes to the list.

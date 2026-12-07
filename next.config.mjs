@@ -32,6 +32,7 @@ const nextConfig = {
         '/bpos/[name]/card',
         '/corpses/[characterID]/card',
         '/link/[id]/card',
+        '/industry/project/[projectId]/card',
       ].map((route) => [route, CARD_FONTS])
     ),
   },

@@ -5,6 +5,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ascend, chain, filter, forEach, groupBy, indexBy, map, sortWith, uniq } from 'ramda'
 
+import { getBlueprintsForProducts } from '@/sdeBlueprints'
 import { sdeSupabase } from '@/utils/supabase/sde'
 
 import { splitPrice } from '../lift'
@@ -23,6 +24,7 @@ import {
   type JobLinks,
   type LinkedJob,
 } from './freelance'
+import type { Recipe } from './materials'
 import type { ProgressPoint } from './timeline'
 
 export type ProjectStatus = 'open' | 'done'
@@ -44,6 +46,8 @@ export type Project = {
   materialEfficiency: number
   assumption: Assumption
   status: ProjectStatus
+  // The owner's switch for the thank-you EVE mail.
+  thankContributors: boolean
   createdAt: string
   needs: ProjectNeed[]
 }
@@ -67,13 +71,15 @@ type ProjectRow = {
   rig_bonus: number | string
   security_multiplier: number | string
   status: ProjectStatus
+  thank_contributors: boolean
   created_at: string
+  user_id: string
   industry_project_need: NeedRow[] | null
 }
 
 const PROJECT_COLUMNS =
   'id, name, corporation_id, blueprint_type_id, product_type_id, material_efficiency, role_bonus, rig_bonus, ' +
-  'security_multiplier, status, created_at, ' +
+  'security_multiplier, status, thank_contributors, created_at, user_id, ' +
   'industry_project_need(type_id, base_quantity, quantity, buildable, position)'
 
 const byPosition = sortWith<ProjectNeed>([ascend((n) => n.position)])
@@ -91,6 +97,7 @@ const toProject = (r: ProjectRow): Project => ({
     securityMultiplier: Number(r.security_multiplier),
   },
   status: r.status,
+  thankContributors: r.thank_contributors,
   createdAt: r.created_at,
   needs: byPosition(
     map(
@@ -141,6 +148,23 @@ export const loadOwnProject = async (supabase: SupabaseClient, userId: string, i
     .maybeSingle<ProjectRow>()
   if (error) console.error(`[industry project] read failed: ${error.message}`)
   return data ? toProject(data) : null
+}
+
+// One project with the account that owns it, or null, with no test of who
+// asks. For the service role only: the caller decides who can see the project
+// (access.ts) before anything of it goes to a page.
+export const loadProjectWithOwner = async (
+  supabase: SupabaseClient,
+  id: string
+): Promise<{ project: Project; userId: string } | null> => {
+  if (!isProjectId(id)) return null
+  const { data, error } = await supabase
+    .from('industry_project')
+    .select(PROJECT_COLUMNS)
+    .eq('id', id)
+    .maybeSingle<ProjectRow>()
+  if (error) console.error(`[industry project] read failed: ${error.message}`)
+  return data ? { project: toProject(data), userId: data.user_id } : null
 }
 
 // ── Altcorps ───────────────────────────────────────────────────────────────
@@ -407,6 +431,26 @@ export const loadProjectLinks = async (
   }
 }
 
+// The freelance jobs that one project holds, with the need each fills, for a
+// read that RLS does not scope: the service role, for a visitor of a shared
+// project and for the thank-you mail. The project id is the scope.
+export const loadLinkedJobs = async (supabase: SupabaseClient, projectId: string): Promise<LinkedJob[]> => {
+  const bindings = await readAll<BindingRow>('links of a project', (from, to) =>
+    supabase
+      .from('industry_project_binding')
+      .select('job_id, project_id, type_id, source')
+      .eq('project_id', projectId)
+      .order('job_id')
+      .range(from, to)
+      .returns<BindingRow[]>()
+  )
+  const jobs = await loadJobsById(
+    supabase,
+    map((b) => b.job_id, bindings)
+  )
+  return byJobName(linkedJobs(bindings, jobs))
+}
+
 // The units delivered to each need of each of the caller's projects, for the
 // tiles of the list page: project id → type id → units.
 export const loadDeliveredByProject = async (
@@ -630,5 +674,26 @@ export const loadJitaSplit = async (typeIds: readonly number[]): Promise<Record<
       const price = splitPrice(toNumber(r.buy_max), toNumber(r.sell_min))
       return price == null ? [] : [[Number(r.type_id), price]]
     })
+  )
+}
+
+// ── Raw materials ──────────────────────────────────────────────────────────
+
+// The blueprint that makes each of these types, as a recipe for one run at
+// ME 0 (materials.ts). A type that nothing makes is absent. From the SDE
+// mirror, like the blueprint choices.
+export const loadRecipes = async (typeIds: readonly number[]): Promise<Record<number, Recipe>> => {
+  const blueprints = await getBlueprintsForProducts(typeIds)
+  return Object.fromEntries(
+    map(
+      (b): [number, Recipe] => [
+        b.productTypeID,
+        {
+          productQuantity: b.productQuantity,
+          materials: map((m) => ({ typeId: m.typeID, quantity: m.quantity }), b.materials),
+        },
+      ],
+      Object.values(blueprints)
+    )
   )
 }
