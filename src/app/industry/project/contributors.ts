@@ -14,10 +14,14 @@ import { unitsOf } from './freelance.ts'
 // progress units.
 export type Participant = { jobId: string; characterId: number; name: string; state: string; contributed: number }
 
-// A linked job: the need it fills, and how much progress one unit counts.
-export type ContributionJob = { typeId: number; multiplier: number | null }
+// A linked job: the need it fills, how much progress one unit counts, and the
+// ISK that the job pays for one point of progress (absent or null: not known,
+// it adds nothing).
+export type ContributionJob = { typeId: number; multiplier: number | null; reward?: number | null }
 
-export type ContributorLine = { typeId: number; units: number }
+// `reward` is the ISK the pilot made with these units: the reward of the
+// freelance jobs they went to.
+export type ContributorLine = { typeId: number; units: number; reward: number }
 
 export type Contributor = {
   characterId: number
@@ -26,6 +30,9 @@ export type Contributor = {
   units: number
   // Their value at Jita split. A type with no price adds nothing.
   isk: number
+  // The ISK the pilot made: the rewards of the freelance jobs, over every
+  // component.
+  reward: number
   // The components with a delivery, the largest count first.
   lines: ContributorLine[]
   // Signed up for a job and nothing delivered yet.
@@ -36,16 +43,17 @@ export type Contributor = {
 
 const byUnits = sortWith<ContributorLine>([descend((l) => l.units), ascend((l) => l.typeId)])
 
-const linesOf = (rows: ReadonlyArray<{ typeId: number; units: number }>): ContributorLine[] =>
+const linesOf = (rows: readonly ContributorLine[]): ContributorLine[] =>
   byUnits(
     filter(
       (l: ContributorLine) => l.units > 0,
       map(
-        (group: Array<{ typeId: number; units: number }> | undefined): ContributorLine => ({
+        (group: ContributorLine[] | undefined): ContributorLine => ({
           typeId: (group ?? [])[0].typeId,
           units: sum(map((r) => r.units, group ?? [])),
+          reward: sum(map((r) => r.reward, group ?? [])),
         }),
-        values(groupBy((r: { typeId: number; units: number }) => String(r.typeId), [...rows]))
+        values(groupBy((r: ContributorLine) => String(r.typeId), [...rows]))
       )
     )
   )
@@ -72,7 +80,14 @@ export const contributorRows = (
       (group: Participant[] | undefined): Contributor => {
         const rows = group ?? []
         const lines = linesOf(
-          map((p) => ({ typeId: jobs[p.jobId].typeId, units: unitsOf(p.contributed, jobs[p.jobId].multiplier) }), rows)
+          map(
+            (p): ContributorLine => ({
+              typeId: jobs[p.jobId].typeId,
+              units: unitsOf(p.contributed, jobs[p.jobId].multiplier),
+              reward: p.contributed * (jobs[p.jobId].reward ?? 0),
+            }),
+            rows
+          )
         )
         const units = sum(map((l) => l.units, lines))
         return {
@@ -80,6 +95,7 @@ export const contributorRows = (
           name: rows[0].name,
           units,
           isk: sum(map((l) => l.units * (prices[l.typeId] ?? 0), lines)),
+          reward: sum(map((l) => l.reward, lines)),
           lines,
           signedUpOnly: units === 0,
           yours: ownCharacterIds.has(rows[0].characterId),

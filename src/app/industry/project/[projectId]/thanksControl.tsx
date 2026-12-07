@@ -39,7 +39,7 @@ export const ThanksControl = ({ projectId, on, senderName, corporationName, isPu
       </span>
       <span className={styles.note}>
         {!on ? (
-          'No pilot gets a mail. When you turn it on, each pilot who delivered and has no mail yet gets one.'
+          'No pilot gets a mail. When you turn it on, each pilot gets one mail with the deliveries that no mail covered yet.'
         ) : corporationName == null ? (
           'This project has no corporation, so no mail goes out.'
         ) : senderName == null ? (
@@ -49,7 +49,7 @@ export const ThanksControl = ({ projectId, on, senderName, corporationName, isPu
             <Link href="/settings/grants?from=characters">Open ESI Access &raquo;</Link>
           </>
         ) : (
-          `${senderName} sends one EVE mail to each pilot after the first delivery, with thanks and the link to this page. Only to the pilot, never to a corporation.`
+          `${senderName} sends an EVE mail to each pilot after new deliveries, at most one an hour: what is new, the pilot's total in items and reward ISK, and the link to this page. Only to the pilot, never to a corporation.`
         )}
         {on && senderName != null && !isPublic
           ? ' The project is not public, so a pilot outside its audience cannot open the link.'

@@ -7,8 +7,9 @@
 --     in, and written by the owner only;
 --   * the owner narrows the audience to a corporation: then only an account
 --     with a character in it reads the row; "stop sharing" removes the row;
---   * the thanks ledger holds one row per project and pilot, each with its
---     own request id; the owner reads it, no account writes it, and a
+--   * the thanks ledger holds one row for each mail of a pilot for a
+--     project, numbered, each with its own request id; one number is not
+--     written twice; the owner reads it, no account writes it, and a
 --     stranger reads nothing;
 --   * deleting a project takes its share row and its ledger with it.
 --
@@ -162,15 +163,18 @@ create trigger industry_project_share_default
 -- The owner of the project reads its rows. Only the service role writes
 -- (src/app/industry/project/sendThanks.ts).
 create table public.industry_project_thanks (
-  project_id   uuid   not null references public.industry_project(id) on delete cascade,
-  character_id bigint not null,
-  name         text   not null,
-  units        bigint not null check (units > 0),
-  request_id   uuid   not null default gen_random_uuid(),
+  project_id   uuid    not null references public.industry_project(id) on delete cascade,
+  character_id bigint  not null,
+  mail_number  integer not null default 1 check (mail_number > 0),
+  name         text    not null,
+  units        bigint  not null check (units > 0),
+  reward       numeric not null default 0 check (reward >= 0),
+  lines        jsonb   not null default '[]'::jsonb,
+  request_id   uuid    not null default gen_random_uuid(),
   mail_log_id  bigint references public.mail_send_log(id) on delete set null,
   queued_at    timestamptz,
   created_at   timestamptz not null default now(),
-  primary key (project_id, character_id)
+  primary key (project_id, character_id, mail_number)
 );
 
 alter table public.industry_project_thanks enable row level security;
@@ -282,7 +286,8 @@ end $$;
 reset role;
 
 -- ── The thanks ledger ──────────────────────────────────────────────────────
--- The service role writes one row per project and pilot.
+-- The service role writes one row for each mail: the first mail of a pilot
+-- for a project is number 1.
 insert into public.industry_project_thanks (project_id, character_id, name, units)
 values ('00000000-0000-0000-0000-0000000000a1', 2110000001, 'Pilot One', 22),
        ('00000000-0000-0000-0000-0000000000a1', 2110000002, 'Pilot Two', 3);
@@ -292,14 +297,25 @@ begin
   select count(distinct request_id) into n from public.industry_project_thanks;
   if n <> 2 then raise exception 'the two rows have % request ids, expected 2', n; end if;
 end $$;
--- A second row for one pilot of one project is refused: no second mail.
+-- A second row for the same mail of one pilot is refused: two runs at one
+-- time cannot write the same mail twice.
 do $$
 begin
   insert into public.industry_project_thanks (project_id, character_id, name, units)
   values ('00000000-0000-0000-0000-0000000000a1', 2110000001, 'Pilot One', 30);
-  raise exception 'a pilot got a second thanks row for one project';
+  raise exception 'one mail of a pilot got a second thanks row';
 exception when unique_violation then
   null;
+end $$;
+-- The next mail of the pilot is the next number, with what it covers.
+insert into public.industry_project_thanks (project_id, character_id, mail_number, name, units, reward, lines)
+values ('00000000-0000-0000-0000-0000000000a1', 2110000001, 2, 'Pilot One', 30, 2082600,
+        '[{"type_id": 3810, "units": 30, "reward": 2082600}]');
+do $$
+declare n int;
+begin
+  select count(distinct request_id) into n from public.industry_project_thanks where character_id = 2110000001;
+  if n <> 2 then raise exception 'the two mails of a pilot have % request ids, expected 2', n; end if;
 end $$;
 
 set local role authenticated;
@@ -308,7 +324,7 @@ declare n int;
 begin
   perform set_config('test.uid', 'a0000000-0000-0000-0000-000000000000', true);
   select count(*) into n from public.industry_project_thanks;
-  if n <> 2 then raise exception 'the owner reads % thanks rows, expected 2', n; end if;
+  if n <> 3 then raise exception 'the owner reads % thanks rows, expected 3', n; end if;
 
   perform set_config('test.uid', 'b0000000-0000-0000-0000-000000000000', true);
   select count(*) into n from public.industry_project_thanks;

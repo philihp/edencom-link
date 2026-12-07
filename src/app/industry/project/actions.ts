@@ -198,8 +198,8 @@ export const setProjectStatus = async (id: string, status: 'open' | 'done'): Pro
   if (error) return { error: writeError(error) }
   const corporationId = data?.corporation_id == null ? null : Number(data.corporation_id)
   if (status === 'open') await autobind(corporationId)
-  // A closed project gets no pull by itself, so the pilots that no mail has
-  // thanked yet are thanked now.
+  // A closed project gets no pull by itself, so the deliveries that no mail
+  // covers yet are thanked now.
   if (status === 'done') await thank(corporationId)
   revalidatePath(LIST)
   revalidatePath(pageOf(id))
