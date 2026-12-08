@@ -7,7 +7,9 @@
 //   pnpm run ledger-build -- --activate <run id>            make a checked run the active run
 //
 // The run kind of stage 5 is `receivable`: the contract-sale rule of
-// src/ledger/receivable.ts (customer deposits, advance sales, gifts). A build
+// src/ledger/receivable.ts (customer deposits, advance sales, gifts, and,
+// from rule version 3, capital contracts whose payment was not found). The
+// SDE group of each offered type comes from sde_published_type. A build
 // is not incremental: it reads all of the group's zero-price contracts and
 // its player donations, folds them in event order, and writes a NEW run with
 // status `building`. ledger_run_check() then checks it in the database and
@@ -30,8 +32,9 @@ import { batchesOf, build, entryRow, fitsBudget, lineRow } from '../ledger/build
 import { formatCents } from '../ledger/money.ts'
 import {
   RULE_VERSION,
-  DEPOSIT_DAYS,
+  WINDOWS,
   groupOf,
+  offeredTypeIds,
   mayBeZeroPriceSale,
   priceProbes,
   contractSales,
@@ -250,6 +253,14 @@ const readAsOf = async (g) => {
   return dates.length === 0 ? 0 : Math.max(...dates)
 }
 
+// The SDE group of each offered type, for the capital window of rule 3.
+const readTypeGroups = async (typeIds) => {
+  const answers = await inTurn(splitEvery(IDS_PER_CALL, typeIds), async (chunk) =>
+    rowsOf(await db.from('sde_published_type').select('type_id, group_id').in('type_id', chunk), 'sde_published_type')
+  )
+  return new Map(map((r) => [Number(r.type_id), Number(r.group_id)], answers.flat()))
+}
+
 const readPrices = async (probes) => {
   const answers = await inTurn(splitEvery(PROBES_PER_CALL, probes), async (chunk) =>
     rowsOf(await db.rpc('market_price_at', { market_id: 'jita', probes: chunk }), 'market_price_at')
@@ -334,6 +345,13 @@ const flag = (name) => {
   return i === -1 ? undefined : args[i + 1]
 }
 
+// The rule's three numbers, as the run's params store them.
+export const windowParams = {
+  deposit_days: WINDOWS.depositDays,
+  capital_days: WINDOWS.capitalDays,
+  hold_min_isk: formatCents(WINDOWS.holdMinCents),
+}
+
 export const runLedgerBuild = async ({ userId, dryRun = false, budget = DEFAULT_BUDGET } = {}) => {
   if (!userId) throw new Error('--user <account uuid> is required')
   const started = Date.now()
@@ -343,12 +361,18 @@ export const runLedgerBuild = async ({ userId, dryRun = false, budget = DEFAULT_
   const donations = await readDonations(g)
   const asOf = await readAsOf(g)
   const prices = await readPrices(priceProbes(group, contracts))
-  const result = contractSales({ group, contracts, donations, prices, asOf, depositDays: DEPOSIT_DAYS })
+  const typeGroups = await readTypeGroups(offeredTypeIds(group, contracts))
+  const result = contractSales({ group, contracts, donations, prices, asOf, typeGroups, windows: WINDOWS })
   const built = build(result.entries)
   const check = depositCheck(result.entries, result.open)
   const report = {
     group: { characters: g.registrationIds.length, corporations: g.corporationIds.length },
-    read: { contracts: contracts.length, donations: donations.length, priceProbes: prices.at.size },
+    read: {
+      contracts: contracts.length,
+      donations: donations.length,
+      priceProbes: prices.at.size,
+      typeGroups: typeGroups.size,
+    },
     asOf: new Date(asOf).toISOString(),
     counts: built.counts,
     budget,
@@ -373,7 +397,7 @@ export const runLedgerBuild = async ({ userId, dryRun = false, budget = DEFAULT_
     newest_contract_id: contracts.reduce((m, c) => Math.max(m, c.contractId), 0),
     newest_donation_at: donations.reduce((m, d) => (d.date > m ? d.date : m), ''),
   }
-  const runId = await insertRun(userId, { as_of: marks.as_of, deposit_days: DEPOSIT_DAYS }, built, marks)
+  const runId = await insertRun(userId, { as_of: marks.as_of, ...windowParams }, built, marks)
   await inTurn(batchesOf(built.entries, LINES_PER_BATCH), (batch) => writeBatch(runId, batch))
   const checks = rowsOf(await db.rpc('ledger_run_check', { p_run_id: runId }), 'ledger_run_check')
   const after = await sourceCounts(g)

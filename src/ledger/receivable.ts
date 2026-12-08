@@ -1,4 +1,4 @@
-// The contract-sale rule of ledger stage 5, rule version 2
+// The contract-sale rule of ledger stage 5, rule version 3
 // (docs/ledger/stage-5.md "The contract-sale rule"; design.md "a sale on
 // credit"). Pure: contracts, journal rows and prices in; entries out
 // (src/ledger/build.ts numbers and checks them). The run kind keeps the name
@@ -9,6 +9,24 @@
 // ships were paid for in advance"; "90 days is a good window"; "it would be
 // to the same character or corp").
 //
+// Rule version 3 (the owner, 2026-12-08: "i will often build capital ships
+// as requests from other players ... for supercapitals, these deals can last
+// 6+ months normally. i try to do payment with the ship contract though, or
+// from the same character. if a different person paid, we need to treat it
+// separately"):
+//
+//   - the look-back window of a contract depends on what it offers: 90 days
+//     (DEPOSIT_DAYS), or 365 days (CAPITAL_DAYS) when it offers a hull of a
+//     capital or supercapital SDE group (CAPITAL_GROUP_IDS);
+//   - a deposit of at least HOLD_MIN_CENTS (500,000,000 ISK) can pay for a
+//     capital ship, so it is held CAPITAL_DAYS before it is released; a
+//     smaller deposit is released after DEPOSIT_DAYS, as in version 2;
+//   - a capital contract with no deposit to take is not a gift: it is
+//     "payment not found" (no entry; the report counts it);
+//   - the payer is always the acceptor ("the same character"). A payment by
+//     a different person is linked by hand (stage-5.md "The manual link"),
+//     not by this rule.
+//
 //   deposit  a player_donation into a wallet of the group, money in, whose
 //            first party is not in the group. The cash line stays in the
 //            view of stage 2 (debit 1000, credit 4900); this entry moves it
@@ -16,14 +34,18 @@
 //   advance sale  a zero-price contract of the group completes: item
 //            exchange, price 0 and reward 0, issued by the group, the
 //            acceptor is not in the group, the contract offers items. If the
-//            acceptor has open deposits, at most DEPOSIT_DAYS old, into the
+//            acceptor has open deposits, at most DEPOSIT_DAYS old
+//            (CAPITAL_DAYS for a capital contract), into the
 //            wallet of the issuing character or of the issuer's corporation,
 //            the contract takes all of them: debit 2200 each deposit, credit
 //            4100 Revenue: contract sales at the amount paid, split over the
 //            item types by their Jita value at the completion hour.
 //   gift     the same contract with no such deposit: no entry. Stage 6 gives
 //            it the cost side (the items leave stock as a gift expense).
-//   released a deposit that no contract took DEPOSIT_DAYS after it came:
+//   payment not found  a capital contract with no such deposit: no entry,
+//            and not a gift; the report counts it.
+//   released a deposit that no contract took when its hold ends (DEPOSIT_DAYS,
+//            or CAPITAL_DAYS for a deposit of at least HOLD_MIN_CENTS):
 //            debit 2200, credit 4900, so it ends as other income, as stage
 //            2 shows it. The event time is the day the limit passes; a
 //            deposit whose limit passes after `asOf` stays open.
@@ -43,9 +65,28 @@ import type { Entry, Line } from './build.ts'
 import { toCents } from './money.ts'
 import { priceKey } from './replayEvents.ts'
 
-export const RULE_VERSION = 2
+export const RULE_VERSION = 3
 export const DEPOSIT_DAYS = 90
+export const CAPITAL_DAYS = 365
+// 500,000,000 ISK: under the price of the cheapest capital hull, so one
+// instalment of a capital deal is held.
+export const HOLD_MIN_CENTS = 50_000_000_000n
 const DAY = 86_400_000
+
+// The SDE groups of capital and supercapital hulls (category 6, Ship). By
+// group, never by type id, so a hull CCP adds to a group counts by itself.
+export const CAPITAL_GROUPS = {
+  titan: 30,
+  dreadnought: 485,
+  freighter: 513,
+  carrier: 547,
+  supercarrier: 659,
+  capitalIndustrialShip: 883,
+  jumpFreighter: 902,
+  forceAuxiliary: 1538,
+  lancerDreadnought: 4594,
+} as const
+export const CAPITAL_GROUP_IDS: ReadonlySet<number> = new Set(Object.values(CAPITAL_GROUPS))
 
 export const ACCOUNT = {
   cash: '1000',
@@ -180,6 +221,13 @@ export const isZeroPriceSale =
     issuerEntity(group, c) !== null &&
     completedAt(c) !== null &&
     offered(c).length > 0
+
+// The offered types of the zero-price contracts: the job reads their SDE
+// group (sde_published_type) for isCapitalContract.
+export const offeredTypeIds = (group: Group, contracts: readonly Contract[]): number[] =>
+  [...new Set(contracts.filter(isZeroPriceSale(group)).flatMap((c) => offered(c).map((i) => i.typeId)))].sort(
+    (a, b) => a - b
+  )
 
 // The probes a build needs: one for each offered type at its completion hour.
 export const priceProbes = (group: Group, contracts: readonly Contract[]): { type_id: number; as_of: string }[] => {
@@ -333,12 +381,30 @@ type State = {
   entries: Entry[]
   takenBy: Map<number, Donation[]>
   gifts: Gift[]
+  paymentNotFound: Gift[]
 }
 
+// The SDE group of each type the contracts offer (sde_published_type).
+export type TypeGroups = ReadonlyMap<number, number>
+
+// A contract that offers a capital or supercapital hull.
+export const isCapitalContract = (groups: TypeGroups, c: Contract): boolean =>
+  offered(c).some((i) => CAPITAL_GROUP_IDS.has(groups.get(i.typeId) ?? -1))
+
+// The rule's three numbers; the job stores them in the run's params.
+export type Windows = { depositDays: number; capitalDays: number; holdMinCents: bigint }
+
+export const WINDOWS: Windows = { depositDays: DEPOSIT_DAYS, capitalDays: CAPITAL_DAYS, holdMinCents: HOLD_MIN_CENTS }
+
+// How long a deposit stays open: a deposit that can pay for a capital ship
+// is held for the capital window.
+export const holdDays = (w: Windows, d: Donation): number =>
+  d.amountCents >= w.holdMinCents ? w.capitalDays : w.depositDays
+
 const dueOf =
-  (days: number) =>
+  (w: Windows) =>
   (d: Deposit): number =>
-    d.at + days * DAY
+    d.at + holdDays(w, d.donation) * DAY
 
 const removeOpen = (state: State, dep: Deposit) => {
   const rest = (state.open.get(dep.payerId) ?? []).filter((x) => x !== dep)
@@ -353,14 +419,14 @@ const depositOrder = [
 
 // Release each open deposit whose limit passed before `at`, oldest limit
 // first.
-const releaseBefore = (state: State, at: number, days: number) => {
+const releaseBefore = (state: State, at: number, w: Windows) => {
   const due = sortWith<Deposit>(
-    [ascend(dueOf(days)), ...depositOrder],
-    [...state.open.values()].flat().filter((d) => dueOf(days)(d) < at)
+    [ascend(dueOf(w)), ...depositOrder],
+    [...state.open.values()].flat().filter((d) => dueOf(w)(d) < at)
   )
   due.forEach((d) => {
     removeOpen(state, d)
-    state.entries.push(releaseEntry(d, days))
+    state.entries.push(releaseEntry(d, holdDays(w, d.donation)))
   })
 }
 
@@ -370,7 +436,8 @@ export type SaleInput = {
   donations: readonly Donation[]
   prices: Prices
   asOf: number
-  depositDays?: number
+  typeGroups: TypeGroups
+  windows?: Windows
 }
 
 export type SaleResult = {
@@ -379,6 +446,8 @@ export type SaleResult = {
   // contract id → the deposits it took, oldest first
   takenBy: Map<number, Donation[]>
   gifts: Gift[]
+  // capital contracts with no deposit to take: no entry
+  paymentNotFound: Gift[]
 }
 
 const isPayment =
@@ -393,7 +462,8 @@ export const contractSales = ({
   donations,
   prices,
   asOf,
-  depositDays = DEPOSIT_DAYS,
+  typeGroups,
+  windows = WINDOWS,
 }: SaleInput): SaleResult => {
   const events: Event[] = sortWith<Event>(
     [ascend((e) => e.at), (a, b) => byKey(a.key, b.key)],
@@ -410,7 +480,7 @@ export const contractSales = ({
   )
   const state = reduce(
     (s: State, e: Event) => {
-      releaseBefore(s, e.at, depositDays)
+      releaseBefore(s, e.at, windows)
       if (e.donation !== undefined) {
         const d = e.donation
         const dep: Deposit = { donation: d, payerId: d.firstPartyId as number, at: e.at }
@@ -420,12 +490,16 @@ export const contractSales = ({
       }
       const c = e.contract as Contract
       const payees = payeeKeys(group, c)
+      const capital = isCapitalContract(typeGroups, c)
+      const since = e.at - (capital ? windows.capitalDays : windows.depositDays) * DAY
       const taken = sortWith<Deposit>(
         depositOrder,
-        (s.open.get(c.acceptorId as number) ?? []).filter((d) => payees.has(payeeKeyOf(d.donation.wallet)))
+        (s.open.get(c.acceptorId as number) ?? []).filter(
+          (d) => payees.has(payeeKeyOf(d.donation.wallet)) && d.at >= since
+        )
       )
       if (taken.length === 0) {
-        s.gifts.push({
+        ;(capital ? s.paymentNotFound : s.gifts).push({
           contractId: c.contractId,
           counterpartyId: c.acceptorId as number,
           at: e.at,
@@ -441,15 +515,16 @@ export const contractSales = ({
       )
       return s
     },
-    { open: new Map(), entries: [], takenBy: new Map(), gifts: [] } as State,
+    { open: new Map(), entries: [], takenBy: new Map(), gifts: [], paymentNotFound: [] } as State,
     events
   )
-  releaseBefore(state, asOf, depositDays)
+  releaseBefore(state, asOf, windows)
   return {
     entries: state.entries,
     open: sortWith<Deposit>(depositOrder, [...state.open.values()].flat()),
     takenBy: state.takenBy,
     gifts: state.gifts,
+    paymentNotFound: state.paymentNotFound,
   }
 }
 
@@ -540,6 +615,10 @@ export const totalsOf = (result: SaleResult) => {
       cents: sum([...result.takenBy.values()].flat().map((d) => d.amountCents)),
     },
     gifts: { count: result.gifts.length, estimateCents: sum(result.gifts.map((g) => g.estimateCents)) },
+    paymentNotFound: {
+      count: result.paymentNotFound.length,
+      estimateCents: sum(result.paymentNotFound.map((g) => g.estimateCents)),
+    },
   }
 }
 

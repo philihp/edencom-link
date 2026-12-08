@@ -19,14 +19,19 @@ import {
 import { compare, outcomeOf } from '../src/ledger/parallelRun.ts'
 import {
   ACCOUNT,
+  CAPITAL_DAYS,
+  CAPITAL_GROUPS,
   DEPOSIT_DAYS,
+  HOLD_MIN_CENTS,
   MEMO,
   RULE_VERSION,
   allocate,
   contractSales,
   depositCheck,
   groupOf,
+  isCapitalContract,
   isZeroPriceSale,
+  offeredTypeIds,
   payeeKeys,
   priceProbes,
   totalsOf,
@@ -88,6 +93,17 @@ const prices = (extra: [string, { price: number | null; exact: boolean }][] = []
 
 const asOf = T0 + 10 * DAY
 
+// No type in a capital group: every contract is an ordinary one.
+const NO_GROUPS: ReadonlyMap<number, number> = new Map()
+// Type 23919 (a hull) in the Titan group; Tritanium in Mineral (18).
+const HULL = 23919
+const GROUPS: ReadonlyMap<number, number> = new Map([
+  [HULL, CAPITAL_GROUPS.titan],
+  [34, 18],
+])
+const hullContract = (over: Partial<Contract> & { contractId: number }): Contract =>
+  contract({ items: [{ typeId: HULL, quantity: 1, isIncluded: true }], ...over })
+
 const sumOf = (e: Entry): bigint => e.lines.reduce((s, l) => s + l.amountCents, 0n)
 const accountSum = (entries: Entry[], account: string): bigint =>
   entries
@@ -95,9 +111,164 @@ const accountSum = (entries: Entry[], account: string): bigint =>
     .filter((l) => l.account === account)
     .reduce((s, l) => s + l.amountCents, 0n)
 
-test('rule version 2, deposits for 90 days', () => {
-  assert.equal(RULE_VERSION, 2)
+test('rule version 3: 90 days, 365 for a capital ship, a hold from 500,000,000 ISK', () => {
+  assert.equal(RULE_VERSION, 3)
   assert.equal(DEPOSIT_DAYS, 90)
+  assert.equal(CAPITAL_DAYS, 365)
+  assert.equal(HOLD_MIN_CENTS, 50_000_000_000n)
+})
+
+test('isCapitalContract: by the SDE group of an offered type, not by type id', () => {
+  assert.equal(isCapitalContract(GROUPS, hullContract({ contractId: 1 })), true)
+  assert.equal(isCapitalContract(GROUPS, contract({ contractId: 2 })), false)
+  assert.equal(isCapitalContract(NO_GROUPS, hullContract({ contractId: 3 })), false, 'a type with no group')
+  assert.equal(
+    isCapitalContract(
+      GROUPS,
+      hullContract({ contractId: 4, items: [{ typeId: HULL, quantity: 1, isIncluded: false }] })
+    ),
+    false,
+    'a hull asked for, not offered'
+  )
+  assert.equal(
+    isCapitalContract(
+      new Map([[99999, CAPITAL_GROUPS.forceAuxiliary]]),
+      contract({ contractId: 5, items: [{ typeId: 99999, quantity: 1, isIncluded: true }] })
+    ),
+    true,
+    'a new hull in a capital group counts by itself'
+  )
+})
+
+test('offeredTypeIds: the offered types of the zero-price contracts, once each', () => {
+  assert.deepEqual(
+    offeredTypeIds(group, [
+      contract({ contractId: 1 }),
+      hullContract({ contractId: 2 }),
+      hullContract({ contractId: 3 }),
+      hullContract({ contractId: 4, price: '1.00', items: [{ typeId: 35, quantity: 1, isIncluded: true }] }),
+    ]),
+    [34, HULL]
+  )
+})
+
+const BIG = HOLD_MIN_CENTS
+
+test('a capital contract takes a large deposit made 200 days before', () => {
+  const r = contractSales({
+    typeGroups: GROUPS,
+    group,
+    contracts: [hullContract({ contractId: 1 })],
+    donations: [donation({ entryId: 50, amountCents: BIG, date: iso(T0 - 200 * DAY) })],
+    prices: prices(),
+    asOf,
+  })
+  assert.equal(r.takenBy.size, 1)
+  assert.deepEqual(
+    r.entries.map((e) => e.memo),
+    [MEMO.deposit, MEMO.advanceSale]
+  )
+  assert.equal(r.paymentNotFound.length, 0)
+})
+
+test('a capital contract takes a small deposit made 200 days before only while it is open', () => {
+  const r = contractSales({
+    typeGroups: GROUPS,
+    group,
+    contracts: [hullContract({ contractId: 1 })],
+    donations: [donation({ entryId: 50, amountCents: BIG - 1n, date: iso(T0 - 200 * DAY) })],
+    prices: prices(),
+    asOf,
+  })
+  assert.deepEqual(
+    r.entries.map((e) => e.memo),
+    [MEMO.deposit, MEMO.released],
+    'a small deposit is released at 90 days, before the contract'
+  )
+  assert.equal(r.paymentNotFound.length, 1)
+})
+
+test('the capital window: 365 days exactly matches; older is released first', () => {
+  const at = (age: number) =>
+    contractSales({
+      typeGroups: GROUPS,
+      group,
+      contracts: [hullContract({ contractId: 1 })],
+      donations: [donation({ entryId: 50, amountCents: BIG, date: iso(T0 - age) })],
+      prices: prices(),
+      asOf,
+    })
+  assert.equal(at(CAPITAL_DAYS * DAY).takenBy.size, 1)
+  const old = at(CAPITAL_DAYS * DAY + 1000)
+  assert.equal(old.takenBy.size, 0)
+  assert.deepEqual(
+    old.entries.map((e) => e.memo),
+    [MEMO.deposit, MEMO.released]
+  )
+})
+
+test('an ordinary contract does not take a held deposit older than 90 days', () => {
+  const r = contractSales({
+    typeGroups: GROUPS,
+    group,
+    contracts: [contract({ contractId: 1 })],
+    donations: [donation({ entryId: 50, amountCents: BIG, date: iso(T0 - 100 * DAY) })],
+    prices: prices(),
+    asOf,
+  })
+  assert.equal(r.takenBy.size, 0)
+  assert.equal(r.gifts.length, 1, 'still a gift')
+  assert.equal(r.open.length, 1, 'the deposit stays open for a capital contract')
+})
+
+test('a large deposit is released after 365 days, a small one after 90', () => {
+  const r = contractSales({
+    typeGroups: GROUPS,
+    group,
+    contracts: [],
+    donations: [
+      donation({ entryId: 50, amountCents: BIG, date: iso(T0) }),
+      donation({ entryId: 51, amountCents: 100n, date: iso(T0) }),
+    ],
+    prices: prices(),
+    asOf: T0 + 400 * DAY,
+  })
+  const released = r.entries.filter((e) => e.memo === MEMO.released)
+  assert.deepEqual(
+    released.map((e) => [e.sourceId, e.eventAt]),
+    [
+      [`${A1}:51`, T0 + DEPOSIT_DAYS * DAY],
+      [`${A1}:50`, T0 + CAPITAL_DAYS * DAY],
+    ]
+  )
+  assert.deepEqual(depositCheck(r.entries, r.open), { ok: true, counterparties: 1, failing: 0 })
+})
+
+test('payment not found: a capital contract with no deposit posts nothing and is not a gift', () => {
+  const r = contractSales({
+    typeGroups: GROUPS,
+    group,
+    contracts: [hullContract({ contractId: 1 }), contract({ contractId: 2 })],
+    donations: [donation({ entryId: 50, firstPartyId: OTHER, amountCents: BIG })],
+    prices: prices(),
+    asOf,
+  })
+  assert.deepEqual(
+    r.paymentNotFound.map((g) => g.contractId),
+    [1],
+    'a payment by a different person is not matched'
+  )
+  assert.deepEqual(
+    r.gifts.map((g) => g.contractId),
+    [2]
+  )
+  assert.deepEqual(
+    r.entries.map((e) => e.memo),
+    [MEMO.deposit]
+  )
+  const totals = totalsOf(r)
+  assert.deepEqual(totals.paymentNotFound, { count: 1, estimateCents: 3_000_000_000_000n })
+  assert.equal(totals.gifts.count, 1)
 })
 
 test('groupOf: characters by EVE id, the directed corporations', () => {
@@ -131,13 +302,21 @@ test('isZeroPriceSale: only a finished zero-price item exchange of the group to 
 })
 
 test('a gift: no deposit, no entry', () => {
-  const r = contractSales({ group, contracts: [contract({ contractId: 1 })], donations: [], prices: prices(), asOf })
+  const r = contractSales({
+    typeGroups: NO_GROUPS,
+    group,
+    contracts: [contract({ contractId: 1 })],
+    donations: [],
+    prices: prices(),
+    asOf,
+  })
   assert.equal(r.entries.length, 0)
   assert.deepEqual(r.gifts, [{ contractId: 1, counterpartyId: OUTSIDER, at: T0, estimateCents: 500_000n }])
 })
 
 test('paid in advance: the deposit becomes revenue at what was paid', () => {
   const r = contractSales({
+    typeGroups: NO_GROUPS,
     group,
     contracts: [contract({ contractId: 1 })],
     donations: [donation({ entryId: 50 })],
@@ -176,6 +355,7 @@ test('paid in advance: the deposit becomes revenue at what was paid', () => {
 test('the window: a payment exactly DEPOSIT_DAYS before matches; one a second older is released first', () => {
   const at = (ms: number) =>
     contractSales({
+      typeGroups: NO_GROUPS,
       group,
       contracts: [contract({ contractId: 1 })],
       donations: [donation({ entryId: 50, date: iso(T0 - ms) })],
@@ -194,6 +374,7 @@ test('the window: a payment exactly DEPOSIT_DAYS before matches; one a second ol
 
 test('a payment after the contract does not make it a sale; it stays a deposit', () => {
   const r = contractSales({
+    typeGroups: NO_GROUPS,
     group,
     contracts: [contract({ contractId: 1 })],
     donations: [donation({ entryId: 50, date: iso(T0 + 3_600_000) })],
@@ -207,6 +388,7 @@ test('a payment after the contract does not make it a sale; it stays a deposit',
 test('released: a deposit no contract takes ends as other income after DEPOSIT_DAYS', () => {
   const d = donation({ entryId: 50, date: iso(T0) })
   const before = contractSales({
+    typeGroups: NO_GROUPS,
     group,
     contracts: [],
     donations: [d],
@@ -215,6 +397,7 @@ test('released: a deposit no contract takes ends as other income after DEPOSIT_D
   })
   assert.equal(before.open.length, 1, 'at the limit it is still open')
   const r = contractSales({
+    typeGroups: NO_GROUPS,
     group,
     contracts: [],
     donations: [d],
@@ -235,6 +418,7 @@ test('released: a deposit no contract takes ends as other income after DEPOSIT_D
 
 test('payee: the issuing character or its corporation; another member, a member payer or money out do not count', () => {
   const r = contractSales({
+    typeGroups: NO_GROUPS,
     group,
     contracts: [contract({ contractId: 1 })],
     donations: [
@@ -261,6 +445,7 @@ test('payee: the issuing character or its corporation; another member, a member 
 
 test('a contract takes every open deposit of the counterparty; the next one is a gift', () => {
   const r = contractSales({
+    typeGroups: NO_GROUPS,
     group,
     contracts: [
       contract({ contractId: 1 }),
@@ -291,6 +476,7 @@ test('allocate: by weight, to the cent, the rest to the largest weight; no weigh
 
 test('several types: the payment splits by Jita value (a hull_price wins); unpriced types take 0', () => {
   const r = contractSales({
+    typeGroups: NO_GROUPS,
     group,
     contracts: [
       contract({
@@ -332,6 +518,7 @@ test('priceProbes: one probe for each offered type at the completion hour', () =
 test('the Deposit check: deposited − taken − released = open, for each counterparty', () => {
   const later = T0 + 120 * DAY
   const r = contractSales({
+    typeGroups: NO_GROUPS,
     group,
     contracts: [contract({ contractId: 1 }), contract({ contractId: 2, acceptorId: OTHER })],
     donations: [
@@ -355,6 +542,7 @@ test('the Deposit check: deposited − taken − released = open, for each count
 
 test('I-4: every entry sums to zero; unbalanced finds one that does not', () => {
   const r = contractSales({
+    typeGroups: NO_GROUPS,
     group,
     contracts: [contract({ contractId: 1 })],
     donations: [donation({ entryId: 50 })],
@@ -380,10 +568,18 @@ test('I-6: the same sources in another order give the same entries and checksum'
     donation({ entryId: 53, date: iso(T0 - 12 * DAY) }),
     donation({ entryId: 52, firstPartyId: 779, date: iso(T0 - 100 * DAY) }),
   ]
-  const one = build(contractSales({ group, contracts, donations, prices: prices(), asOf }).entries)
+  const one = build(
+    contractSales({ typeGroups: NO_GROUPS, group, contracts, donations, prices: prices(), asOf }).entries
+  )
   const two = build(
-    contractSales({ group, contracts: reverse(contracts), donations: reverse(donations), prices: prices(), asOf })
-      .entries
+    contractSales({
+      typeGroups: NO_GROUPS,
+      group,
+      contracts: reverse(contracts),
+      donations: reverse(donations),
+      prices: prices(),
+      asOf,
+    }).entries
   )
   assert.equal(one.checksum, two.checksum)
   assert.deepEqual(
@@ -417,6 +613,7 @@ test('build: entry order is time, then source key; ids and line numbers from 1',
 test('canonicalLine: the text ledger_run_checksum() makes in the database', () => {
   const [deposit, sale] = numberEntries(
     contractSales({
+      typeGroups: NO_GROUPS,
       group,
       contracts: [contract({ contractId: 1 })],
       donations: [donation({ entryId: 50, date: '2026-08-20T10:00:00.000Z' })],
@@ -441,6 +638,7 @@ test('canonicalLine: the text ledger_run_checksum() makes in the database', () =
 
 test('I-14: the budget counts entries and lines; above it the build writes nothing', () => {
   const r = contractSales({
+    typeGroups: NO_GROUPS,
     group,
     contracts: [contract({ contractId: 1 })],
     donations: [donation({ entryId: 50 })],
@@ -456,6 +654,7 @@ test('I-14: the budget counts entries and lines; above it the build writes nothi
 test('batchesOf: an entry never splits across two batches', () => {
   const r = build(
     contractSales({
+      typeGroups: NO_GROUPS,
       group,
       contracts: [1, 2, 3, 4].map((id) => contract({ contractId: id, acceptorId: 1000 + id })),
       donations: [1, 2, 3, 4].map((id) => donation({ entryId: id, firstPartyId: 1000 + id })),
