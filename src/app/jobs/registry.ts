@@ -9,19 +9,12 @@
 // live-state modules) is manual-only and says so.
 
 import vercel from '../../../vercel.json'
+import type { Kickable } from './kickable'
 import { cronsByJob, firstSlotAfter, nextCronRunOf, nextSlotOf, previousCronRunOf } from './schedule'
 
-export type JobSection = 'character' | 'corporation' | 'universe'
+export { type Kickable, cellKickable } from './kickable'
 
-// Whether this page offers a refresh button for the job:
-//   always     — anyone may kick it for their own characters/corps
-//   chancellor — gated on isChancellor() server-side. Every shared-universe job
-//                that can be kicked at all is this: those pulls are game-wide,
-//                so one account's button spends everyone's rate limit and moves
-//                data nobody asked to move. refreshCell re-checks server-side.
-//   never      — whole-corp/whole-universe work whose only trigger is the cron
-//                (its ?force=1 / CRON_SECRET route stays an operator tool)
-export type Kickable = 'always' | 'chancellor' | 'never'
+export type JobSection = 'character' | 'corporation' | 'universe'
 
 export type JobEntry = {
   job: string
@@ -192,13 +185,14 @@ export const JOBS: readonly JobEntry[] = [
     scopes: ['esi-corporations.read_structures.v1'],
   },
   // Freelance jobs, for the industry projects (docs/industry-project/design.md
-  // section 4). Every 5 minutes, and only for a corporation with an open project; its
-  // refresh button is on the project page, not here.
+  // section 4). Every 5 minutes, and only for a corporation with an open
+  // project, so its refresh button is here only for such a corporation (the
+  // project page has the same button).
   {
     job: 'corp-freelance-jobs',
     label: 'freelance',
     section: 'corporation',
-    kickable: 'never',
+    kickable: 'project',
     scopes: ['esi-corporations.read_freelance_jobs.v1'],
     onlyOnNeed: true,
   },

@@ -8,7 +8,13 @@ import { createClient } from '@/utils/supabase/server'
 import { establishedUser } from '../account/lib/establishedUser'
 
 import { isChancellor } from '../account/settings/chancellor/chancellor'
-import { PER_CHARACTER_JOBS, dispatchJobForCharacters, dispatchSingleJob } from '../character/dispatchRefresh'
+import {
+  PER_CHARACTER_JOBS,
+  dispatchFreelanceJobs,
+  dispatchJobForCharacters,
+  dispatchSingleJob,
+} from '../character/dispatchRefresh'
+import { loadOpenProjectCorporations } from '../industry/project/load'
 import { jobEntry } from './registry'
 
 // Kick one cell of /jobs: one job for one character (or for one corporation,
@@ -40,16 +46,32 @@ export const refreshCell = async (job: string, characterId: string | null) => {
   // direct call must be blocked too.
   if (entry.kickable === 'chancellor' && !(await isChancellor(user.id))) throw new Error('not authorized')
 
-  let character: { id: string; name: string | null } | null = null
+  let character: { id: string; name: string | null; corporation_id: number | null } | null = null
   if (characterId != null) {
     // RLS scopes the read to the caller's own registrations, so a foreign id
     // matches nothing and can't be refreshed on someone else's behalf.
-    const { data } = await supabase.from('registration').select('id, name').eq('id', characterId).maybeSingle()
+    const { data } = await supabase
+      .from('registration')
+      .select('id, name, corporation_id')
+      .eq('id', characterId)
+      .maybeSingle()
     if (!data) throw new Error('unknown character')
     character = data
   }
 
-  await dispatchSingleJob(user.id, job, character)
+  if (entry.kickable === 'project') {
+    // The freelance jobs are pulled only for a corporation with an open
+    // industry project, and only its owner asks for a pull: the same check
+    // as the button of the project page (refreshFreelanceJobs). The UI draws
+    // the button only for such a corporation; a direct call is checked here.
+    const corporationId = character?.corporation_id == null ? null : Number(character.corporation_id)
+    if (corporationId == null || !(await loadOpenProjectCorporations(supabase, user.id)).has(corporationId)) {
+      throw new Error('no open industry project in this corporation')
+    }
+    await dispatchFreelanceJobs(user.id, corporationId)
+  } else {
+    await dispatchSingleJob(user.id, job, character)
+  }
   revalidatePath('/account/registrations')
 }
 

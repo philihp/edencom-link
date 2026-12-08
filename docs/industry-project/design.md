@@ -193,9 +193,11 @@ Built in stage 3. Job **`corp-freelance-jobs`**
   The workflow's first step reads the open projects and makes one unit of
   work for each corporation (`pullUnits`). A refresh button on the project
   page starts the same workflow for that corporation (coalesced, as every
-  on-demand job is). The job has a column on `/account/registrations` and
-  no refresh button there, and it is not started when a character is
-  added.
+  on-demand job is). The job has a column on `/account/registrations`,
+  with the same refresh button in the cell of a corporation that has an
+  open project of the account (the owner asked for it there, 2026-12-08;
+  `kickable: 'project'`, pure `src/app/jobs/kickable.ts`), and it is not
+  started when a character is added.
 - Per corporation: page the listing from its start (cursor pages of 100,
   ordered by `last_modified`, oldest first; a page shorter than 100 is the
   end). A job row is written only when its listing row changed. The detail
@@ -332,6 +334,18 @@ project is made or reopened. `insert … on conflict (job_id) do nothing`
 makes a race between the two harmless. A finished or expired job is never
 bound by the function; the owner can bind it by hand.
 
+**A job that ended with nothing delivered is taken off** (the owner's rule,
+2026-12-08: "when a freelance job closes and nothing was delivered from
+it, you should just take it off because that was probably just an error by
+the director"). Before it binds, the function deletes the binding of each
+job of the corporation that is not active any more and has no progress,
+bound by the function or by hand. It writes no hold: only an active job is
+bound by the function. As built, "not active" is every state but `Active`
+(closed, expired, deleted), not only `Closed`: a job that expired with
+nothing delivered fills the page in the same way. A job that ended with
+units keeps its binding. Migration `20261208034928` did the same once for
+the bindings that were there.
+
 Rule 2 is what sends a second "Capital Armor Plates" job to the second
 project. Without it, every job of a type goes to the oldest project.
 
@@ -352,7 +366,7 @@ its bindings stay.
 
 Tests: `test/sql/industry_project_autobind.sql` (oldest first, covered
 needs skipped, held and unlinkable jobs skipped, an expired short job
-frees its need, who can read and write a link, the progress history).
+frees its need, a job that ended with nothing loses its link, who can read and write a link, the progress history).
 
 ## 6. Contributions
 

@@ -73,8 +73,9 @@ export const PER_CORPORATION_JOB_NAMES = PER_CORPORATION_JOBS.map(({ job }) => j
 // corp-freelance-jobs is a corporation's job too, but it is not in the list
 // above on purpose: it is pulled only for a corporation with an open industry
 // project (docs/industry-project/design.md section 4), so a character add
-// must not start it. Its one on-demand door is the refresh button of a
-// project page (dispatchFreelanceJobs below).
+// must not start it. Its on-demand door is dispatchFreelanceJobs below: the
+// refresh button of a project page and of the freelance cell of
+// /account/registrations.
 const FREELANCE_JOB = 'corp-freelance-jobs'
 
 // Account-wide batch jobs (they process every registration at once), dispatched
@@ -388,7 +389,8 @@ export const dispatchSingleJob = async (userId: string, job: string, character: 
   )
 }
 
-// The refresh button of an industry project page: pull the freelance jobs of
+// The refresh button of an industry project page, and of the freelance cell
+// of /account/registrations (refreshCell): pull the freelance jobs of
 // the project's corporation now. One task for the corporation, coalesced like
 // every on-demand job (pressed twice inside ten minutes, or while a run is
 // going, starts nothing). The target names the corporation and carries every

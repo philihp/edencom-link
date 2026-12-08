@@ -22,11 +22,12 @@ import { fetchCharacterOverviews, hasNoOptionalScopes } from '../../character/ch
 import { JobSlots } from '../../character/jobSlotBubbles'
 import { freshnessLevel, relativeTime } from '../../freshness'
 import { formatBisk } from '../../isk'
+import { loadOpenProjectCorporations } from '../../industry/project/load'
 import { type Registration, fetchJobsOverview } from '../../jobs/jobsData'
 import { NextRun } from '../../jobs/nextRun'
 import { RunBar } from './runBar'
 import { RefreshPoller } from '../../jobs/poller'
-import { type JobEntry, isOverdue, jobsInSection, nextPullFor, nextRunFor } from '../../jobs/registry'
+import { type JobEntry, cellKickable, isOverdue, jobsInSection, nextPullFor, nextRunFor } from '../../jobs/registry'
 import { type EntityRun, isAbandoned, newestRun } from '../../jobs/rows'
 import { Name } from '../../names'
 import {
@@ -221,6 +222,7 @@ const RegistrationPage = async () => {
     jobs,
     { grantedByRegistration, template },
     cookieStore,
+    projectCorporations,
   ] = await Promise.all([
     fetchCharacterOverviews(supabase),
     hasNoOptionalScopes(supabase, user.id),
@@ -233,6 +235,9 @@ const RegistrationPage = async () => {
       )
     ),
     cookies(),
+    // The corporations with an open industry project of the caller's: only
+    // their freelance cell has a refresh button.
+    loadOpenProjectCorporations(supabase, user.id),
   ])
 
   // Grants that change things in game are drawn only when the viewer asked
@@ -649,7 +654,7 @@ const RegistrationPage = async () => {
                           label={entry.label}
                           entity={entity}
                           grant={columnGrant(entry.scopes, memberGranted, template, entry.grantRule)}
-                          kickable={entry.kickable === 'always'}
+                          kickable={cellKickable(entry.kickable, projectCorporations.has(corporationId))}
                           now={jobs.now}
                           runsAs={{ name: entity.runsAs ?? null, corpmate: entity.runsAsCorpmate === true }}
                         />
