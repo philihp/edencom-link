@@ -1,6 +1,6 @@
 import { formatIskValue } from '../../../isk'
 import industryStyles from '../../industry.module.css'
-import { contributorShare, contributorTotals, type Contributor } from '../contributors'
+import { contributorShare, contributorTotals, corporationText, eveWhoHref, type Contributor } from '../contributors'
 import { formatIskShort, formatPercent, formatUnits } from '../format'
 import styles from '../project.module.css'
 import { thanksMarkText, type ThanksMark } from '../thanks'
@@ -62,6 +62,7 @@ export const ContributorsPanel = ({ contributors, names, hasJobs, namesRead, mar
         <div className={styles.scroll}>
           <div className={`${styles.row} ${styles.rowHead} ${styles.contributorRow}`}>
             <span>pilot</span>
+            <span>corporation</span>
             <span>delivered</span>
             <span className={styles.num}>units</span>
             <span className={styles.num}>value</span>
@@ -70,14 +71,23 @@ export const ContributorsPanel = ({ contributors, names, hasJobs, namesRead, mar
           {contributors.map((c) => (
             <div key={c.characterId} className={`${styles.row} ${styles.contributorRow}`}>
               <span className={styles.component}>
-                <img
-                  className={styles.portrait}
-                  src={`https://images.evetech.net/characters/${c.characterId}/portrait?size=64`}
-                  alt=""
-                  width={28}
-                  height={28}
-                  loading="lazy"
-                />
+                <a
+                  className={styles.portraitLink}
+                  href={eveWhoHref(c.characterId)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={`${c.name} on EVE Who`}
+                  aria-label={`${c.name} on EVE Who`}
+                >
+                  <img
+                    className={styles.portrait}
+                    src={`https://images.evetech.net/characters/${c.characterId}/portrait?size=64`}
+                    alt=""
+                    width={28}
+                    height={28}
+                    loading="lazy"
+                  />
+                </a>
                 <span className={styles.componentName}>{c.name}</span>
                 {c.yours ? <span className={`${styles.tag} ${styles.tagGood}`}>yours</span> : null}
                 {marks?.[c.characterId] ? (
@@ -89,6 +99,23 @@ export const ContributorsPanel = ({ contributors, names, hasJobs, namesRead, mar
                   </span>
                 ) : null}
               </span>
+              {c.corporation == null ? (
+                <span className={industryStyles.faint} title="No pull read the corporation of this pilot yet.">
+                  —
+                </span>
+              ) : (
+                <span className={styles.component}>
+                  <img
+                    className={styles.portraitSmall}
+                    src={`https://images.evetech.net/corporations/${c.corporation.corporationId}/logo?size=32`}
+                    alt=""
+                    width={20}
+                    height={20}
+                    loading="lazy"
+                  />
+                  <span className={styles.componentName}>{corporationText(c.corporation)}</span>
+                </span>
+              )}
               <span className={c.signedUpOnly ? industryStyles.faint : industryStyles.soft}>
                 {c.signedUpOnly
                   ? 'signed up, nothing delivered yet'
@@ -110,6 +137,10 @@ export const ContributorsPanel = ({ contributors, names, hasJobs, namesRead, mar
         <span>
           Every delivery to a linked job counts, with or without a call. A pilot can deliver more than the bar shows:
           the bar stops at the need.
+        </span>
+        <span>
+          The corporation is the one the pilot is in today, read again once a day. A portrait opens the pilot&apos;s
+          page on EVE Who.
         </span>
       </div>
     </section>

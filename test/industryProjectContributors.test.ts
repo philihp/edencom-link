@@ -5,6 +5,8 @@ import test from 'node:test'
 
 import {
   contributorRows,
+  corporationText,
+  eveWhoHref,
   contributorShare,
   contributorTotals,
   type ContributionJob,
@@ -43,6 +45,7 @@ test('one row for each character, over every job, with the value at Jita split',
     {
       characterId: 1,
       name: 'Ada',
+      corporation: null,
       // 30 + 40 / 2 plates, and 2 bays.
       units: 52,
       isk: 50 * 100 + 2 * 1000,
@@ -57,6 +60,7 @@ test('one row for each character, over every job, with the value at Jita split',
     {
       characterId: 2,
       name: 'Bo',
+      corporation: null,
       units: 10,
       isk: 1000,
       reward: 0,
@@ -113,4 +117,37 @@ test('a share is by value, or by units when nothing has a price', () => {
   )
   assert.equal(contributorShare(unpriced[0], contributorTotals(unpriced)), 0.75)
   assert.equal(contributorShare(unpriced[0], { units: 0, isk: 0 }), 0)
+})
+
+test('eveWhoHref: the page of a pilot on EVE Who is its character id', () => {
+  assert.equal(eveWhoHref(90193481), 'https://evewho.com/character/90193481')
+})
+
+test("a contributor row carries the pilot's corporation, or null when no pull read it", () => {
+  const jobs = { j: { typeId: 21017, multiplier: 1 } }
+  const rows = contributorRows(
+    [
+      {
+        jobId: 'j',
+        characterId: 1,
+        name: 'Ada',
+        state: 'Committed',
+        contributed: 3,
+        corporation: { corporationId: 98000001, name: 'Example Corp' },
+      },
+      { jobId: 'j', characterId: 2, name: 'Bo', state: 'Committed', contributed: 1 },
+    ],
+    jobs,
+    {},
+    new Set()
+  )
+  assert.deepEqual(
+    rows.map((r) => [r.name, r.corporation]),
+    [
+      ['Ada', { corporationId: 98000001, name: 'Example Corp' }],
+      ['Bo', null],
+    ]
+  )
+  assert.equal(corporationText({ corporationId: 98000001, name: 'Example Corp' }), 'Example Corp')
+  assert.equal(corporationText({ corporationId: 98000001, name: null }), 'Corporation #98000001')
 })

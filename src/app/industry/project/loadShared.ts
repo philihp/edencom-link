@@ -21,6 +21,7 @@ import {
   loadProgressHistory,
   readAll,
   type Project,
+  withPilotCorporations,
 } from './load'
 import type { ProgressPoint } from './timeline'
 
@@ -77,7 +78,7 @@ export const loadSharedProject = async (project: Project): Promise<SharedProject
   ])
   const jobIds = map((l) => l.job.jobId, linked)
   const [participants, history] = await Promise.all([
-    loadParticipants(service, jobIds),
+    loadParticipants(service, jobIds).then((rows) => withPilotCorporations(service, rows)),
     loadProgressHistory(service, jobIds),
   ])
   return {

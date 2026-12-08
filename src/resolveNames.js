@@ -1,4 +1,4 @@
-import { filter, isNil, map, pick, pipe, prop, propEq, reduce, reject, splitEvery, unnest } from 'ramda'
+import { filter, isNil, map, pick, pipe, prop, propEq, reduce, reject, splitEvery, uniq, unnest } from 'ramda'
 
 import { universeNames } from './esi.js'
 import { sudoSupabase } from './supabase.js'
@@ -89,6 +89,21 @@ export const resolveAllIds = (ids) =>
     Promise.resolve([]),
     splitEvery(BATCH_SIZE, ids)
   )
+
+// Resolve and cache (in universe_name) the names of these ids that the cache
+// does not hold yet. Answers the count of names written. For a job that knows
+// exactly which few ids it needs (the corporations of the pilots of a
+// freelance job), with no table walk.
+export const resolveMissingNames = async (ids) => {
+  const wanted = uniq(filter((id) => Number.isFinite(id) && id > 0, map(Number, ids)))
+  if (wanted.length === 0) return 0
+  const known = await knownIdsAmong(wanted)
+  const resolved = await resolveAllIds(reject((id) => known.has(id), wanted))
+  if (resolved.length === 0) return 0
+  const { error } = await sudoSupabase.from('universe_name').upsert(map(toNameRow, resolved), { onConflict: 'id' })
+  if (error) throw error
+  return resolved.length
+}
 
 // Resolve and cache (in universe_name) the name of every party seen in the corp wallet journal over
 // the last 30 days that we don't already have a name for. The UI reads universe_name to show who paid

@@ -25,6 +25,7 @@ import {
   loadProjectLinks,
   loadRecipes,
   type Project,
+  withPilotCorporations,
 } from '../load'
 import { loadSharedProject } from '../loadShared'
 import { loadOwnStock, loadStockView } from '../loadStock'
@@ -161,7 +162,7 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
   ])
   const linkedJobIds = map((l) => l.job.jobId, links.linked)
   const [participants, history, stock, thanks] = await Promise.all([
-    loadParticipants(supabase, linkedJobIds),
+    loadParticipants(supabase, linkedJobIds).then((rows) => withPilotCorporations(supabase, rows)),
     loadProgressHistory(supabase, linkedJobIds),
     loadStockView(supabase, {
       project,

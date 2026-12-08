@@ -195,6 +195,28 @@ export const changedParticipants = ({ job_id, corporation_id, observedAt }, stor
     map(participantFields(job_id, corporation_id, observedAt), lastById(fetched))
   )
 
+// ── Whose corporation a run asks ESI about ──────────────────────────────────
+
+// A pilot can change corporation, so an affiliation is read again after a day.
+export const AFFILIATION_MAX_AGE_MS = 24 * 60 * 60 * 1000
+
+// The pilots whose corporation is not known or was read more than a day ago.
+// `characterIds` are the participants of a corporation's jobs; `stored` the
+// character_affiliation rows we hold for them; `now` in ms. Each id once.
+export const staleAffiliations = (characterIds, stored, now, maxAgeMs = AFFILIATION_MAX_AGE_MS) => {
+  const readAt = new Map(map((r) => [Number(r.character_id), Date.parse(r.resolved_at)], stored))
+  const fresh = (id) => now - (readAt.get(id) ?? Number.NaN) < maxAgeMs
+  return reject(fresh, uniq(map(Number, characterIds)))
+}
+
+// The character_affiliation rows of one ESI answer. A row with no character
+// or no corporation is dropped.
+export const affiliationRows = (answer, resolvedAt) =>
+  map(
+    (a) => ({ character_id: a.character_id, corporation_id: a.corporation_id, resolved_at: resolvedAt }),
+    filter((a) => a?.character_id != null && a?.corporation_id != null, answer ?? [])
+  )
+
 // ── Which corporations a scheduled run pulls ────────────────────────────────
 
 // One unit of work per corporation that has an open project. `openProjects`
