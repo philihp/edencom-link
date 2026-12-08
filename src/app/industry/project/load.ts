@@ -12,7 +12,7 @@ import { splitPrice } from '../lift'
 import { fetchGrantOverview } from '../../account/registrations/matrixData'
 import { fetchDirectorships } from '../../structure/directors'
 import type { Assumption } from './bill'
-import type { Participant } from './contributors'
+import type { Participant, PilotCorporation } from './contributors'
 import {
   CORP_FREELANCE_SCOPE,
   corporationAccess,
@@ -491,6 +491,44 @@ type ParticipantRow = {
   contributed: number | string
 }
 
+type AffiliationRow = { character_id: number | string; corporation_id: number | string }
+
+// The corporation each of these pilots is in (character_affiliation, which
+// the freelance pull keeps for the pilots of a corporation's jobs), with its
+// name. A pilot that no pull read yet is absent.
+const loadPilotCorporations = async (
+  supabase: SupabaseClient,
+  characterIds: readonly number[]
+): Promise<Record<number, PilotCorporation>> => {
+  const pages = await Promise.all(
+    map(
+      async (ids) =>
+        (
+          await supabase
+            .from('character_affiliation')
+            .select('character_id, corporation_id')
+            .in('character_id', ids)
+            .returns<AffiliationRow[]>()
+        ).data ?? [],
+      chunksOf(IN_CHUNK, uniq(characterIds))
+    )
+  )
+  const affiliations = chain((page: AffiliationRow[]) => page, pages)
+  const names = await corporationNames(
+    supabase,
+    map((a) => Number(a.corporation_id), affiliations)
+  )
+  return Object.fromEntries(
+    map(
+      (a): [number, PilotCorporation] => [
+        Number(a.character_id),
+        { corporationId: Number(a.corporation_id), name: names[Number(a.corporation_id)] ?? null },
+      ],
+      affiliations
+    )
+  )
+}
+
 // Who signed up for these jobs and what each delivered. Empty for jobs that
 // only the public listing read: it gives no names.
 export const loadParticipants = async (supabase: SupabaseClient, jobIds: readonly string[]): Promise<Participant[]> => {
@@ -520,6 +558,20 @@ export const loadParticipants = async (supabase: SupabaseClient, jobIds: readonl
     }),
     chain((page: ParticipantRow[]) => page, rows)
   )
+}
+
+// The same rows, each with the corporation the pilot is in: what the
+// contributors list of a project page shows. The thank-you mail reads the
+// plain rows, so a pull pays for no read it does not use.
+export const withPilotCorporations = async (
+  supabase: SupabaseClient,
+  participants: readonly Participant[]
+): Promise<Participant[]> => {
+  const corporations = await loadPilotCorporations(
+    supabase,
+    map((p) => p.characterId, participants)
+  )
+  return map((p): Participant => ({ ...p, corporation: corporations[p.characterId] ?? null }), participants)
 }
 
 type ProgressRow = { job_id: string; modified_at: string; progress_current: number | string }

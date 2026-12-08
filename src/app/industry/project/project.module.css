@@ -377,8 +377,8 @@
 }
 
 .contributorRow {
-  grid-template-columns: minmax(220px, 1.2fr) minmax(260px, 2fr) 80px 110px 70px;
-  min-width: 820px;
+  grid-template-columns: minmax(220px, 1.2fr) minmax(180px, 1fr) minmax(240px, 1.8fr) 80px 110px 70px;
+  min-width: 980px;
 }
 
 .portrait {
@@ -387,6 +387,19 @@
   height: 28px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
+}
+
+/* The portrait of a contributor is a link to the pilot's page on EVE Who. A
+   clickable thing takes the accent, here as the border of the portrait. */
+.portraitLink {
+  flex: 0 0 auto;
+  display: inline-flex;
+  border-radius: var(--radius-sm);
+}
+
+.portraitLink:hover .portrait,
+.portraitLink:focus-visible .portrait {
+  border-color: var(--accent);
 }
 
 /* The name column gives way on a narrow screen, so the two numbers stay. */

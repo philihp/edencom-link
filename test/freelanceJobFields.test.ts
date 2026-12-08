@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  affiliationRows,
   changedParticipants,
   countOf,
   deliveryOf,
@@ -22,6 +23,7 @@ import {
   planFetches,
   pullUnits,
   sameMoment,
+  staleAffiliations,
 } from '../src/jobs/freelanceJobFields.js'
 
 const SEEN_AT = '2026-12-01T07:00:00.000Z'
@@ -379,4 +381,27 @@ test('a corporation with no open project is never pulled', () => {
 test('a corporation id that arrives as text still finds its characters', () => {
   const units = pullUnits([{ corporation_id: '98000001', user_id: 'owner' }], new Map([[98000001, ['reg-a']]]))
   assert.deepEqual(units, [{ corporationId: 98000001, userId: 'owner', registrationIds: ['reg-a'] }])
+})
+
+// ── Whose corporation a run asks ESI about ──────────────────────────────────
+
+test('a pilot with no affiliation row, or one a day old, is asked about; a fresh one is not', () => {
+  const now = Date.parse('2026-12-08T04:30:00.000Z')
+  const stored = [
+    { character_id: 11, corporation_id: 500, resolved_at: '2026-12-08T03:00:00.000Z' },
+    { character_id: '12', corporation_id: 500, resolved_at: '2026-12-07T04:29:00.000Z' },
+  ]
+  // 11 is fresh, 12 is a day old, 13 is not known. An id listed twice is asked once.
+  assert.deepEqual(staleAffiliations([11, 12, '13', 13], stored, now), [12, 13])
+  assert.deepEqual(staleAffiliations([], stored, now), [])
+  // A row with a date that does not parse is read again.
+  assert.deepEqual(staleAffiliations([14], [{ character_id: 14, corporation_id: 1, resolved_at: null }], now), [14])
+})
+
+test('an affiliation answer becomes rows; an entry with no corporation is dropped', () => {
+  assert.deepEqual(
+    affiliationRows([{ character_id: 11, corporation_id: 500, alliance_id: 9 }, { character_id: 12 }, null], SEEN_AT),
+    [{ character_id: 11, corporation_id: 500, resolved_at: SEEN_AT }]
+  )
+  assert.deepEqual(affiliationRows(undefined, SEEN_AT), [])
 })

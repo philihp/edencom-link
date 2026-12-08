@@ -10,9 +10,27 @@ import { ascend, descend, filter, groupBy, map, sortWith, sum, values } from 'ra
 
 import { unitsOf } from './freelance.ts'
 
+// The page of a pilot on EVE Who, a public directory of characters: the
+// portrait of a contributor links to it (the owner's rule, 2026-12-08).
+export const eveWhoHref = (characterId: number): string => `https://evewho.com/character/${characterId}`
+
+// The corporation a pilot is in today, as the last pull read it. `name` is
+// null while the name cache has not learned it.
+export type PilotCorporation = { corporationId: number; name: string | null }
+
+export const corporationText = (c: PilotCorporation): string => c.name ?? `Corporation #${c.corporationId}`
+
 // One row of corp_freelance_job_participant: `contributed` is in the job's
-// progress units.
-export type Participant = { jobId: string; characterId: number; name: string; state: string; contributed: number }
+// progress units. `corporation` is the pilot's own corporation (not the one
+// of the job), absent or null while no pull read it.
+export type Participant = {
+  jobId: string
+  characterId: number
+  name: string
+  state: string
+  contributed: number
+  corporation?: PilotCorporation | null
+}
 
 // A linked job: the need it fills, how much progress one unit counts, and the
 // ISK that the job pays for one point of progress (absent or null: not known,
@@ -26,6 +44,8 @@ export type ContributorLine = { typeId: number; units: number; reward: number }
 export type Contributor = {
   characterId: number
   name: string
+  // The pilot's corporation today, or null when it is not known.
+  corporation: PilotCorporation | null
   // Units delivered, over every component.
   units: number
   // Their value at Jita split. A type with no price adds nothing.
@@ -93,6 +113,7 @@ export const contributorRows = (
         return {
           characterId: rows[0].characterId,
           name: rows[0].name,
+          corporation: rows[0].corporation ?? null,
           units,
           isk: sum(map((l) => l.units * (prices[l.typeId] ?? 0), lines)),
           reward: sum(map((l) => l.reward, lines)),

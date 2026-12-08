@@ -29,17 +29,20 @@
 
 import { randomInt } from 'node:crypto'
 
-import { filter, forEach, indexBy, map, prop, reduce, splitEvery } from 'ramda'
+import { filter, forEach, indexBy, map, prop, reduce, splitEvery, uniq, unnest } from 'ramda'
 
 import {
+  characterAffiliations,
   corpFreelanceJobParticipants,
   corpFreelanceJobs,
   FREELANCE_PAGE_LIMIT,
   freelanceJob,
   publicFreelanceJobs,
 } from '../esi.js'
+import { resolveMissingNames } from '../resolveNames.js'
 import { groupRegistrationIdsByCorporation, recordHeartbeat, sudoSupabase } from '../supabase.js'
 import {
+  affiliationRows,
   changedParticipants,
   detailFields,
   lastById,
@@ -50,6 +53,7 @@ import {
   nextCursor,
   planFetches,
   pullUnits,
+  staleAffiliations,
 } from './freelanceJobFields.js'
 import { cli, forEachCorporation, forEachSequential } from './lib.js'
 import { recordProjectStock } from './projectStock.js'
@@ -79,6 +83,10 @@ const MAX_PUBLIC_PAGES = 100
 const MAX_DETAIL_FETCHES = 100
 const UPSERT_CHUNK = 500
 const READ_PAGE = 1000
+// Ids in one `in` filter, and characters in one affiliation call (ESI takes
+// 1000).
+const IN_CHUNK = 200
+const AFFILIATION_BATCH = 1000
 
 // Drain a cursor listing from its start: `fetchPage(after)` answers one page,
 // `pick` takes the rows out of it. Tail-recursive, one page per step. Answers
@@ -230,6 +238,78 @@ const syncParticipants = ({ access_token, corporation_id, storedById, listed, bu
     planFetches(needsParticipants, storedById, listed, listed.length)
   ).then(prop('counts'))
 
+const participantCharacterIds = async (corporation_id) =>
+  uniq(
+    map(
+      (row) => Number(row.character_id),
+      await readAll((from, to) =>
+        sudoSupabase
+          .from('corp_freelance_job_participant')
+          .select('character_id')
+          .eq('corporation_id', corporation_id)
+          .order('job_id')
+          .order('character_id')
+          .range(from, to)
+      )
+    )
+  )
+
+const storedAffiliations = async (characterIds) =>
+  unnest(
+    await Promise.all(
+      map(
+        async (chunk) => {
+          const { data, error } = await sudoSupabase
+            .from('character_affiliation')
+            .select('character_id, corporation_id, resolved_at')
+            .in('character_id', chunk)
+          if (error) throw error
+          return data ?? []
+        },
+        splitEvery(IN_CHUNK, characterIds)
+      )
+    )
+  )
+
+// One batch after the other; a batch that ESI refuses adds nothing, and the
+// next run asks again.
+const fetchAffiliations = (characterIds, ctx) =>
+  reduce(
+    (soFar, batch) =>
+      soFar.then(async (acc) => {
+        try {
+          return [...acc, ...(await characterAffiliations(batch))]
+        } catch (e) {
+          console.warn(`[${TAG}] ${ctx}: affiliations of ${batch.length} pilot(s) FAILED message=${e?.message}`)
+          return acc
+        }
+      }),
+    Promise.resolve([]),
+    splitEvery(AFFILIATION_BATCH, characterIds)
+  )
+
+// The corporation of each pilot of the corporation's jobs, for the
+// contributors of a project (the owner's rule, 2026-12-08). The participants
+// answer names the pilot and no corporation, so the public affiliation route
+// gives it: only for a pilot whose row is absent or a day old, so most runs
+// make no call. Then the names of those corporations that the name cache
+// does not hold. Best-effort: a pull that stored its jobs is a good pull.
+const recordAffiliations = async (corporation_id, ctx) => {
+  try {
+    const characterIds = await participantCharacterIds(corporation_id)
+    if (characterIds.length === 0) return
+    const stored = await storedAffiliations(characterIds)
+    const stale = staleAffiliations(characterIds, stored, Date.now())
+    const rows = affiliationRows(await fetchAffiliations(stale, ctx), new Date().toISOString())
+    await upsertChunks('character_affiliation', 'character_id', rows)
+    const named = await resolveMissingNames(map(prop('corporation_id'), [...stored, ...rows]))
+    if (rows.length > 0 || named > 0)
+      console.log(`[${TAG}] ${ctx}: ${rows.length} pilot affiliation(s) read, ${named} corporation name(s) learned`)
+  } catch (e) {
+    console.error(`[${TAG}] ${ctx}: pilot affiliations FAILED message=${e?.message}`)
+  }
+}
+
 // Link the corporation's new jobs to its open projects (industry_project_
 // autobind, design section 5). Best-effort: a pull that stored its jobs is a
 // good pull, and the next one tries the links again. Then the delivered
@@ -272,6 +352,7 @@ const pullAsManager = async ({ access_token, corporation_id, ctx }) => {
       `${participants.waiting} jobs wait for the next run, ${participants.failed} failed`
   )
   await autobind(corporation_id, ctx)
+  await recordAffiliations(corporation_id, ctx)
 }
 
 // One corporation, with no token: its public jobs and their details.

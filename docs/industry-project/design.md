@@ -400,6 +400,19 @@ pull, so it needs nothing from the contributor.
 - Everyone who can open the project sees the whole list **(Q 8)**.
 - Each row shows the character's portrait (addition 13). The participants
   list gives the character id, so an outside player has a portrait too.
+  The portrait is a link to the pilot's page on EVE Who
+  (`https://evewho.com/character/{id}`, in a new tab, with no referrer; the
+  owner's rule, 2026-12-08).
+- Each row shows the pilot's **corporation** (the owner's rule, 2026-12-08):
+  the one the pilot is in today, not the one at the delivery. The
+  participants answer of ESI names no corporation, so after the participants
+  the freelance pull asks the public affiliation route
+  (`POST /characters/affiliation/`) for the pilots of the corporation's jobs
+  whose `character_affiliation` row is absent or a day old, and learns the
+  names of those corporations in `universe_name`. Best-effort; most runs make
+  no call. Pure rules `staleAffiliations` / `affiliationRows`
+  (`src/jobs/freelanceJobFields.js`, tested). The page joins the rows in
+  `withPilotCorporations` (`load.ts`); a pilot that no pull read shows "—".
 
 ### Overall progress
 
