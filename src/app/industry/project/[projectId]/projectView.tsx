@@ -9,13 +9,13 @@ import industryStyles from '../../industry.module.css'
 import { ASSUMPTION_LABEL, formatReduction, structureReduction } from '../bill'
 import { contributorRows, type Participant } from '../contributors'
 import { formatDay, formatIskShort, formatPercent, formatUnits, unpricedNote } from '../format'
-import { deliveredByType, deliveredUnits, isActive, targetUnits, type LinkedJob } from '../freelance'
+import { deliveredByType, deliveredUnits, isActive, remainingRewardOf, targetUnits, type LinkedJob } from '../freelance'
 import type { Project } from '../load'
 import type { StockView } from '../loadStock'
 import type { ThanksView } from '../loadThanks'
 import { billMaterialCost, COMPONENT_ME, materialCost, materialsHint, type NeedCost, type Recipe } from '../materials'
 import { billValue, costToBuy, needParts, overallProgress, share, type NeedCounts } from '../progress'
-import { ProgressBar, ProgressLegend } from '../progressBar'
+import { barLabel, ProgressBar, ProgressLegend } from '../progressBar'
 import styles from '../project.module.css'
 import { revokeProjectShare, saveProjectShare } from '../shareActions'
 import { inHand } from '../stock'
@@ -35,8 +35,11 @@ import { ValueTimelineChart } from './valueTimelineChart'
 // viewer is: the owner, or a visitor of a shared project (design section 8),
 // who gets no control, no stock panel and no list of the other jobs. Stage 5 of the design: the freelance jobs that the project holds
 // fill its needs, and so does the stock that the project holds (in hand is the
-// larger of the two). Each component shows the cost of its raw materials
-// beside its Jita split (the owner's rule, 2026-12-07). Nothing is in build
+// larger of the two). Each component shows its build cost: the cost of its
+// raw materials for one unit (the owner's rule, 2026-12-07). The freelance
+// jobs of a component are folded under its row until the row is opened, and
+// the row shows the need, the build cost, the progress and the reward that
+// its jobs have left (the owner's rule, 2026-12-08). Nothing is in build
 // and nothing is called yet; those parts of the bars come with the later
 // stages.
 
@@ -86,6 +89,21 @@ const SHARE_HINT =
   'each delivered. They do not see your stock or where it is. A project is public from the start; the link of the ' +
   'page is the link to give to a pilot.'
 
+const jobCount = (n: number): string => (n === 0 ? 'no job' : n === 1 ? '1 job' : `${formatUnits(n)} jobs`)
+
+// The mark of a component row that opens: it points up while the jobs are
+// folded and down while they show (the style turns it).
+const Caret = () => (
+  <svg className={styles.caret} viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+    <path d="M2.5 7.75 6 4.25l3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+  </svg>
+)
+
+const remainingHint = (jobs: readonly LinkedJob[]): string =>
+  jobs.length === 0
+    ? 'No freelance job is linked to this component.'
+    : 'The reward ISK that pilots can still earn from the active freelance jobs of this component.'
+
 const jobProgress = (l: LinkedJob): string => {
   const target = targetUnits(l.job)
   return target == null
@@ -124,13 +142,15 @@ export const ProjectView = ({
       price: prices[need.typeId] ?? null,
     }
     const recipe = need.buildable ? recipes[need.typeId] : undefined
+    const jobs = jobsByType[String(need.typeId)] ?? []
     return {
       need,
       counts,
       materials: recipe ? materialCost(recipe, need.quantity, prices, project.assumption) : null,
       parts: needParts(counts),
       name: names[need.typeId] ?? `#${need.typeId}`,
-      jobs: jobsByType[String(need.typeId)] ?? [],
+      jobs,
+      remaining: remainingRewardOf(jobs),
     }
   }, project.needs)
   const counts = map((r) => r.counts, rows)
@@ -296,7 +316,7 @@ export const ProjectView = ({
           </div>
         </div>
         <div className={styles.stat}>
-          <div className={styles.statKey}>raw materials</div>
+          <div className={styles.statKey}>build cost</div>
           <div className={styles.statValue}>{formatIskShort(fromMaterials.isk)}</div>
           <div className={styles.statNote}>
             {unpricedNote(fromMaterials.unpriced) ?? `to build every component, at ME ${COMPONENT_ME}`}
@@ -334,34 +354,30 @@ export const ProjectView = ({
       <section className={industryStyles.panel}>
         <div className={industryStyles.panelHead}>
           <span className={industryStyles.panelTitle}>components</span>
-          <span>
-            the stored bill of one run, with the freelance jobs that fill it; prices are today&apos;s Jita split
-          </span>
+          <span>the stored bill of one run; open a component to see the freelance jobs that fill it</span>
         </div>
         <div className={styles.scroll}>
           <div className={`${styles.row} ${styles.rowHead} ${styles.needRow}`}>
-            <span>component</span>
+            <span className={styles.component}>
+              <span className={styles.caretSlot} />
+              component
+            </span>
             <span className={styles.num}>need</span>
-            <span className={styles.num}>jita split</span>
-            <span className={styles.num}>raw materials</span>
+            <span className={styles.num}>build cost</span>
             <span>progress</span>
-            <span className={styles.num}>delivered</span>
-            <span className={styles.num}>open</span>
-            <span className={styles.num}>to buy</span>
+            <span className={styles.num}>remaining</span>
           </div>
-          {rows.map(({ need, counts: c, materials, parts, name, jobs }) => (
-            <div key={need.typeId} className={styles.needGroup}>
+          {rows.map(({ need, materials, parts, name, jobs, remaining }) => {
+            const needRow = (
               <div className={`${styles.row} ${styles.needRow}`}>
                 <span className={styles.component}>
+                  <span className={styles.caretSlot}>{jobs.length === 0 ? null : <Caret />}</span>
                   <TypeIcon id={need.typeId} size={24} />
                   <span className={styles.componentName}>{name}</span>
                   {need.buildable ? null : <span className={styles.tag}>bought, not built</span>}
-                  {jobs.length === 0 ? <span className={styles.tag}>no job</span> : null}
+                  <span className={styles.tag}>{jobCount(jobs.length)}</span>
                 </span>
                 <span className={styles.num}>{formatUnits(need.quantity)}</span>
-                <span className={styles.num}>
-                  {c.price == null ? <span className={industryStyles.faint}>no price</span> : formatIskValue(c.price)}
-                </span>
                 <span className={styles.num} title={materials ? materialsHint(materials, names) : undefined}>
                   {materials == null ? (
                     <span className={industryStyles.faint}>—</span>
@@ -371,51 +387,62 @@ export const ProjectView = ({
                     `${materials.unpriced > 0 ? '≥ ' : ''}${formatIskValue(materials.each)}`
                   )}
                 </span>
-                <span>
+                <span className={styles.progressCell} title={barLabel(parts)}>
                   <ProgressBar parts={parts} />
+                  <span className={`${styles.num} ${styles.progressCount}`}>{formatUnits(parts.delivered)}</span>
                 </span>
-                <span className={styles.num}>{formatUnits(parts.delivered)}</span>
-                <span className={styles.num}>{formatUnits(parts.open)}</span>
-                <span className={styles.num}>
-                  {c.price == null ? (
-                    <span className={industryStyles.faint}>—</span>
-                  ) : (
-                    formatIskShort((parts.open + parts.called) * c.price)
-                  )}
+                <span className={styles.num} title={remainingHint(jobs)}>
+                  {jobs.length === 0 ? <span className={industryStyles.faint}>—</span> : formatIskValue(remaining)}
                 </span>
               </div>
-              {jobs.map((l) => (
-                <div key={l.job.jobId} className={`${styles.row} ${styles.linkedRow}`}>
-                  <span className={styles.linkedName}>
-                    <span className={industryStyles.faint}>freelance job</span>
-                    <span className={styles.componentName}>{l.job.name}</span>
-                    {l.source === 'manual' ? <span className={styles.tag}>linked by hand</span> : null}
-                    {isActive(l.job) ? null : <span className={styles.tag}>{l.job.state.toLowerCase()}</span>}
-                  </span>
-                  <span className={styles.num}>{jobProgress(l)}</span>
-                  <span className={styles.num}>
-                    {l.job.rewardPerContribution == null ? (
-                      <span className={industryStyles.faint}>—</span>
-                    ) : (
-                      `${formatIskValue(l.job.rewardPerContribution)} per unit`
-                    )}
-                  </span>
-                  <span className={styles.linkedAction}>
-                    {isOwner ? <LinkButton projectId={project.id} jobId={l.job.jobId} verb="unlink" /> : null}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ))}
+            )
+            // A component with no job has nothing to open, so it is a plain
+            // row. The jobs of the others are folded until the row is opened.
+            return jobs.length === 0 ? (
+              <div key={need.typeId} className={styles.needGroup}>
+                {needRow}
+              </div>
+            ) : (
+              <details key={need.typeId} className={styles.needGroup}>
+                <summary className={styles.needSummary}>{needRow}</summary>
+                {jobs.map((l) => (
+                  <div key={l.job.jobId} className={`${styles.row} ${styles.linkedRow}`}>
+                    <span className={styles.linkedName}>
+                      <span className={industryStyles.faint}>freelance job</span>
+                      <span className={styles.componentName}>{l.job.name}</span>
+                      {l.source === 'manual' ? <span className={styles.tag}>linked by hand</span> : null}
+                      {isActive(l.job) ? null : <span className={styles.tag}>{l.job.state.toLowerCase()}</span>}
+                    </span>
+                    <span className={styles.num}>{jobProgress(l)}</span>
+                    <span className={styles.num}>
+                      {l.job.rewardPerContribution == null ? (
+                        <span className={industryStyles.faint}>—</span>
+                      ) : (
+                        `${formatIskValue(l.job.rewardPerContribution)} per unit`
+                      )}
+                    </span>
+                    <span className={styles.linkedAction}>
+                      {isOwner ? <LinkButton projectId={project.id} jobId={l.job.jobId} verb="unlink" /> : null}
+                    </span>
+                  </div>
+                ))}
+              </details>
+            )
+          })}
         </div>
         <div className={industryStyles.panelFoot}>
           <span>
-            Delivered counts what the linked freelance jobs took in, or the stock that the project holds when that is
-            more; never more than the need. Builds in progress and calls come in the next stages.
+            Progress counts what the linked freelance jobs took in, or the stock that the project holds when that is
+            more; never more than the need. The number beside the bar is the units in hand. Builds in progress and calls
+            come in the next stages.
           </span>
           <span>
-            Raw materials: what the inputs of the component&apos;s blueprint cost for one unit, at today&apos;s Jita
-            split, with a blueprint at ME {COMPONENT_ME} in {ASSUMPTION_LABEL}. No job fee. A guide for the reward of a
+            Remaining: the reward ISK that pilots can still earn from the active freelance jobs of the component, as EVE
+            reports it.
+          </span>
+          <span>
+            Build cost: what the inputs of the component&apos;s blueprint cost for one unit, at today&apos;s Jita split,
+            with a blueprint at ME {COMPONENT_ME} in {ASSUMPTION_LABEL}. No job fee. A guide for the reward of a
             freelance job; point at a price to see the inputs.
           </span>
         </div>

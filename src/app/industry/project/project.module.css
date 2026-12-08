@@ -264,27 +264,90 @@
   padding-bottom: 7px;
 }
 
+/* A header is in the face of the other headers, also above a column of
+   numbers: only the values of that column take the fixed-width face. The
+   header keeps the alignment of its column. */
+.rowHead .num {
+  font-family: inherit;
+  font-size: inherit;
+}
+
 .needRow {
-  grid-template-columns: minmax(240px, 1.6fr) 72px 110px 110px minmax(160px, 1.2fr) 76px 72px 110px;
-  min-width: 1030px;
+  grid-template-columns: minmax(280px, 1.6fr) 64px 130px minmax(200px, 1.4fr) 140px;
+  min-width: 860px;
 }
 
 /* A need and the freelance jobs that fill it. Inside a group every row keeps
-   its line; only the last row of the last group has none. */
+   its line; only the last row in view of the last group has none. */
 .needGroup .row:last-child {
   border-bottom: 1px solid var(--line-soft);
 }
 
-.needGroup:last-child .row:last-child {
+.needGroup:last-child > .row:last-child,
+.needGroup:last-child:not([open]) > summary > .row {
   border-bottom: 0;
 }
 
+/* The row of a component that has jobs opens and folds them (a `details`
+   element; the row is its `summary`, with the marker of the browser off). */
+.needSummary {
+  display: block;
+  list-style: none;
+  cursor: pointer;
+}
+
+.needSummary::-webkit-details-marker {
+  display: none;
+}
+
+.needSummary:hover .caret,
+.needSummary:focus-visible .caret {
+  color: var(--ink);
+}
+
+.caretSlot {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+}
+
+/* Up while the jobs are folded, down while they show. */
+.caret {
+  color: var(--ink-soft);
+  transition: transform 0.12s ease;
+}
+
+.needGroup[open] .caret {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .caret {
+    transition: none;
+  }
+}
+
+.progressCell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.progressCount {
+  flex: 0 0 auto;
+  min-width: 3ch;
+}
+
 .linkedRow {
-  grid-template-columns: minmax(240px, 1fr) 170px 170px 96px;
-  min-width: 980px;
+  grid-template-columns: minmax(240px, 1fr) 150px 190px 96px;
+  min-width: 860px;
   padding-top: 5px;
   padding-bottom: 5px;
-  padding-left: 46px;
+  padding-left: 66px;
   font-size: 12px;
   background: var(--paper);
 }

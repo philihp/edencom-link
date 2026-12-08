@@ -26,6 +26,9 @@ export type FreelanceJob = {
   progressDesired: number
   submissionMultiplier: number | null
   rewardPerContribution: number | null
+  // The ISK of the reward that no pilot earned yet, as EVE reports it; null
+  // for a job read before the extract stored it.
+  rewardRemaining: number | null
   expiresAt: string | null
   lastModified: string
 }
@@ -195,10 +198,27 @@ const NO_TARGET = Number.MAX_SAFE_INTEGER
 export const targetUnits = (job: FreelanceJob): number | null =>
   job.progressDesired >= NO_TARGET ? null : unitsOf(job.progressDesired, job.submissionMultiplier)
 
+// The reward ISK that a pilot can still earn from a job. A job that is not
+// active pays nothing more. EVE's own figure where the job has one; else the
+// units not yet delivered at the reward for one unit, and 0 when that is not
+// known either.
+export const remainingReward = (job: FreelanceJob): number => {
+  if (!isActive(job)) return 0
+  if (job.rewardRemaining != null) return job.rewardRemaining
+  const target = targetUnits(job)
+  return target == null || job.rewardPerContribution == null
+    ? 0
+    : Math.max(0, target - deliveredUnits(job)) * job.rewardPerContribution
+}
+
 // A job that a project holds, with the need it fills.
 export type LinkedJob = { typeId: number; source: 'auto' | 'manual'; job: FreelanceJob }
 
 // The units delivered to each need: the sum over its jobs (design section 6).
+// The reward ISK still open over the jobs of one need.
+export const remainingRewardOf = (linked: readonly LinkedJob[]): number =>
+  reduce((sum: number, l: LinkedJob) => sum + remainingReward(l.job), 0, linked)
+
 export const deliveredByType = (linked: readonly LinkedJob[]): Record<number, number> =>
   reduce(
     (acc: Record<number, number>, l: LinkedJob) => ({

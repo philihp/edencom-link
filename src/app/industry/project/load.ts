@@ -241,13 +241,14 @@ type FreelanceRow = {
   progress_desired: number | string
   submission_multiplier: number | string | null
   reward_per_contribution: number | string | null
+  reward_remaining: number | string | null
   expires_at: string | null
   last_modified: string
 }
 
 const FREELANCE_COLUMNS =
   'job_id, name, state, method, item_type_ids, item_group_ids, office_location_ids, progress_current, ' +
-  'progress_desired, submission_multiplier, reward_per_contribution, expires_at, last_modified'
+  'progress_desired, submission_multiplier, reward_per_contribution, reward_remaining, expires_at, last_modified'
 
 const numbers = (ids: Array<number | string> | null): number[] => map(Number, ids ?? [])
 
@@ -263,6 +264,7 @@ const toFreelanceJob = (r: FreelanceRow): FreelanceJob => ({
   progressDesired: Number(r.progress_desired),
   submissionMultiplier: toNumber(r.submission_multiplier),
   rewardPerContribution: toNumber(r.reward_per_contribution),
+  rewardRemaining: toNumber(r.reward_remaining),
   expiresAt: r.expires_at,
   lastModified: r.last_modified,
 })
