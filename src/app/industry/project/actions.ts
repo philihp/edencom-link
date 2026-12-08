@@ -1,6 +1,6 @@
 'use server'
 
-import { revalidatePath } from 'next/cache'
+import { revalidatePath, updateTag } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { map } from 'ramda'
 import { match } from 'ts-pattern'
@@ -16,6 +16,7 @@ import { oneTypeOf } from './freelance'
 import { isJobId, isProjectId, loadAltcorps, loadCorporationJob, loadOwnCharacters, loadOwnProject } from './load'
 import { thankContributors } from './sendThanks'
 import { parseQuantity } from './stock'
+import { visitorCopyTag } from './visitorCopy'
 
 // Every write is on the cookie session; RLS pins each row to the caller, and
 // the user_id filters below are belt and braces.
@@ -28,6 +29,14 @@ const requireUser = async () => {
 
 const LIST = '/industry/project'
 const pageOf = (id: string): string => `${LIST}/${id}`
+
+// After a write to a project: drop the stored copy that visitors get
+// (visitorCopy.ts), and draw the page again. The owner's page, which comes
+// next, makes the copy again from what was written.
+const changed = (id: string): void => {
+  updateTag(visitorCopyTag(id))
+  revalidatePath(pageOf(id))
+}
 
 export type ActionResult = { ok?: string; error?: string }
 
@@ -178,7 +187,7 @@ export const renameProject = async (id: string, formData: FormData): Promise<Act
     .eq('user_id', userId)
   if (error) return { error: writeError(error) }
   revalidatePath(LIST)
-  revalidatePath(pageOf(id))
+  changed(id)
   return { ok: 'Renamed.' }
 }
 
@@ -202,7 +211,7 @@ export const setProjectStatus = async (id: string, status: 'open' | 'done'): Pro
   // covers yet are thanked now.
   if (status === 'done') await thank(corporationId)
   revalidatePath(LIST)
-  revalidatePath(pageOf(id))
+  changed(id)
   return { ok: status === 'done' ? 'Closed.' : 'Open again.' }
 }
 
@@ -220,7 +229,7 @@ export const setThankContributors = async (id: string, on: boolean): Promise<Act
     .maybeSingle<{ corporation_id: number | string | null }>()
   if (error) return { error: writeError(error) }
   if (on) await thank(data?.corporation_id == null ? null : Number(data.corporation_id))
-  revalidatePath(pageOf(id))
+  changed(id)
   return { ok: on ? 'Thank-you mail is on.' : 'Thank-you mail is off.' }
 }
 
@@ -230,6 +239,7 @@ export const deleteProject = async (id: string): Promise<ActionResult> => {
   const { supabase, userId } = await requireUser()
   const { error } = await supabase.from('industry_project').delete().eq('id', id).eq('user_id', userId)
   if (error) return { error: error.message }
+  updateTag(visitorCopyTag(id))
   revalidatePath(LIST)
   redirect(LIST)
 }
@@ -246,7 +256,7 @@ export const refreshFreelanceJobs = async (id: string): Promise<ActionResult> =>
   if (project.corporationId == null) return { error: 'This project has no corporation to read freelance jobs from.' }
   if (project.status !== 'open') return { error: 'Open the project again to read its freelance jobs.' }
   const outcome = await dispatchFreelanceJobs(userId, project.corporationId)
-  revalidatePath(pageOf(id))
+  changed(id)
   return match(outcome)
     .with('started', (): ActionResult => ({ ok: 'Reading the freelance jobs now. Load the page again in a minute.' }))
     .with('covered', (): ActionResult => ({ ok: 'A pull ran in the last ten minutes, or is running now.' }))
@@ -297,7 +307,7 @@ export const linkJob = async (projectId: string, jobId: string): Promise<ActionR
   if (holdError) console.error(`[industry project] hold not removed: ${holdError.message}`)
   await reconcileStock(project.corporationId)
   revalidatePath(LIST)
-  revalidatePath(pageOf(projectId))
+  changed(projectId)
   return { ok: 'Linked.' }
 }
 
@@ -321,7 +331,7 @@ export const unlinkJob = async (projectId: string, jobId: string): Promise<Actio
   if (error) return { error: error.message }
   await reconcileStock(project.corporationId)
   revalidatePath(LIST)
-  revalidatePath(pageOf(projectId))
+  changed(projectId)
   return { ok: 'Taken off.' }
 }
 
@@ -357,7 +367,7 @@ export const allocateStock = async (projectId: string, itemId: number, formData?
   })
   if (error) return { error: stockError(error) }
   revalidatePath(LIST)
-  revalidatePath(pageOf(projectId))
+  changed(projectId)
   return Number(data) > 0 ? { ok: 'Allocated.' } : { error: 'This stack has no free unit now.' }
 }
 
@@ -377,7 +387,7 @@ export const releaseStock = async (projectId: string, stockId: string): Promise<
     .eq('source', 'manual')
   if (error) return { error: error.message }
   revalidatePath(LIST)
-  revalidatePath(pageOf(projectId))
+  changed(projectId)
   return { ok: 'Released.' }
 }
 
@@ -394,8 +404,8 @@ export const moveStock = async (projectId: string, stockId: string, toProjectId:
   })
   if (error) return { error: stockError(error) }
   revalidatePath(LIST)
-  revalidatePath(pageOf(projectId))
-  revalidatePath(pageOf(toProjectId))
+  changed(projectId)
+  changed(toProjectId)
   return { ok: 'Moved.' }
 }
 
@@ -413,7 +423,7 @@ export const refreshStock = async (projectId: string): Promise<ActionResult> => 
   const member = characters.find((c) => c.corporationId === project.corporationId)
   if (!member) return { error: 'None of your characters is in the corporation of this project now.' }
   await dispatchSingleJob(userId, 'corp-assets', { id: member.registrationId, name: member.name })
-  revalidatePath(pageOf(projectId))
+  changed(projectId)
   return {
     ok: 'Reading the assets now, unless a pull ran in the last ten minutes. Load the page again in a few minutes.',
   }

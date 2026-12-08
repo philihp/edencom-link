@@ -32,16 +32,23 @@ export type OpenedProject = {
 
 const SHARE_COLUMNS = 'id, corporation_ids, alliance_ids, secret'
 
-const readProject = cache((projectId: string) => loadProjectWithOwner(createServiceClient(), projectId))
+// The two reads with no request cache, for the stored copy (visitorCopy.ts):
+// its builder must see each of its reads fail or not, so it shares no read
+// with the page.
+export const fetchProject = (projectId: string) => loadProjectWithOwner(createServiceClient(), projectId)
 
-const readShareRow = cache(async (projectId: string): Promise<ShareRow | null> => {
+export const fetchShareRow = async (projectId: string): Promise<ShareRow | null> => {
   const { data } = await createServiceClient()
     .from('industry_project_share')
     .select(SHARE_COLUMNS)
     .eq('project_id', projectId)
     .maybeSingle<ShareRow>()
   return data
-})
+}
+
+export const readProject = cache(fetchProject)
+
+const readShareRow = cache(fetchShareRow)
 
 // The project, if this viewer can open it. `viewer` is null for a visitor
 // who is not signed in; `viewerClient` is the viewer's own cookie-session

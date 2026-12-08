@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 import { notFound } from 'next/navigation'
 import { chain, map, uniq } from 'ramda'
-import { Suspense } from 'react'
+import { Suspense, type ComponentProps } from 'react'
 
 import { getSdeTypeNames } from '@/sdeTypes'
 import { createClient } from '@/utils/supabase/server'
@@ -10,7 +10,7 @@ import { establishedUser } from '../../../account/lib/establishedUser'
 import { shareCardMetadata, shareQuery } from '../../../shareCardMetadata'
 import { ShareUrlCleanup } from '../../../shareUrlCleanup'
 import { CARD_HEIGHT, CARD_WIDTH } from '../../../ship/[itemId]/card/cardModel'
-import { openProject } from '../access'
+import { openProject, readProject } from '../access'
 import { deliveredByType, notLinkedRows } from '../freelance'
 import {
   corporationLabel,
@@ -18,21 +18,21 @@ import {
   loadActiveFreelanceJobs,
   loadClosedFreelanceJobs,
   loadFreelanceAccess,
-  loadJitaSplit,
   loadOwnCharacters,
   loadOwnProjects,
   loadParticipants,
   loadProgressHistory,
   loadProjectLinks,
-  loadRecipes,
   type Project,
   withPilotCorporations,
 } from '../load'
+import { billTypes, loadPrices, loadPricesAndNames } from '../loadPrices'
 import { loadSharedProject } from '../loadShared'
 import { loadOwnStock, loadStockView, type StockView } from '../loadStock'
 import { loadThanksView } from '../loadThanks'
 import { fetchProjectShareDialogData } from '../shareData'
 import { allocatedByType } from '../stock'
+import { readVisitorCopy, type VisitorCopy } from '../visitorCopy'
 import { loadProjectCard } from './card/loadCard'
 import { ProjectView } from './projectView'
 import { StockPanel, StockPanelFallback } from './stockPanel'
@@ -50,12 +50,16 @@ import { StockPanel, StockPanelFallback } from './stockPanel'
 // dialog, and the state of the thank-you mail. A visitor's page is read on
 // the service role for this one project (loadShared.ts).
 //
-// What the link preview and the page both read (the project, its share row,
-// its jobs, the units in hand) is read once for a request (React cache, in
-// access.ts and loadShared.ts). The stock panel is the one slow read of the
-// page (a walk of the hangars), so it is in a Suspense boundary and the rest
-// of the page does not wait for it.
-export const dynamic = 'force-dynamic'
+// A visitor to a project that everybody can open gets the stored copy
+// (visitorCopy.ts), with no read of the project from the database: a page
+// that people open from a link must show in under 500 ms. So this page does
+// not set `dynamic = 'force-dynamic'`, which turns Next's data cache off; it
+// is made for each request all the same, since it reads the session cookie.
+//
+// What the link preview and the page both read is read once for a request
+// (React cache, in visitorCopy.ts, access.ts and loadShared.ts). The stock
+// panel is the one slow read of the owner's page (a walk of the hangars), so
+// it is in a Suspense boundary and the rest of the page does not wait for it.
 
 type ProjectParams = {
   params: Promise<{ projectId: string }>
@@ -89,36 +93,6 @@ export const generateViewport = async ({ params, searchParams }: ProjectParams):
   return card ? { themeColor: card.color } : {}
 }
 
-// The type ids of the bill, and of the components that pilots build.
-const billTypes = (project: Project) => ({
-  typeIds: map((n) => n.typeId, project.needs),
-  builtTypeIds: map(
-    (n) => n.typeId,
-    project.needs.filter((n) => n.buildable)
-  ),
-})
-
-// Today's Jita split of every need and of every input of a component, with
-// the recipes (the raw materials). Public data, the same for every viewer.
-const loadPrices = async (project: Project) => {
-  const { typeIds, builtTypeIds } = billTypes(project)
-  const [needPrices, recipes] = await Promise.all([loadJitaSplit(typeIds), loadRecipes(builtTypeIds)])
-  const materialTypeIds = uniq(chain((r) => map((m) => m.typeId, r.materials), Object.values(recipes)))
-  const materialPrices = await loadJitaSplit(materialTypeIds)
-  return { recipes, materialTypeIds, prices: { ...materialPrices, ...needPrices } }
-}
-
-// The prices, with the names of every type that a visitor's page shows. The
-// names need the recipes only, so they are read with the prices and not
-// after everything else.
-const loadPricesAndNames = async (project: Project) => {
-  const priced = await loadPrices(project)
-  const names = await getSdeTypeNames(
-    uniq([project.productTypeId, ...billTypes(project).typeIds, ...priced.materialTypeIds])
-  )
-  return { priced, names }
-}
-
 type StockSectionProps = {
   project: Project
   // The read is started by the page, so that it runs with the other reads.
@@ -148,11 +122,79 @@ const startNow = <T,>(read: Promise<T>): Promise<T> => {
   return read
 }
 
+// What a visitor's page shows: the project, its needs, its jobs and its
+// contributors. From the stored copy, or from the database.
+type VisitorData = Pick<
+  ComponentProps<typeof ProjectView>,
+  'project' | 'names' | 'prices' | 'recipes' | 'corporationName' | 'linked' | 'participants' | 'history' | 'allocated'
+>
+
+// Field by field, so that the owner's account id in the copy never goes to
+// the page.
+const dataOfCopy = (copy: VisitorCopy): VisitorData => ({
+  project: copy.project,
+  names: copy.names,
+  prices: copy.prices,
+  recipes: copy.recipes,
+  corporationName: copy.corporationName,
+  linked: copy.linked,
+  participants: copy.participants,
+  history: copy.history,
+  allocated: copy.allocated,
+})
+
+type VisitorPageProps = {
+  data: VisitorData
+  signedIn: boolean
+  ownCharacterIds: number[]
+  cleanUrl: boolean
+}
+
+const VisitorPage = ({ data, signedIn, ownCharacterIds, cleanUrl }: VisitorPageProps) => (
+  <>
+    {cleanUrl && <ShareUrlCleanup />}
+    <ProjectView
+      {...data}
+      isOwner={false}
+      signedIn={signedIn}
+      ownCharacterIds={ownCharacterIds}
+      now={Date.now()}
+      freelance={null}
+      stockPanel={null}
+      share={null}
+      thanks={null}
+    />
+  </>
+)
+
 const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
   const { projectId } = await params
   const { share: shareParam } = await searchParams
   const supabase = await createClient()
   const user = await establishedUser(supabase)
+
+  // The stored copy of a project that everybody can open. A visitor who is
+  // not signed in needs no read of the database at all; for a signed-in
+  // viewer, one read tells if the project is theirs.
+  const copyRead = readVisitorCopy(projectId)
+  const isOwner = user != null && (await readProject(projectId))?.userId === user.id
+  // The viewer's characters mark their own row in the contributors.
+  const ownCharacters = isOwner || !user ? null : startNow(loadOwnCharacters(supabase))
+  const ownCharacterIds = async (): Promise<number[]> => map((c) => c.characterId, (await ownCharacters) ?? [])
+
+  if (!isOwner) {
+    const copy = await copyRead
+    if (copy) {
+      return (
+        <VisitorPage
+          data={dataOfCopy(copy)}
+          signedIn={user != null}
+          ownCharacterIds={await ownCharacterIds()}
+          cleanUrl={Boolean(shareParam)}
+        />
+      )
+    }
+  }
 
   const opened = await openProject(projectId, user, supabase, shareParam)
   if (!opened) {
@@ -162,36 +204,30 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
   const { typeIds } = billTypes(project)
   const corporationId = project.corporationId
 
-  // A visitor: the project, its needs, its jobs and its contributors.
+  // A visitor to a project that not everybody can open, or with no copy.
   if (opened.access !== 'owner' || !user) {
-    const [shared, { priced, names }, characters] = await Promise.all([
+    const [shared, { priced, names }, characterIds] = await Promise.all([
       loadSharedProject(project),
       loadPricesAndNames(project),
-      user ? loadOwnCharacters(supabase) : [],
+      ownCharacterIds(),
     ])
     return (
-      <>
-        {shareParam && <ShareUrlCleanup />}
-        <ProjectView
-          project={project}
-          names={names}
-          prices={priced.prices}
-          recipes={priced.recipes}
-          corporationName={shared.corporationName}
-          isOwner={false}
-          signedIn={user != null}
-          linked={shared.linked}
-          participants={shared.participants}
-          history={shared.history}
-          ownCharacterIds={map((c) => c.characterId, characters)}
-          now={Date.now()}
-          freelance={null}
-          allocated={shared.allocated}
-          stockPanel={null}
-          share={null}
-          thanks={null}
-        />
-      </>
+      <VisitorPage
+        data={{
+          project,
+          names,
+          prices: priced.prices,
+          recipes: priced.recipes,
+          corporationName: shared.corporationName,
+          linked: shared.linked,
+          participants: shared.participants,
+          history: shared.history,
+          allocated: shared.allocated,
+        }}
+        signedIn={user != null}
+        ownCharacterIds={characterIds}
+        cleanUrl={Boolean(shareParam)}
+      />
     )
   }
 
@@ -225,11 +261,14 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
       projects,
     })
   )
+  // The copy is awaited here too: after a change by the owner there is none,
+  // and this render, which follows the change, makes it for the next visitor.
   const [participants, history, thanks, names] = await Promise.all([
     loadParticipants(supabase, linkedJobIds).then((found) => withPilotCorporations(supabase, found)),
     loadProgressHistory(supabase, linkedJobIds),
     loadThanksView(supabase, user.id, project, characters),
     typeNames,
+    copyRead,
   ])
   const corporationName = corporationId == null ? null : corporationLabel(corpNames, corporationId)
 

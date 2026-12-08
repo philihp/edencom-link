@@ -1,6 +1,6 @@
 'use server'
 
-import { revalidatePath } from 'next/cache'
+import { revalidatePath, updateTag } from 'next/cache'
 import { filter, isNil, map, reject, uniq } from 'ramda'
 
 import { mintShareSecret, signShare, tokenSalt } from '@/shareToken'
@@ -9,6 +9,7 @@ import { createClient } from '@/utils/supabase/server'
 import { establishedUser } from '../../account/lib/establishedUser'
 import type { SaveShareInput, SaveShareResult } from '../../asset/shareActions'
 import { isProjectId } from './load'
+import { visitorCopyTag } from './visitorCopy'
 
 // The writers behind the share dialog of a project page (docs/industry-
 // project/design.md section 8), in the shape of the /bpos share actions over
@@ -23,6 +24,14 @@ import { isProjectId } from './load'
 type Supabase = Awaited<ReturnType<typeof createClient>>
 
 const pageOf = (id: string): string => `/industry/project/${id}`
+
+// After a change to who can open the project: drop the stored copy that
+// visitors get (visitorCopy.ts) before anything else can read it, and draw
+// the page again. A project that not everybody can open has no copy.
+const changed = (id: string): void => {
+  updateTag(visitorCopyTag(id))
+  revalidatePath(pageOf(id))
+}
 
 const idsIn = <T>(rows: readonly T[], pick: (row: T) => number | string | null): number[] =>
   uniq(map(Number, reject(isNil, map(pick, rows))))
@@ -94,7 +103,7 @@ export const saveProjectShare = async (projectId: string, input: SaveShareInput)
     .maybeSingle<{ id: string }>()
   if (error || !saved) return { error: error?.message ?? 'Save failed' }
 
-  revalidatePath(pageOf(projectId))
+  changed(projectId)
 
   return {
     share: {
@@ -118,6 +127,6 @@ export const revokeProjectShare = async (projectId: string): Promise<{ error?: s
   const { error } = await supabase.from('industry_project_share').delete().eq('project_id', projectId)
   if (error) return { error: error.message }
 
-  revalidatePath(pageOf(projectId))
+  changed(projectId)
   return {}
 }
