@@ -905,3 +905,76 @@ a character or corporation that is not the acceptor, or into a wallet that
 is not the issuer's. The owner decides; the rule changes only if the
 payment route is known.
 
+
+## Stage 5, rule version 3 (2026-12-08): capital ships
+
+The same copy (2026-12-02) and group, on the owner's computer (a new
+throwaway cluster, `setup` then `measure`), with the rule of
+[stage-5.md](stage-5.md) "Rule version 3". Measure in 3.5 s. Totals and
+counts only; no name. Tests: `test/ledgerBuild.test.ts` and
+`test/ledgerChart.test.ts` 34 pass, `test/sql/ledger_run.sql` passes.
+
+### The capital contracts
+
+The nine group ids are the SDE names expected (Titan, Dreadnought,
+Freighter, Carrier, Supercarrier, Capital Industrial Ship, Jump Freighter,
+Force Auxiliary, Lancer Dreadnought). **5 of the 15 zero-price contracts
+offer a capital hull** (3 Dreadnought, 1 Carrier, 1 Force Auxiliary),
+21,803,251,000 ISK at the Jita split. The date window of version 2
+(2026-07-15 to 2026-07-26) held 10 contracts; 5 of them are in both. The
+other 5 of that window offer no hull of a capital group.
+
+### The run (hold from 500,000,000 ISK)
+
+| Measure | Value |
+| :------ | ----: |
+| Entries / lines / rows | 322 / 644 / 966 (the budget of 1,167 holds) |
+| Paid in advance | 1: 5,600,000,000 ISK |
+| Gifts (no entry) | 10: 24,751,961,721 ISK at the Jita split |
+| Payment not found (no entry) | 4: 19,684,751,000 ISK at the Jita split |
+| Deposits / taken / released / open | 165 (115.9 B) / 1 (5.6 B) / 156 (100.8 B) / 8 (9.51 B) |
+| `2200` balance at the end | 9,511,100,000 ISK |
+
+All checks pass: I-4, I-6 (the second build in the other order has the same
+checksum), I-10, I-11, I-12 (0 at each date), I-14, the Deposit check (152
+counterparties, 0 failing; database 0 overdrawn). `ledger_books` for 90
+days: 64 to 70 ms.
+
+The printed "estimate" of the capital set (2.1 B) and of the parallel run
+left out the 4 "payment not found" contracts (a lab bug, fixed in this PR).
+With them: the capital set is 21.8 B and all 15 contracts are 46.6 B, as in
+version 2.
+
+### The release rule, against the 158 deposits version 2 released
+
+| Hold | Released | Open at the end | Of the 158: still released / now open / taken |
+| :--- | -------: | --------------: | ----: |
+| none (capital window only) | 158 (110.3 B) | 6 (11.1 M) | 158 / 0 / 0 |
+| from 1,000,000,000 ISK | 156 (100.8 B) | 8 (9.51 B) | 156 / 2 / 0 |
+| **from 500,000,000 ISK (the stored run)** | 156 (100.8 B) | 8 (9.51 B) | 156 / 2 / 0 |
+| from 100,000,000 ISK | 155 (100.6 B) | 9 (9.71 B) | 155 / 3 / 0 |
+| every deposit 365 days | 146 (100.5 B) | 18 (9.86 B) | 146 / 12 / 0 |
+
+No held deposit is taken by a contract: the hold changes only when a large
+deposit becomes other income (365 days, not 90). The two deposits held at
+500,000,000 ISK are 9.5 B and are still open at `asOf`. Advance sales (1),
+gifts (10) and payment not found (4) are the same for every hold.
+
+### The other payment routes of the 5 capital contracts (365 days)
+
+A row or a contract counts once.
+
+| Route | Contracts | Rows or contracts | ISK |
+| :---- | --------: | ----------------: | --: |
+| `player_donation` from the acceptor into the issuer or its corporation (the rule) | 2 | 1 | 5,600,000,000 |
+| `contract_price` / `contract_price_payment_corp` from the acceptor, into the issuer or its corporation | 0 | 0 | 0 |
+| the same, into any wallet of the group | 0 | 0 | 0 |
+| the same, from the acceptor's corporation (a different payer) | 0 | 0 | 0 |
+| ISK-only contracts by which the acceptor paid the group | 0 | 0 | 0 |
+| the same, from the acceptor's corporation | 0 | 0 | 0 |
+
+The one 5.6 B payment falls in the window of two capital contracts; the
+first takes it. **3 of the 5 capital contracts have no payment by any of
+these routes in 365 days.** The lab read 0 ISK-only contracts of the group
+from the payers. The 10 `contract_price` rows of reading D belong to the
+other contracts, not to the capital ones.

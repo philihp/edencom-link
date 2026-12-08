@@ -834,7 +834,7 @@ const measure = async (url: string, dir: string) => {
   // their Jita estimate.
   const zeroPrice = contracts.filter(isZeroPriceSale(group))
   const estimateOf = new Map<number, bigint>([
-    ...map((g) => [g.contractId, g.estimateCents] as [number, bigint], result.gifts),
+    ...map((g) => [g.contractId, g.estimateCents] as [number, bigint], [...result.gifts, ...result.paymentNotFound]),
     ...map(
       (c: Contract) =>
         [
