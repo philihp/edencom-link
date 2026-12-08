@@ -963,9 +963,40 @@ the hangar rows are in memory, 1.5 s when they are not, 5 s when the
 database is busy. So the stock panel is in a Suspense boundary and the rest
 of the page does not wait for it. The link preview (`generateMetadata`,
 `generateViewport`) and the page read the project, its share row, its jobs
-and its units in hand once for a request (React `cache`). No summary is
-prepared in the pull: it would add a write each 5 minutes to save reads
-that are fast.
+and its units in hand once for a request (React `cache`).
+
+A page that people open from a link must show in under 500 ms (the owner's
+rule, 2026-12-08). Measured that day on production, for a visitor who is not
+signed in: 0.65 to 0.85 s for this page, 0.13 s for a page that reads no
+database. So a project that everybody can open has a **stored copy**
+(`visitorCopy.ts`): all that the visitor's page and the link preview show,
+kept in Next's data cache (`unstable_cache`, one key for every bundle and
+every deployment, tag `industry-project:<id>`). A visitor's page and the
+card are made from the copy with no read of the database (measured against
+a stand-in database with 60 ms for each read: 0.39 s with no copy, 0.02 s
+with the copy). The rules:
+
+- Only a project whose share row names no one has a copy. Any other project
+  is stored as "not open", and its page is made from the database with the
+  full access check. The copy holds no secret; the owner's account id in it
+  tells the page that the viewer is the owner and is never sent to a page.
+  The owner's own page is always made from the database.
+- A visit to a copy that is more than 60 s old gets that copy at once, and
+  the copy is made again after the answer is sent.
+- Each write by the owner (`actions.ts`, `shareActions.ts`) drops the copy
+  (`updateTag`); the owner's page, which comes next, makes it again.
+- After each freelance pull, the workflow opens the page of each open
+  project of the corporation (`warmCopies.ts`), so the first visitor after a
+  pull gets a fast page with what the pull brought.
+- A read that fails is never stored (`src/utils/supabase/readCheck.ts`: the
+  builder throws when a Supabase request got no good answer), and the copy
+  that was there stays. So the page of a public project still shows while
+  the database does not answer.
+- The page must not set `dynamic = 'force-dynamic'`: that turns the data
+  cache off. It is made for each request all the same (session cookie).
+
+No summary table is written by the pull: it would add a write to the
+database each 5 minutes, and the copy needs none.
 
 ### Stock: where the components are (owner only)
 

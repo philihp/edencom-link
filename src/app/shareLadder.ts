@@ -31,6 +31,10 @@ export const linkMatches = (share: ShareRow, param: string | undefined): boolean
   }
 }
 
+// Fully public: the Revision 3 row that names no one.
+export const namesNoOne = (share: ShareRow): boolean =>
+  share.secret == null && (share.corporation_ids ?? []).length === 0 && (share.alliance_ids ?? []).length === 0
+
 export const shareAccess = async (
   share: ShareRow | null,
   // Only "is someone signed in" is read, so any session user fits.
@@ -40,13 +44,10 @@ export const shareAccess = async (
 ): Promise<ShareAccess | null> => {
   if (!share) return null
 
-  const corporationIds = share.corporation_ids ?? []
-  const allianceIds = share.alliance_ids ?? []
-
-  // Fully public — the Revision 3 row that names no one. Decided here rather
-  // than by asking the table as `anon`, whose evaluation of the audience
-  // predicate would depend on my_corporation_ids() being reachable to it.
-  if (share.secret == null && corporationIds.length === 0 && allianceIds.length === 0) return 'public'
+  // Fully public. Decided here rather than by asking the table as `anon`,
+  // whose evaluation of the audience predicate would depend on
+  // my_corporation_ids() being reachable to it.
+  if (namesNoOne(share)) return 'public'
 
   if (linkMatches(share, shareParam)) return 'link'
 

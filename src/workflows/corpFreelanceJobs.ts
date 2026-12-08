@@ -20,6 +20,9 @@
 // no mail covers yet
 // (src/app/industry/project/sendThanks.ts). Best effort: a failure there is
 // logged and never fails the pull, and the next run finds the same pilots.
+// The same step then opens the page of each open project of the corporation,
+// which makes the stored copy for visitors again
+// (src/app/industry/project/warmCopies.ts). Best effort too.
 
 import { map, reduce, splitEvery, transpose } from 'ramda'
 
@@ -47,12 +50,19 @@ async function syncCorporation(unit: Unit, taskId?: string) {
   await withRefreshTask(taskId, () => runCorpFreelanceJobs(unit))
 }
 
-// Step: thank the pilots who delivered to the corporation's projects. The
-// ledger row and the use-once id of each mail make a retried step harmless.
-async function thankContributors(corporationId: number) {
+// Step: what follows the pull of a corporation. Thank the pilots who
+// delivered to its projects (the ledger row and the use-once id of each mail
+// make a retried step harmless), then make the stored copies of its project
+// pages again. One step, not two: each step of each run has a cost, and this
+// runs every 5 minutes. A failure of the thanks does not stop the copies.
+async function afterPull(corporationId: number) {
   'use step'
-  const { thankContributors: thank } = await import('@/app/industry/project/sendThanks')
-  await thank(corporationId)
+  const { thankContributors } = await import('@/app/industry/project/sendThanks')
+  const { warmVisitorCopies } = await import('@/app/industry/project/warmCopies')
+  await thankContributors(corporationId).catch((err) => {
+    console.error(`[corp-freelance-jobs] thanks for corp ${corporationId} failed:`, err)
+  })
+  await warmVisitorCopies(corporationId)
 }
 
 export async function corpFreelanceJobsWorkflow(target?: OnDemandTarget) {
@@ -78,8 +88,11 @@ export async function corpFreelanceJobsWorkflow(target?: OnDemandTarget) {
         p.then(() =>
           syncCorporation(unit, target?.taskId)
             .then(() =>
-              thankContributors(unit.corporationId).catch((err) => {
-                console.error(`[corp-freelance-jobs] thanks for corp ${unit.corporationId} failed:`, err)
+              afterPull(unit.corporationId).catch((err) => {
+                console.error(
+                  `[corp-freelance-jobs] the step after the pull of corp ${unit.corporationId} failed:`,
+                  err
+                )
               })
             )
             .catch((err) => {

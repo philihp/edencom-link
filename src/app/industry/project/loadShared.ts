@@ -59,13 +59,15 @@ export type SharedProject = {
 
 type SharedProgress = { linked: LinkedJob[]; allocated: Record<number, number> }
 
-// By project id, once for a request: the link preview and the visitor's page
-// both read it.
-const sharedProgressOf = cache(async (projectId: string): Promise<SharedProgress> => {
+const fetchProgress = async (projectId: string): Promise<SharedProgress> => {
   const service = createServiceClient()
   const [linked, allocated] = await Promise.all([loadLinkedJobs(service, projectId), loadAllocated(service, projectId)])
   return { linked, allocated }
-})
+}
+
+// By project id, once for a request: the link preview and the visitor's page
+// both read it.
+const sharedProgressOf = cache(fetchProgress)
 
 // The jobs and the units in hand: what the overall bar needs, and all that
 // the link preview card reads.
@@ -73,29 +75,48 @@ export const loadSharedProgress = (project: Project): Promise<SharedProgress> =>
 
 // The name of the project's corporation, once for a request, for the same
 // two readers.
-export const loadSharedCorporationName = cache(async (corporationId: number | null): Promise<string | null> =>
+const fetchCorporationName = async (corporationId: number | null): Promise<string | null> =>
   corporationId == null
     ? null
     : corporationLabel(await corporationNames(createServiceClient(), [corporationId]), corporationId)
-)
 
-export const loadSharedProject = async (project: Project): Promise<SharedProject> => {
-  const service = createServiceClient()
-  const corporationId = project.corporationId
-  const [{ linked, allocated }, corporationName] = await Promise.all([
-    loadSharedProgress(project),
-    loadSharedCorporationName(corporationId),
-  ])
-  const jobIds = map((l) => l.job.jobId, linked)
-  const [participants, history] = await Promise.all([
-    loadParticipants(service, jobIds).then((rows) => withPilotCorporations(service, rows)),
-    loadProgressHistory(service, jobIds),
-  ])
-  return {
-    linked,
-    participants,
-    history,
-    allocated,
-    corporationName,
-  }
+export const loadSharedCorporationName = cache(fetchCorporationName)
+
+type Reads = {
+  progress: (projectId: string) => Promise<SharedProgress>
+  corporationName: (corporationId: number | null) => Promise<string | null>
 }
+
+const sharedProjectWith =
+  (reads: Reads) =>
+  async (project: Project): Promise<SharedProject> => {
+    const service = createServiceClient()
+    const [{ linked, allocated }, corporationName] = await Promise.all([
+      reads.progress(project.id),
+      reads.corporationName(project.corporationId),
+    ])
+    const jobIds = map((l) => l.job.jobId, linked)
+    const [participants, history] = await Promise.all([
+      loadParticipants(service, jobIds).then((rows) => withPilotCorporations(service, rows)),
+      loadProgressHistory(service, jobIds),
+    ])
+    return {
+      linked,
+      participants,
+      history,
+      allocated,
+      corporationName,
+    }
+  }
+
+// For a page: the reads that the link preview makes too are made once.
+export const loadSharedProject = sharedProjectWith({
+  progress: sharedProgressOf,
+  corporationName: loadSharedCorporationName,
+})
+
+// For the stored copy (visitorCopy.ts): every read is the builder's own.
+export const fetchSharedProject = sharedProjectWith({
+  progress: fetchProgress,
+  corporationName: fetchCorporationName,
+})
