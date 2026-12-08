@@ -88,15 +88,11 @@ export const StockPanel = ({ projectId, open, hasCorporation, stock, names }: St
     <section className={`${industryStyles.panel} ${industryStyles.listPanel}`}>
       <div className={industryStyles.panelHead}>
         <span className={industryStyles.panelTitle}>stock</span>
-        <span>
-          the stacks that this project holds, and where each one is · only you see this
-          {hasCorporation ? (
-            <>
-              {' '}
-              · <Freshness at={stock.pulledAt} prefix="assets read" never="assets not read yet" />
-            </>
-          ) : null}
-        </span>
+        {hasCorporation ? (
+          <span>
+            <Freshness at={stock.pulledAt} prefix="assets read" never="assets not read yet" />
+          </span>
+        ) : null}
         <span className={industryStyles.spacer} />
         <RefreshStock projectId={projectId} hasCorporation={hasCorporation} />
       </div>
@@ -225,16 +221,14 @@ export const StockPanel = ({ projectId, open, hasCorporation, stock, names }: St
           ))}
         </div>
       )}
-      <div className={industryStyles.panelFoot}>
-        <span>
-          One unit of stock counts for one project. In hand is the larger of delivered and allocated. The places are as
-          of the last pull of the assets (one each day, or press refresh).
-          {hidden > 0
-            ? ` ${hidden === 1 ? '1 component has' : `${formatUnits(hidden)} components have`} no stock in the hangars that we read.`
-            : ''}
-          {open ? '' : ' A closed project holds no stock.'}
-        </span>
-      </div>
+      {hidden > 0 ? (
+        <div className={industryStyles.panelFoot}>
+          <span>
+            {hidden === 1 ? '1 component has' : `${formatUnits(hidden)} components have`} no stock in the hangars that
+            we read.
+          </span>
+        </div>
+      ) : null}
     </section>
   )
 }

@@ -54,7 +54,7 @@ export const FreelancePanel = ({ projectId, open, freelance, names }: FreelanceP
       <div className={industryStyles.panelHead}>
         <span className={industryStyles.panelTitle}>freelance jobs · not linked</span>
         <span>
-          the jobs of {freelance.corporationName} that this project does not hold ·{' '}
+          {freelance.corporationName} ·{' '}
           <Freshness at={lastPullAt(freelance.access)} prefix="read" never="not read yet" />
         </span>
         <span className={industryStyles.spacer} />
@@ -106,13 +106,6 @@ export const FreelancePanel = ({ projectId, open, freelance, names }: FreelanceP
           ))}
         </div>
       )}
-      <div className={industryStyles.panelFoot}>
-        <span>
-          Read every 5 minutes while the project is open. After each pull a new active job for one item type is linked
-          by itself to the oldest open project that still needs the item. A job that you took off stays off until you
-          link it again.
-        </span>
-      </div>
     </section>
   )
 }
