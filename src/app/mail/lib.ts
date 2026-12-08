@@ -183,6 +183,11 @@ const openLog = async (
   // 23505 = unique_violation on mail_send_log_request_id_idx: the index, not
   // any read before it, is what makes the id use-once under a race.
   if (error?.code === '23505') return 'taken' as const
+  // 42501 = the mail_send_log_own_sender trigger (migration 20261207221642):
+  // the database's own word that this registration is not a character of the
+  // account holding the send grant. admit and sendGrantHeld check the same
+  // first, so reaching this means they and the database disagree.
+  if (error?.code === '42501') return 'refused' as const
   if (error || !data) throw new Error(`mail_send_log insert failed: ${error?.message ?? 'no row'}`)
   return data.id
 }
@@ -237,8 +242,21 @@ const deliver = async (
   return { ok: true, mailId, logId: log.id }
 }
 
+// The answer when the database refuses the row (see openLog).
+const refused = (registration: Registration): Failure =>
+  failure(403, `${nameOf(registration)} cannot send mail from this account.`)
+
+// The Failure for a character without the send grant.
+const noGrant = (registration: Registration): Failure =>
+  failure(
+    403,
+    `${nameOf(registration)} has not granted permission to send mail. Turn on "Send in-game mail" under /settings/grants, then re-auth the character on /account/registrations.`
+  )
+
 // Own character and a valid draft, or the Failure that says why not. The
-// gate both verbs share.
+// gate both verbs share. The database holds the same rule on every row it
+// stores (the mail_send_log_own_sender trigger), so a caller that skipped
+// this would still be refused.
 const admit = (
   caller: Caller,
   registrationId: string,
@@ -270,9 +288,13 @@ export const sendMail = async (
 ): Promise<SendOutcome> => {
   const admitted = admit(caller, registrationId, draft)
   if ('error' in admitted) return admitted
+  // Checked before the row, as enqueueMail does: the database refuses a row
+  // for a character with no send grant, and this says why in words.
+  if (!(await sendGrantHeld(caller, registrationId))) return noGrant(admitted.registration)
 
   const logId = await openLog(caller, admitted.registration, admitted.draft, source, 'pending')
   if (logId === 'taken') return conflict(admitted.draft.requestId, await spentRequest(caller, admitted.draft.requestId))
+  if (logId === 'refused') return refused(admitted.registration)
 
   return deliver(caller, admitted.registration, admitted.draft, logId)
 }
@@ -294,15 +316,11 @@ export const enqueueMail = async (
   const admitted = admit(caller, registrationId, draft)
   if ('error' in admitted) return admitted
 
-  if (!(await sendGrantHeld(caller, registrationId))) {
-    return failure(
-      403,
-      `${nameOf(admitted.registration)} has not granted permission to send mail. Turn on "Send in-game mail" under /settings/grants, then re-auth the character on /account/registrations.`
-    )
-  }
+  if (!(await sendGrantHeld(caller, registrationId))) return noGrant(admitted.registration)
 
   const logId = await openLog(caller, admitted.registration, admitted.draft, source, 'queued')
   if (logId === 'taken') return conflict(admitted.draft.requestId, await spentRequest(caller, admitted.draft.requestId))
+  if (logId === 'refused') return refused(admitted.registration)
 
   return { ok: true, logId, requestId: admitted.draft.requestId }
 }

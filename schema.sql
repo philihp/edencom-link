@@ -3245,6 +3245,61 @@ create policy "Users read own mail sends"
 grant select on public.mail_send_log to authenticated;
 grant all    on public.mail_send_log to service_role;
 
+-- The sender is a character of the account and holds the send grant; the
+-- sender and the draft are fixed once written. Every path that sends mail
+-- writes a row here first, so this is the one check they all pass
+-- (migration 20261207221642).
+create or replace function public.mail_send_log_own_sender()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if tg_op = 'INSERT' then
+    if not exists (
+      select 1
+      from public.registration r
+      where r.id = new.registration_id
+        and r.user_id = new.user_id
+        and r.character_id is not null
+    ) then
+      raise exception 'mail_send_log: registration % is not a character of account %',
+        new.registration_id, new.user_id
+        using errcode = '42501';
+    end if;
+    if not exists (
+      select 1
+      from public.token t
+      where t.registration_id = new.registration_id
+        and t.scope @> array['esi-mail.send_mail.v1']
+    ) then
+      raise exception 'mail_send_log: registration % holds no token with the send grant',
+        new.registration_id
+        using errcode = '42501';
+    end if;
+    return new;
+  end if;
+
+  if new.user_id is distinct from old.user_id
+    or new.registration_id is distinct from old.registration_id
+    or new.request_id is distinct from old.request_id
+    or new.recipients is distinct from old.recipients
+    or new.subject is distinct from old.subject
+    or new.body is distinct from old.body
+    or new.approved_cost is distinct from old.approved_cost
+    or new.source is distinct from old.source
+  then
+    raise exception 'mail_send_log: the sender and the draft of mail % cannot change', old.id
+      using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger mail_send_log_own_sender
+  before insert or update on public.mail_send_log
+  for each row execute function public.mail_send_log_own_sender();
+
 -- ── marshalled_fitting ────────────────────────────────────────────────────
 -- A fit that is ours but not in the game: marshalled out of a character's
 -- 500 saved-fitting slots into this table, to be unmarshalled back onto any
