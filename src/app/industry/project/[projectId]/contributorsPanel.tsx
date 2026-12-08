@@ -50,11 +50,11 @@ export const ContributorsPanel = ({ contributors, names, hasJobs, namesRead, mar
     <section className={`${industryStyles.panel} ${industryStyles.listPanel}`}>
       <div className={industryStyles.panelHead}>
         <span className={industryStyles.panelTitle}>contributors</span>
-        <span>
-          {contributors.length === 0
-            ? 'who delivered to the linked jobs'
-            : `${formatUnits(totals.units)} units, ${formatIskShort(totals.isk)} at today's Jita split`}
-        </span>
+        {contributors.length === 0 ? null : (
+          <span>
+            {formatUnits(totals.units)} units, {formatIskShort(totals.isk)} at Jita split
+          </span>
+        )}
       </div>
       {contributors.length === 0 ? (
         <div className={styles.empty}>{emptyText(hasJobs, namesRead)}</div>
@@ -133,16 +133,6 @@ export const ContributorsPanel = ({ contributors, names, hasJobs, namesRead, mar
           ))}
         </div>
       )}
-      <div className={industryStyles.panelFoot}>
-        <span>
-          Every delivery to a linked job counts, with or without a call. A pilot can deliver more than the bar shows:
-          the bar stops at the need.
-        </span>
-        <span>
-          The corporation is the one the pilot is in today, read again once a day. A portrait opens the pilot&apos;s
-          page on EVE Who.
-        </span>
-      </div>
     </section>
   )
 }

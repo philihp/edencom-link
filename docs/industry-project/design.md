@@ -474,9 +474,10 @@ one step.
 Every point uses **today's** prices, as the bar does. So the line shows
 deliveries and never a price change, and its end meets the bar. The one
 exception is stock that the owner allocated by hand (section 10): it is in
-the bar and it has no delivery, so the bar can be ahead of the line; a
-note below the chart says so. A
-job that is linked later brings its whole history with it. There is no
+the bar and it has no delivery, so the bar can be ahead of the line. A
+job that is linked later brings its whole history with it. The panel has
+the title and the chart only, no text that explains it (the owner's rule,
+2026-12-08). There is no
 history per pilot: the participant rows keep only the current count.
 
 Pure module `src/app/industry/project/timeline.ts` (the sweep, the frame,
@@ -491,9 +492,9 @@ bid and best ask in `market_price` for the market `jita`.
 
 - The component rows show no Jita split (the owner's rule, 2026-12-08; see
   "The component rows" below). The split of each type still weights the bar.
-- Beside the legend of the overall bar: the cost to buy every unit that
-  nobody builds (`Σ (R − D − Σ locked) × split`), "to buy the 595 units
-  that nobody builds: 10.4 bISK at Jita split".
+- The cost to buy every unit that nobody builds
+  (`Σ (R − D − Σ locked) × split`, `costToBuy`) is not on the page any more
+  (the owner's rule, 2026-12-08).
 - The "bill value" tile is `Σ R × split` over every need, the bought
   materials included.
 - The contributor list's value column is `units × split`.
@@ -511,10 +512,19 @@ The owner's rule, 2026-12-08:
 
 - A row has five columns: component, need, build cost, progress, remaining.
   No Jita split, no "open" and no "to buy" column.
-- The freelance jobs of a component are folded under its row. A caret at the
-  start of the row points up while they are folded and down while they show;
-  a press on the row opens and folds them. A component with no job has no
-  caret. A tag says how many jobs the component has.
+- The freelance jobs of a component are folded under its row. A small caret at
+  the start of the row points right while they are folded and down while they
+  show; a press on the row opens and folds them. A component with no job has
+  no caret. A tag says "no job" or, for two jobs or more, how many jobs the
+  component has; one job has no tag.
+- A job row under a component starts with the name of the job; it has no
+  "freelance job" label.
+- **No text that explains the page** (the owner's rule, 2026-12-08: "i
+  don't actually like how in your designs you're explaining how everything
+  works"). A panel has its title, its data and its controls. It has no
+  sentence below the title and no notes below the table that say how a
+  number is counted. A status, a warning and an empty state stay, in one
+  short sentence.
 - "Progress" is the bar with the units in hand beside it.
 - "Remaining" is the reward ISK that pilots can still earn from the active
   freelance jobs of the component: the sum of `reward_remaining`, which EVE
@@ -906,8 +916,8 @@ the `/industry` header strip and `industry.module.css`.
   the corporation, Share, Refresh, freshness.
 - **Overall progress** (addition 11): directly below the strip, the large
   four-part bar of section 6 weighted by value, the percent delivered as
-  the headline, the legend with the ISK and the percent of each part, and
-  the cost to buy what nobody builds at Jita split. At the right
+  the headline, and the legend with the ISK and the percent of each part.
+  At the right
   of the bar is the **image of the product** (addition 12): `TypeIcon`
   with `prefer="render"`, about 112 px, so a hull or a structure shows as
   its render and any other product falls back to its icon.
