@@ -11433,7 +11433,16 @@ grant select, insert, delete on public.industry_project_binding_hold to authenti
 grant all                    on public.industry_project_binding_hold to service_role;
 
 -- ── industry_project_autobind ─────────────────────────────────────────────
--- Link the corporation's new freelance jobs to its open projects. For each
+-- Keep the links of the corporation's freelance jobs right.
+--
+-- First, a job that ended with nothing taken in is taken off its project: a
+-- job that is not active any more and has no progress (the owner's rule
+-- 2026-12-08: most often the director made it by mistake and closed it). It
+-- counts nothing, so the link only filled the page. This is for a link made
+-- by the function and for one made by hand. No hold is written: the function
+-- links only active jobs, so the job is not linked again by itself.
+--
+-- Then, link the corporation's new freelance jobs to its open projects. For each
 -- ACTIVE job that takes deliveries of exactly one item type, and that has no
 -- link and no hold, oldest job first:
 --
@@ -11454,7 +11463,8 @@ grant all                    on public.industry_project_binding_hold to service_
 -- Service role only. It runs after each corp-freelance-jobs pull of the
 -- corporation and when a project is made or opened again. The advisory lock
 -- makes two runs for one corporation go one after the other, and the insert
--- skips a job that a person linked in between. Returns the links it made.
+-- skips a job that a person linked in between. Returns the links it made
+-- (the links it took off are not in the count).
 create or replace function public.industry_project_autobind(p_corporation_id bigint)
 returns integer
 language plpgsql
@@ -11467,6 +11477,13 @@ declare
   v_bound   integer := 0;
 begin
   perform pg_advisory_xact_lock(hashtextextended('industry_project_autobind:' || p_corporation_id::text, 0));
+
+  delete from industry_project_binding b
+  using corp_freelance_job j
+  where j.job_id = b.job_id
+    and j.corporation_id = p_corporation_id
+    and j.state <> 'Active'
+    and j.progress_current = 0;
 
   for v_job in
     select j.job_id, j.item_type_ids[1] as type_id

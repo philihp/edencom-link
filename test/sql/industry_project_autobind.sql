@@ -11,6 +11,8 @@
 --     or for several types is never linked by the function, and a project
 --     that is done takes no new job;
 --   * one job, one project: a second run links nothing again;
+--   * a job that ended with nothing taken in loses its link at the next run,
+--     and a job that ended with units keeps it;
 --   * only the service role runs the function;
 --   * a stored change of a job's progress writes one point of its history,
 --     and a write that leaves the progress alone writes none;
@@ -267,7 +269,16 @@ grant select, insert, delete on public.industry_project_binding_hold to authenti
 grant all                    on public.industry_project_binding_hold to service_role;
 
 -- ── industry_project_autobind ─────────────────────────────────────────────
--- Link the corporation's new freelance jobs to its open projects. For each
+-- Keep the links of the corporation's freelance jobs right.
+--
+-- First, a job that ended with nothing taken in is taken off its project: a
+-- job that is not active any more and has no progress (the owner's rule
+-- 2026-12-08: most often the director made it by mistake and closed it). It
+-- counts nothing, so the link only filled the page. This is for a link made
+-- by the function and for one made by hand. No hold is written: the function
+-- links only active jobs, so the job is not linked again by itself.
+--
+-- Then, link the corporation's new freelance jobs to its open projects. For each
 -- ACTIVE job that takes deliveries of exactly one item type, and that has no
 -- link and no hold, oldest job first:
 --
@@ -288,7 +299,8 @@ grant all                    on public.industry_project_binding_hold to service_
 -- Service role only. It runs after each corp-freelance-jobs pull of the
 -- corporation and when a project is made or opened again. The advisory lock
 -- makes two runs for one corporation go one after the other, and the insert
--- skips a job that a person linked in between. Returns the links it made.
+-- skips a job that a person linked in between. Returns the links it made
+-- (the links it took off are not in the count).
 create or replace function public.industry_project_autobind(p_corporation_id bigint)
 returns integer
 language plpgsql
@@ -301,6 +313,13 @@ declare
   v_bound   integer := 0;
 begin
   perform pg_advisory_xact_lock(hashtextextended('industry_project_autobind:' || p_corporation_id::text, 0));
+
+  delete from industry_project_binding b
+  using corp_freelance_job j
+  where j.job_id = b.job_id
+    and j.corporation_id = p_corporation_id
+    and j.state <> 'Active'
+    and j.progress_current = 0;
 
   for v_job in
     select j.job_id, j.item_type_ids[1] as type_id
@@ -444,6 +463,46 @@ begin
   -- Another corporation's run touches nothing here.
   n := public.industry_project_autobind(98000002);
   if n <> 0 then raise exception 'the run of another corporation linked % jobs', n; end if;
+end $$;
+
+-- A job that ended with nothing taken in loses its link at the next run, with
+-- no hold, whoever made the link. A job that ended with units keeps its link.
+do $$
+declare n int;
+begin
+  insert into public.corp_freelance_job
+    (job_id, corporation_id, state, progress_desired, method, item_type_ids, item_group_ids, submission_multiplier, created_at)
+  values
+    ('00000000-0000-0000-0000-000000000010', 98000001, 'Active', 5, 'DeliverItem', '{200}', '{}', 1, '2026-12-03 04:00');
+  n := public.industry_project_autobind(98000001);
+  if n <> 1 then raise exception 'the run linked % jobs, expected 1 (j10)', n; end if;
+
+  -- Closed by the director with no delivery.
+  update public.corp_freelance_job set state = 'Closed' where job_id = '00000000-0000-0000-0000-000000000010';
+  n := public.industry_project_autobind(98000001);
+  if n <> 0 then raise exception 'the run after the close linked % jobs, expected 0', n; end if;
+  if exists (select 1 from public.industry_project_binding where job_id = '00000000-0000-0000-0000-000000000010') then
+    raise exception 'a job that closed with no delivery kept its link';
+  end if;
+  if exists (select 1 from public.industry_project_binding_hold where job_id = '00000000-0000-0000-0000-000000000010') then
+    raise exception 'the function wrote a hold';
+  end if;
+
+  -- The same for a link made by hand.
+  insert into public.industry_project_binding (job_id, project_id, type_id, source)
+  values ('00000000-0000-0000-0000-000000000010', '00000000-0000-0000-0000-0000000000a1', 200, 'manual');
+  perform public.industry_project_autobind(98000001);
+  if exists (select 1 from public.industry_project_binding where job_id = '00000000-0000-0000-0000-000000000010') then
+    raise exception 'a link made by hand to a job that closed with no delivery was kept';
+  end if;
+
+  -- j1 expired with 4 delivered: its link stays. An active job with no
+  -- delivery (j2) keeps its link too. Another corporation's run takes nothing off.
+  perform public.industry_project_autobind(98000002);
+  select count(*) into n from public.industry_project_binding;
+  if n <> 3 then raise exception '% links are left, expected 3 (j1, j2, j3)', n; end if;
+
+  delete from public.corp_freelance_job where job_id = '00000000-0000-0000-0000-000000000010';
 end $$;
 
 -- ── Who can do what ───────────────────────────────────────────────────────

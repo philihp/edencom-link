@@ -129,6 +129,20 @@ export const loadOwnProjects = async (supabase: SupabaseClient, userId: string):
   return inListOrder(map(toProject, data ?? []))
 }
 
+// The corporations that have an open project of the caller's: the ones whose
+// freelance jobs are pulled, and that the caller can ask a pull for.
+export const loadOpenProjectCorporations = async (supabase: SupabaseClient, userId: string): Promise<Set<number>> => {
+  const { data, error } = await supabase
+    .from('industry_project')
+    .select('corporation_id')
+    .eq('user_id', userId)
+    .eq('status', 'open')
+    .not('corporation_id', 'is', null)
+    .returns<{ corporation_id: number }[]>()
+  if (error) console.error(`[industry project] open projects failed: ${error.message}`)
+  return new Set(map((r) => Number(r.corporation_id), data ?? []))
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export const isProjectId = (raw: string): boolean => UUID.test(raw)
