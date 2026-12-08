@@ -511,6 +511,17 @@
   margin: 0;
 }
 
+/* The word beside the thank-you mail switch. */
+.switchOn {
+  font-weight: 700;
+  color: var(--ok);
+}
+
+.switchOff {
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
 .renameForm {
   display: inline-flex;
   align-items: center;
