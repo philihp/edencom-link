@@ -476,7 +476,8 @@ Near the bar and in the list, the page shows what a component costs **to
 buy** (the owner's rule, 2026-12-01): the Jita split, the middle of best
 bid and best ask in `market_price` for the market `jita`.
 
-- Each component row has a "Jita split" column: the price of one unit.
+- The component rows show no Jita split (the owner's rule, 2026-12-08; see
+  "The component rows" below). The split of each type still weights the bar.
 - Beside the legend of the overall bar: the cost to buy every unit that
   nobody builds (`Σ (R − D − Σ locked) × split`), "to buy the 595 units
   that nobody builds: 10.4 bISK at Jita split".
@@ -491,9 +492,28 @@ page says how many types have no price.
 Pure module `src/app/industry/project/progress.ts` (the bar's parts by
 units and by value, the cost to buy), tested.
 
-### Raw materials
+### The component rows
 
-Beside the Jita split, each component row shows what the component costs
+The owner's rule, 2026-12-08:
+
+- A row has five columns: component, need, build cost, progress, remaining.
+  No Jita split, no "open" and no "to buy" column.
+- The freelance jobs of a component are folded under its row. A caret at the
+  start of the row points up while they are folded and down while they show;
+  a press on the row opens and folds them. A component with no job has no
+  caret. A tag says how many jobs the component has.
+- "Progress" is the bar with the units in hand beside it.
+- "Remaining" is the reward ISK that pilots can still earn from the active
+  freelance jobs of the component: the sum of `reward_remaining`, which EVE
+  reports for each job (`remainingReward` in `freelance.ts`, tested). A job
+  that is not active adds nothing.
+- The header of a number column is in the face of the other headers; only the
+  values take the fixed-width face. This is for every table of the site
+  (`.rowHead .num` here, `.retro th.num` for the tables of the other pages).
+
+### Raw materials (the build cost)
+
+The "build cost" column of a component row shows what the component costs
 **to build** (the owner's rule, 2026-12-07: "i want it to suggest the price
 of the raw materials of each of these components"). It is a guide for the
 reward of a freelance job. The Jita split of a structure component is a weak
@@ -510,7 +530,7 @@ number: the gap between bid and ask is often larger than the bid.
 - Each input is at today's Jita split. An input with no price adds nothing,
   and the cell then shows "≥". The hint of a cell lists the inputs.
 - The job fee is not included.
-- The "raw materials" tile is the whole bill built this way: each component
+- The "build cost" tile is the whole bill built this way: each component
   at the cost of its inputs, each bought need at Jita split.
 
 Nothing is stored: the recipes are read from the SDE mirror at page load.

@@ -53,3 +53,10 @@
 .retro th.num {
   text-align: right;
 }
+
+/* A header is in the face of the other headers, also above a column of
+   numbers: only the values take the fixed-width face (the owner's rule,
+   2026-12-08). */
+.retro th.num {
+  font-family: inherit;
+}

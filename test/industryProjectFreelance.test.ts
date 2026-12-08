@@ -15,6 +15,8 @@ import {
   notLinkedRows,
   notLinkedText,
   oneTypeOf,
+  remainingReward,
+  remainingRewardOf,
   targetUnits,
   unitsOf,
   type Beat,
@@ -34,6 +36,7 @@ const job = (over: Partial<FreelanceJob> = {}): FreelanceJob => ({
   progressDesired: 500,
   submissionMultiplier: 1,
   rewardPerContribution: 220,
+  rewardRemaining: null,
   expiresAt: null,
   lastModified: '2026-12-01T06:13:47.924+00:00',
   ...over,
@@ -267,4 +270,29 @@ test('a public pull with a grant and nothing recorded against it is a soft note'
   const access = corporationAccess(true, [publicBeat('2026-12-01T07:16:30Z')])
   assert.deepEqual(access, { kind: 'public', at: '2026-12-01T07:16:30Z' })
   assert.match(accessNotice(access, 'A Corp') ?? '', /public jobs only/)
+})
+
+test('remainingReward: the reward that a pilot can still earn from a job', () => {
+  // EVE's own figure, when the job has one.
+  assert.equal(remainingReward(job({ rewardRemaining: 13_189_800 })), 13_189_800)
+  // Else the units not yet delivered at the reward for one unit.
+  assert.equal(remainingReward(job()), (500 - 120) * 220)
+  // More delivered than the target is not a negative reward.
+  assert.equal(remainingReward(job({ progressCurrent: 600 })), 0)
+  // No target, or no reward for one unit: not known, so 0.
+  assert.equal(remainingReward(job({ progressDesired: Number.MAX_SAFE_INTEGER })), 0)
+  assert.equal(remainingReward(job({ rewardPerContribution: null })), 0)
+  // A job that is not active pays nothing more.
+  assert.equal(remainingReward(job({ state: 'Closed', rewardRemaining: 5_000 })), 0)
+  assert.equal(remainingReward(job({ state: 'Expired' })), 0)
+})
+
+test('remainingRewardOf: the sum over the jobs of one need', () => {
+  const linked = [
+    { typeId: 21017, source: 'auto' as const, job: job({ jobId: 'a', rewardRemaining: 1_000 }) },
+    { typeId: 21017, source: 'manual' as const, job: job({ jobId: 'b', rewardRemaining: 250 }) },
+    { typeId: 21017, source: 'auto' as const, job: job({ jobId: 'c', state: 'Closed', rewardRemaining: 9_999 }) },
+  ]
+  assert.equal(remainingRewardOf(linked), 1_250)
+  assert.equal(remainingRewardOf([]), 0)
 })
