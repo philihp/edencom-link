@@ -6,7 +6,11 @@
 --     the service role, from src/app/mail/lib.ts, the only thing that sends;
 --   * request_id is used once: the unique index refuses a reused key whatever
 --     became of the first attempt, which is what keeps a retried send from
---     going out twice (the race the lib's own read cannot close).
+--     going out twice (the race the lib's own read cannot close);
+--   * the sender is a character of the row's own account that holds a token
+--     with the send grant, and the sender and the draft never change after
+--     the insert (the mail_send_log_own_sender trigger) — so no writer can
+--     record a mail to go out as another account's character.
 --
 -- Run against a THROWAWAY database from the repo root (it creates stand-in
 -- tables named after the real ones): DATABASE_URL='postgresql://…/throwaway'
@@ -24,7 +28,14 @@ as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
 
 create table public.registration (
   id uuid primary key,
-  user_id uuid
+  user_id uuid,
+  character_id bigint
+);
+
+create table public.token (
+  id uuid primary key default gen_random_uuid(),
+  registration_id uuid not null references public.registration(id) on delete cascade,
+  scope text[] not null default '{}'
 );
 
 -- The table under test, verbatim from the migration minus the auth.users FK.
@@ -54,6 +65,58 @@ create policy "Users read own mail sends"
   to authenticated
   using (user_id = (select auth.uid()));
 
+-- The trigger under test, verbatim from migration 20261207221642.
+create or replace function public.mail_send_log_own_sender()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if tg_op = 'INSERT' then
+    if not exists (
+      select 1
+      from public.registration r
+      where r.id = new.registration_id
+        and r.user_id = new.user_id
+        and r.character_id is not null
+    ) then
+      raise exception 'mail_send_log: registration % is not a character of account %',
+        new.registration_id, new.user_id
+        using errcode = '42501';
+    end if;
+    if not exists (
+      select 1
+      from public.token t
+      where t.registration_id = new.registration_id
+        and t.scope @> array['esi-mail.send_mail.v1']
+    ) then
+      raise exception 'mail_send_log: registration % holds no token with the send grant',
+        new.registration_id
+        using errcode = '42501';
+    end if;
+    return new;
+  end if;
+
+  if new.user_id is distinct from old.user_id
+    or new.registration_id is distinct from old.registration_id
+    or new.request_id is distinct from old.request_id
+    or new.recipients is distinct from old.recipients
+    or new.subject is distinct from old.subject
+    or new.body is distinct from old.body
+    or new.approved_cost is distinct from old.approved_cost
+    or new.source is distinct from old.source
+  then
+    raise exception 'mail_send_log: the sender and the draft of mail % cannot change', old.id
+      using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger mail_send_log_own_sender
+  before insert or update on public.mail_send_log
+  for each row execute function public.mail_send_log_own_sender();
+
 grant usage on schema public to anon, authenticated;
 grant select on public.mail_send_log to authenticated;
 grant all    on public.mail_send_log to service_role;
@@ -63,8 +126,21 @@ grant all    on public.mail_send_log to service_role;
 \set areg  '00000000-0000-0000-0000-0000000000aa'
 \set breg  '00000000-0000-0000-0000-0000000000bb'
 \set key   '22222222-2222-2222-2222-222222222222'
+-- alice's second character: logged in, but without the send grant.
+\set anogrant '00000000-0000-0000-0000-0000000000ac'
+-- alice's third: a registration with no character yet.
+\set anochar  '00000000-0000-0000-0000-0000000000ad'
 
-insert into public.registration values (:'areg', :'alice'), (:'breg', :'bob');
+insert into public.registration values
+  (:'areg', :'alice', 90000010),
+  (:'breg', :'bob', 90000020),
+  (:'anogrant', :'alice', 90000011),
+  (:'anochar', :'alice', null);
+insert into public.token (registration_id, scope) values
+  (:'areg', array['esi-assets.read_assets.v1', 'esi-mail.send_mail.v1']),
+  (:'breg', array['esi-mail.send_mail.v1']),
+  (:'anogrant', array['esi-mail.read_mail.v1']),
+  (:'anochar', array['esi-mail.send_mail.v1']);
 
 -- Written as the service role would: directly, no policy involved.
 insert into public.mail_send_log (user_id, registration_id, request_id, recipients, subject, body, status)
@@ -200,6 +276,103 @@ begin
   raise exception 'a status outside queued/pending/ok/error was accepted';
 exception when check_violation then
   null;
+end $$;
+
+-- ── The sender is a character of the row's own account ───────────────────
+-- What every send path stores before ESI is called: alice cannot queue a mail
+-- as bob's character, whatever code writes the row.
+do $$
+declare
+  st text;
+begin
+  foreach st in array array['queued', 'pending'] loop
+    begin
+      insert into public.mail_send_log (user_id, registration_id, request_id, recipients, subject, body, status)
+      values ('a0000000-0000-0000-0000-000000000000', '00000000-0000-0000-0000-0000000000bb',
+              gen_random_uuid(), '[{"recipient_id":90000001,"recipient_type":"character"}]', 's', 'b', st);
+      raise exception 'a % row as another account''s character was accepted', st;
+    exception when insufficient_privilege then
+      null;
+    end;
+  end loop;
+end $$;
+
+-- A registration with no character cannot send.
+do $$
+begin
+  insert into public.mail_send_log (user_id, registration_id, request_id, recipients, subject, body, status)
+  values ('a0000000-0000-0000-0000-000000000000', '00000000-0000-0000-0000-0000000000ad',
+          gen_random_uuid(), '[]', 's', 'b', 'queued');
+  raise exception 'a registration with no character was accepted as a sender';
+exception when insufficient_privilege then
+  null;
+end $$;
+
+-- An own character without the send grant cannot send.
+do $$
+begin
+  insert into public.mail_send_log (user_id, registration_id, request_id, recipients, subject, body, status)
+  values ('a0000000-0000-0000-0000-000000000000', '00000000-0000-0000-0000-0000000000ac',
+          gen_random_uuid(), '[]', 's', 'b', 'queued');
+  raise exception 'a character with no send grant was accepted as a sender';
+exception when insufficient_privilege then
+  null;
+end $$;
+
+-- Nor once its token is gone (the character unlinked its grant).
+delete from public.token where registration_id = :'areg';
+do $$
+begin
+  insert into public.mail_send_log (user_id, registration_id, request_id, recipients, subject, body, status)
+  values ('a0000000-0000-0000-0000-000000000000', '00000000-0000-0000-0000-0000000000aa',
+          gen_random_uuid(), '[]', 's', 'b', 'queued');
+  raise exception 'a character with no token was accepted as a sender';
+exception when insufficient_privilege then
+  null;
+end $$;
+insert into public.token (registration_id, scope) values (:'areg', array['esi-mail.send_mail.v1']);
+
+-- ── A stored row keeps its sender and its draft ──────────────────────────
+-- The queued row (77…) waits up to 10 minutes for the cron: it cannot be
+-- turned into a mail from someone else, or a different mail.
+do $$
+declare
+  change text;
+begin
+  foreach change in array array[
+    'registration_id = ''00000000-0000-0000-0000-0000000000bb''',
+    'user_id = ''b0000000-0000-0000-0000-000000000000''',
+    'request_id = gen_random_uuid()',
+    'recipients = ''[{"recipient_id":98000001,"recipient_type":"corporation"}]''',
+    'subject = ''other''',
+    'body = ''other''',
+    'approved_cost = 1000000',
+    'source = ''web'''
+  ] loop
+    begin
+      execute format(
+        'update public.mail_send_log set %s where request_id = ''77777777-7777-7777-7777-777777777777''',
+        change
+      );
+      raise exception 'a stored row accepted: %', change;
+    exception when insufficient_privilege then
+      null;
+    end;
+  end loop;
+end $$;
+
+-- The outcome still moves: claimed, then closed with ESI's answer.
+update public.mail_send_log set status = 'pending'
+  where request_id = '77777777-7777-7777-7777-777777777777';
+update public.mail_send_log set status = 'ok', mail_id = 42, finished_at = now()
+  where request_id = '77777777-7777-7777-7777-777777777777';
+do $$
+declare
+  st text;
+begin
+  select status into st from public.mail_send_log
+    where request_id = '77777777-7777-7777-7777-777777777777';
+  assert st = 'ok', format('the queued row should have closed ok, is %s', st);
 end $$;
 
 rollback;
