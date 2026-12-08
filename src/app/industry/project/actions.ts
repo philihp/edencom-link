@@ -44,7 +44,7 @@ const writeError = (error: { code?: string; message: string }): string =>
 // place of a wait for the next pull: a new project, or one that is open
 // again, can take the jobs that no project holds. The function is the
 // service role's (industry_project_autobind); the corporation is the one of a
-// project that the caller owns. Best effort: the hourly pull runs it too.
+// project that the caller owns. Best effort: the scheduled pull runs it too.
 const autobind = async (corporationId: number | null): Promise<void> => {
   if (corporationId == null) return
   const { error } = await createServiceClient().rpc('industry_project_autobind', { p_corporation_id: corporationId })
@@ -235,9 +235,9 @@ export const deleteProject = async (id: string): Promise<ActionResult> => {
 }
 
 // Read the freelance jobs of the project's corporation now: the refresh
-// button of the project page. It starts the same workflow as the hourly run,
+// button of the project page. It starts the same workflow as the scheduled run,
 // for this one corporation. Only the owner of an OPEN project can ask, since
-// the hourly run pulls a corporation for the same reason and no other.
+// the scheduled run pulls a corporation for the same reason and no other.
 export const refreshFreelanceJobs = async (id: string): Promise<ActionResult> => {
   if (!isProjectId(id)) return { error: 'No such project.' }
   const { supabase, userId } = await requireUser()

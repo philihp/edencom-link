@@ -192,7 +192,7 @@ export const JOBS: readonly JobEntry[] = [
     scopes: ['esi-corporations.read_structures.v1'],
   },
   // Freelance jobs, for the industry projects (docs/industry-project/design.md
-  // section 4). Hourly, and only for a corporation with an open project; its
+  // section 4). Every 5 minutes, and only for a corporation with an open project; its
   // refresh button is on the project page, not here.
   {
     job: 'corp-freelance-jobs',

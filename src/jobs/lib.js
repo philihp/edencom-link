@@ -504,7 +504,10 @@ const recentDenials = async (tag) => {
   }
 }
 
-export const forEachCorporation = async (tag, { scope, registrationIds }, handler) => {
+// `recentRunMs` is the window of the five-minute rule for this job: a job
+// that is scheduled every five minutes passes a shorter one, so that a
+// scheduled run does not stop for the run before it.
+export const forEachCorporation = async (tag, { scope, registrationIds, recentRunMs = RECENT_RUN_MS }, handler) => {
   const seenCorps = new Set()
   const summary = { ran: 0, skippedRecent: 0, seenCorps }
   const denied = await recentDenials(tag)
@@ -531,11 +534,11 @@ export const forEachCorporation = async (tag, { scope, registrationIds }, handle
       }
       // The corp was pulled, by any token, within the last five minutes: stop
       // cold, no heartbeat, and count it handled for this run.
-      if (await ranRecently(tag, { corporationId: corporation_id })) {
+      if (await ranRecently(tag, { corporationId: corporation_id }, recentRunMs)) {
         seenCorps.add(corporation_id)
         summary.skippedRecent += 1
         console.log(
-          `[${tag}] ${ctx}: corp ${corporation_id} ran within the last ${RECENT_RUN_MS / 60000} minutes, not again`
+          `[${tag}] ${ctx}: corp ${corporation_id} ran within the last ${recentRunMs / 60000} minutes, not again`
         )
         return
       }

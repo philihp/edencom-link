@@ -19,10 +19,21 @@ import type { Contributor, ContributorLine } from './contributors.ts'
 export const THANKS_SOURCE = 'project'
 
 // At most this many thank-you mails are queued for one corporation in one
-// run. EVE refuses a character that sends many mails in a short time, and a
-// refused mail is not sent again; the pilots that wait get theirs after the
-// next pull.
-export const MAX_THANKS_PER_RUN = 5
+// hour. EVE refuses a character that sends many mails in a short time, and a
+// refused mail is not sent again; the pilots that wait get theirs after a
+// later pull. The limit was "in one run" while the pull was each hour; it is
+// by the hour now that the pull is every 5 minutes, so the rate is the same.
+export const MAX_THANKS_PER_HOUR = 5
+
+// The mails that one run can queue for a corporation: the limit of the hour
+// less the mails that went to the queue in the last hour.
+export const thanksBudget = (queuedLastHour: number): number => Math.max(0, MAX_THANKS_PER_HOUR - queuedLastHour)
+
+// A pilot gets at most one mail an hour for a project (the owner's rule,
+// 2026-12-07, "at most one an hour"). The freelance jobs are read every 5
+// minutes; a pilot who delivers in many small parts gets the first mail at
+// once and then one digest an hour, not a mail for each part.
+export const THANKS_INTERVAL_MS = 60 * 60 * 1000
 
 // What a pilot had delivered of one component, from the first delivery on:
 // the units, and the ISK that the freelance jobs paid for them.
@@ -42,6 +53,9 @@ export type ThanksRow = {
   failed: boolean
   units: number
   lines: readonly ThanksLine[]
+  // When the mail went to the queue, or when the row was written if it did
+  // not: milliseconds. Null: not known, which never holds a mail back.
+  at: number | null
 }
 
 // A pilot who is owed a mail.
@@ -68,10 +82,10 @@ const unitsOfType = (lines: readonly ThanksLine[], typeId: number): number =>
 // Something is delivered that the last mail did not cover. A row that did
 // not record its components (a mail of the first form) is compared by its
 // total.
-const hasNew = (now: readonly ContributorLine[], row: ThanksRow): boolean =>
+const hasNew = (delivered: readonly ContributorLine[], row: ThanksRow): boolean =>
   row.lines.length === 0
-    ? sum(map((l) => l.units, now)) > row.units
-    : any((l) => l.units > unitsOfType(row.lines, l.typeId), [...now])
+    ? sum(map((l) => l.units, delivered)) > row.units
+    : any((l) => l.units > unitsOfType(row.lines, l.typeId), [...delivered])
 
 const recorded = (row: ThanksRow | undefined): readonly ThanksLine[] | null =>
   row == null || row.lines.length === 0 ? null : row.lines
@@ -80,13 +94,18 @@ const recorded = (row: ThanksRow | undefined): readonly ThanksLine[] | null =>
 const lastSent = (rows: readonly ThanksRow[]): ThanksRow | undefined =>
   last(filter((r: ThanksRow) => r.queued && !r.failed, [...rows]))
 
+// The last mail is too new for the next one to follow it.
+const tooSoon = (row: ThanksRow, now: number): boolean => row.at != null && now - row.at < THANKS_INTERVAL_MS
+
 // A refused mail is not sent again by itself: the pilot gets the next mail
 // when they deliver more, and that mail counts from the last one they got.
-const owedOf = (contributor: Contributor, rows: readonly ThanksRow[]): Owed[] => {
+// The next mail waits until the last one is an hour old; a later run sends it
+// with all that is new by then.
+const owedOf = (contributor: Contributor, rows: readonly ThanksRow[], now: number): Owed[] => {
   const ordered = byMailNumber([...rows])
   const latest = last(ordered)
-  const now: readonly ThanksLine[] = contributor.lines
-  if (latest == null) return [{ contributor, mailNumber: 1, requestId: null, covered: now, before: null }]
+  const delivered: readonly ThanksLine[] = contributor.lines
+  if (latest == null) return [{ contributor, mailNumber: 1, requestId: null, covered: delivered, before: null }]
   // A row with no mail: finish it, with what it holds.
   if (!latest.queued)
     return [
@@ -94,17 +113,17 @@ const owedOf = (contributor: Contributor, rows: readonly ThanksRow[]): Owed[] =>
         contributor,
         mailNumber: latest.mailNumber,
         requestId: latest.requestId,
-        covered: recorded(latest) ?? now,
+        covered: recorded(latest) ?? delivered,
         before: recorded(lastSent(init(ordered))),
       },
     ]
-  return hasNew(now, latest)
+  return hasNew(delivered, latest) && !tooSoon(latest, now)
     ? [
         {
           contributor,
           mailNumber: latest.mailNumber + 1,
           requestId: null,
-          covered: now,
+          covered: delivered,
           before: recorded(lastSent(ordered)),
         },
       ]
@@ -114,11 +133,11 @@ const owedOf = (contributor: Contributor, rows: readonly ThanksRow[]): Owed[] =>
 // Everyone who delivered something that no queued mail covers, the largest
 // contribution first (the order of contributorRows). Not a pilot who only
 // signed up, and not a character of the project's owner: `yours` on a
-// contributor says so.
-export const owedThanks = (contributors: readonly Contributor[], rows: readonly ThanksRow[]): Owed[] => {
+// contributor says so. `now` is the time of the run, in milliseconds.
+export const owedThanks = (contributors: readonly Contributor[], rows: readonly ThanksRow[], now: number): Owed[] => {
   const byCharacter = groupBy((r: ThanksRow) => String(r.characterId), [...rows])
   return chain(
-    (c: Contributor) => owedOf(c, byCharacter[String(c.characterId)] ?? []),
+    (c: Contributor) => owedOf(c, byCharacter[String(c.characterId)] ?? [], now),
     filter((c: Contributor) => !c.signedUpOnly && !c.yours, [...contributors])
   )
 }

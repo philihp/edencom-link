@@ -13,9 +13,17 @@ import { RECENT_RUN_MS, recentlyRan } from './recentRun.js'
 // run ended ok, or still going, within the last five minutes — a skip, which
 // pulled nothing, aside. A failed read answers false — asking ESI again is the
 // safe side.
-export const ranRecently = async (tag, { registrationId = null, corporationId = null } = {}) => {
+//
+// `windowMs` is for a job whose own schedule is as short as the rule: with
+// the five minutes, each scheduled run of a job that runs every five minutes
+// stops for the run before it (corp-freelance-jobs passes a shorter window).
+export const ranRecently = async (
+  tag,
+  { registrationId = null, corporationId = null } = {},
+  windowMs = RECENT_RUN_MS
+) => {
   const now = Date.now()
-  const since = new Date(now - RECENT_RUN_MS).toISOString()
+  const since = new Date(now - windowMs).toISOString()
   const scope = (query) => {
     if (corporationId != null) return query.eq('corporation_id', corporationId)
     const noCorp = query.is('corporation_id', null)
@@ -31,7 +39,7 @@ export const ranRecently = async (tag, { registrationId = null, corporationId = 
     ])
     if (ended.error) throw ended.error
     if (open.error) throw open.error
-    return recentlyRan([...(ended.data ?? []), ...(open.data ?? [])], now)
+    return recentlyRan([...(ended.data ?? []), ...(open.data ?? [])], now, windowMs)
   } catch (e) {
     console.warn(`[${tag}] recent-run check unavailable, running: ${e?.message ?? e}`)
     return false

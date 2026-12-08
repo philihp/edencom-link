@@ -1,6 +1,7 @@
 'use client'
 // The refresh button of the freelance jobs panel: reads the jobs of the
-// project's corporation now, in place of a wait for the hourly run.
+// project's corporation now, in place of a wait for the scheduled run
+// (every 5 minutes).
 import { useState, useTransition } from 'react'
 
 import { refreshFreelanceJobs } from '../actions'
