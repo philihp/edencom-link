@@ -3,10 +3,11 @@
 // 6, "Thank-you mail"), with what it does in one line: who sends the mail, or
 // why no mail can go out.
 import Link from 'next/link'
-import { useState, useTransition } from 'react'
+import { useOptimistic, useState, useTransition } from 'react'
 
 import { setThankContributors, type ActionResult } from '../actions'
 import styles from '../project.module.css'
+import { Switch } from '../../../switch'
 
 type ThanksControlProps = {
   projectId: string
@@ -23,9 +24,13 @@ type ThanksControlProps = {
 export const ThanksControl = ({ projectId, on, senderName, corporationName, isPublic }: ThanksControlProps) => {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [pending, startTransition] = useTransition()
+  // The switch slides at the press; when the change is refused, it goes back
+  // at the end of the transition.
+  const [shown, setShown] = useOptimistic(on)
 
   const toggle = () =>
     startTransition(async () => {
+      setShown(!on)
       setMessage(null)
       const result: ActionResult = await setThankContributors(projectId, !on)
       if (result.error) setMessage({ ok: false, text: result.error })
@@ -34,8 +39,10 @@ export const ThanksControl = ({ projectId, on, senderName, corporationName, isPu
 
   return (
     <div className={styles.controls}>
+      <Switch on={shown} label="Thank-you mail" pending={pending} onToggle={toggle} />
       <span>
-        <strong>thank-you mail</strong> {on ? 'on' : 'off'}
+        <strong>thank-you mail</strong>{' '}
+        <span className={shown ? styles.switchOn : styles.switchOff}>{shown ? 'on' : 'off'}</span>
       </span>
       <span className={styles.note}>
         {!on ? (
@@ -60,10 +67,6 @@ export const ThanksControl = ({ projectId, on, senderName, corporationName, isPu
           {message.text}
         </span>
       ) : null}
-      <span className={styles.spacer} />
-      <button type="button" disabled={pending} onClick={toggle}>
-        {on ? 'turn it off' : 'turn it on'}
-      </button>
     </div>
   )
 }
