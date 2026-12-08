@@ -10,7 +10,7 @@
 // A unit with no such character, or where no character holds the role, reads
 // the public listing with no token (src/jobs/corpFreelanceJobs.js).
 //
-// Both triggers start() this: the hourly cron route bare, the refresh button
+// Both triggers start() this: the cron route (every 5 minutes) bare, the refresh button
 // of a project page with an OnDemandTarget that names the corporation.
 // corp_freelance_job is written in place, so a retried or replayed step is
 // harmless.

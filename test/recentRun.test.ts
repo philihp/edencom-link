@@ -24,6 +24,15 @@ test('a run still going counts while it is young, and reads as stuck once old', 
   assert.equal(recentlyRan([{ started_at: ago(RECENT_RUN_MS + 1), ended_at: null, ok: null }], NOW), false)
 })
 
+test('a job on a five-minute schedule passes a shorter window, so a scheduled run does not stop for the one before', () => {
+  // The run before started 5 minutes ago and took 12 seconds.
+  const before = [{ started_at: ago(300_000), ended_at: ago(288_000), ok: true }]
+  assert.equal(recentlyRan(before, NOW), true)
+  assert.equal(recentlyRan(before, NOW, 3 * 60 * 1000), false)
+  // A refresh pressed a minute after a pull still stops.
+  assert.equal(recentlyRan([{ started_at: ago(72_000), ended_at: ago(60_000), ok: true }], NOW, 3 * 60 * 1000), true)
+})
+
 test('a failed run never counts: the next start is the retry', () => {
   assert.equal(recentlyRan([{ started_at: ago(90_000), ended_at: ago(60_000), ok: false }], NOW), false)
 })

@@ -108,9 +108,9 @@ export const FreelancePanel = ({ projectId, open, freelance, names }: FreelanceP
       )}
       <div className={industryStyles.panelFoot}>
         <span>
-          Read each hour while the project is open. After each pull a new active job for one item type is linked by
-          itself to the oldest open project that still needs the item. A job that you took off stays off until you link
-          it again.
+          Read every 5 minutes while the project is open. After each pull a new active job for one item type is linked
+          by itself to the oldest open project that still needs the item. A job that you took off stays off until you
+          link it again.
         </span>
       </div>
     </section>

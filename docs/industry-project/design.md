@@ -184,7 +184,12 @@ Built in stage 3. Job **`corp-freelance-jobs`**
   a `corp_job_access` row for `corp-freelance-jobs`, as every corp job
   does.
 - It runs only for corporations that have an **open project**. A
-  corporation with no project is never pulled. Hourly, at :16 **(Q 9)**.
+  corporation with no project is never pulled. Every 5 minutes, at :01,
+  :06 and so on (the owner's rule, 2026-12-08; it was hourly at :16,
+  **Q 9**). With no open project of a corporation the cron route starts
+  no workflow. The five-minute rule of the extract jobs has a window of 3
+  minutes for this job: with the usual window each second scheduled run
+  stops for the run before it.
   The workflow's first step reads the open projects and makes one unit of
   work for each corporation (`pullUnits`). A refresh button on the project
   page starts the same workflow for that corporation (coalesced, as every
@@ -201,14 +206,16 @@ Built in stage 3. Job **`corp-freelance-jobs`**
   (`participants_modified`). For an **active** job the participants are
   read on every run: a pilot who signs up and delivers nothing may not move
   the job's `last_modified`, and the sign-up is what a call needs (section
-  7). This is one call for each active job each hour.
+  7). This is one call for each active job each run.
 - A job is written in place (its facts are fixed at creation; progress and
   state are overwritten). A participant row is written only when
   `contributed`, `state` or the name changed. Nothing is deleted.
 - **Rate limit.** The listing and the participants route share one ESI
   group, `corp-freelance-job`: 300 tokens in 15 minutes for each character,
-  and a good answer costs 2. A run spends at most 60 calls on them for one
-  corporation. What does not fit waits for the next run: active jobs first,
+  and a good answer costs 2. A run spends at most 36 calls on them for one
+  corporation: a quarter of an hour has three scheduled runs and can have
+  one by the refresh button, and four runs of 36 calls are 288 tokens.
+  (The limit was 60 calls while the pull was hourly.) What does not fit waits for the next run: active jobs first,
   then the jobs that changed last. The detail route is in the public group
   (12,000 tokens) and has its own cap of 100 for each run.
 - **Fallback with no manager token.** When no character of the corporation
@@ -515,8 +522,11 @@ measured in number of items and how much money they've made". Reading:
   corporation, the link). A delivery section has one line for each
   component (units and ISK), then the items and the reward of the section.
   The section names are bold (`<b>`, which EVE mail shows), each fact
-  starts with a hyphen. A pull is hourly, so a pilot gets at most one mail
-  an hour for a project.
+  starts with a hyphen. A pilot gets at most one mail an hour for a
+  project (`THANKS_INTERVAL_MS`): the first mail goes after the first pull
+  that sees a delivery, and the next one waits until the last mail is an
+  hour old, then covers all that is new. The pull is every 5 minutes, so
+  without this rule a pilot who delivers in many parts gets many mails.
 - **The ISK is the reward of the freelance jobs**: `contributed` ×
   `reward_per_contribution` of each job the units went to
   (`contributorRows`, the `reward` of a line). ESI does not say what was
@@ -546,11 +556,11 @@ measured in number of items and how much money they've made". Reading:
 - **When** (`sendThanks.ts`): after each pull of the corporation's
   freelance jobs (a second step of the `corp-freelance-jobs` workflow,
   best effort), when the owner closes the project, and when the owner
-  turns the mail on. At most 5 mails per corporation per run
-  (`MAX_THANKS_PER_RUN`), the largest contribution first, because EVE
-  refuses a character that sends many mails in a short time and a refused
-  mail is not sent again; the other pilots get theirs after the next
-  pull.
+  turns the mail on. At most 5 mails per corporation per hour
+  (`MAX_THANKS_PER_HOUR`; a run counts the mails that went to the queue
+  in the last hour), the largest contribution first, because EVE refuses
+  a character that sends many mails in a short time and a refused mail is
+  not sent again; the other pilots get theirs after a later pull.
 - **The sender.** "The mail should come from the corp who owns the
   project." ESI sends mail only as a character, so the sender is a
   character of the owner that is in the project's corporation and holds
@@ -688,9 +698,9 @@ open         = max(0, R − D − Σ locked)       what anyone can still call
   go back to the tentative part of the call. The delivery to the freelance
   job then raises `C` and `D`. There is no hold between the two: until
   the site sees the freelance delivery, the units are open and another
-  pilot's build can take them. `corp-freelance-jobs` runs each hour, so
-  the page can show this gap for up to an hour after a delivery in game;
-  the refresh button closes it.
+  pilot's build can take them. `corp-freelance-jobs` runs every 5
+  minutes, so the page can show this gap for up to 5 minutes after a
+  delivery in game; the refresh button closes it.
 
 The owner's example: 79 needed. A calls 50 with 50 in build: locked 50,
 open 29. B, C and D each call 29: all tentative. C starts a job of 29:
@@ -1122,7 +1132,8 @@ The owner answered all of these on 2026-11-30 and 2026-12-01.
    every contributor and every call, a signed-out visitor with a link
    included.
 9. **Pull rate.** Answered: `corp-freelance-jobs` hourly, only for
-   corporations with an open project, plus the refresh button.
+   corporations with an open project, plus the refresh button. Changed
+   2026-12-08: every 5 minutes.
 10. **Scopes.** Answered (2026-11-30): both scopes are wanted. They are
     added in one PR, so pilots re-auth once.
 11. **Stock on hand.** Settled by question 14: no typed "in hand" number.

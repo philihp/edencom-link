@@ -31,7 +31,8 @@ import { enqueueMail, sendGrantHeld } from '../../mail/lib'
 import { contributorRows, type ContributionJob } from './contributors'
 import { corporationLabel, corporationNames, loadLinkedJobs, loadParticipants } from './load'
 import {
-  MAX_THANKS_PER_RUN,
+  thanksBudget,
+  THANKS_INTERVAL_MS,
   newSince,
   owedThanks,
   pickSender,
@@ -69,6 +70,7 @@ type ThanksDbRow = {
   mail_number: number | string
   request_id: string
   queued_at: string | null
+  created_at: string | null
   mail_log_id: number | string | null
   units: number | string
   lines: LineDb[] | null
@@ -143,10 +145,15 @@ const refusedMails = async (supabase: SupabaseClient, logIds: readonly number[])
   return new Set(map((r) => Number(r.id), data ?? []))
 }
 
+const timeOf = (iso: string | null): number | null => {
+  const at = iso == null ? NaN : Date.parse(iso)
+  return Number.isFinite(at) ? at : null
+}
+
 const loadThanks = async (supabase: SupabaseClient, projectId: string): Promise<ThanksRow[]> => {
   const { data, error } = await supabase
     .from('industry_project_thanks')
-    .select('character_id, mail_number, request_id, queued_at, mail_log_id, units, lines')
+    .select('character_id, mail_number, request_id, queued_at, created_at, mail_log_id, units, lines')
     .eq('project_id', projectId)
     .returns<ThanksDbRow[]>()
   if (error) throw new Error(`thanks read failed: ${error.message}`)
@@ -163,6 +170,7 @@ const loadThanks = async (supabase: SupabaseClient, projectId: string): Promise<
       failed: r.mail_log_id != null && refused.has(Number(r.mail_log_id)),
       units: Number(r.units),
       lines: map(fromLineDb, r.lines ?? []),
+      at: timeOf(r.queued_at ?? r.created_at),
     }),
     data ?? []
   )
@@ -335,7 +343,7 @@ const thankProject = async (supabase: SupabaseClient, project: ProjectRow, budge
   const ownCharacterIds = new Set(
     chain((r: RegistrationRow) => (r.character_id == null ? [] : [Number(r.character_id)]), registrations)
   )
-  const owed = owedThanks(contributorRows(participants, jobs, {}, ownCharacterIds), rows)
+  const owed = owedThanks(contributorRows(participants, jobs, {}, ownCharacterIds), rows, Date.now())
   if (owed.length === 0) return NOTHING
 
   const corporationId = Number(project.corporation_id)
@@ -371,16 +379,35 @@ const thankProject = async (supabase: SupabaseClient, project: ProjectRow, budge
   return { queued, waiting: owed.length - now.length, noSender: 0 }
 }
 
-// Thank the contributors of every project of a corporation. A project that
+// The mails of these projects that went to the queue in the last hour.
+const queuedLastHour = async (supabase: SupabaseClient, projectIds: readonly string[]): Promise<number> => {
+  if (projectIds.length === 0) return 0
+  const { count, error } = await supabase
+    .from('industry_project_thanks')
+    .select('project_id', { count: 'exact', head: true })
+    .in('project_id', [...projectIds])
+    .gt('queued_at', new Date(Date.now() - THANKS_INTERVAL_MS).toISOString())
+  if (error) throw new Error(`thanks count failed: ${error.message}`)
+  return count ?? 0
+}
+
+// Thank the contributors of every project of a corporation: at most
+// MAX_THANKS_PER_HOUR mails in an hour for the corporation. A project that
 // fails does not stop the others; the next run tries it again.
 export const thankContributors = async (corporationId: number): Promise<ThanksSummary> => {
   const supabase = createServiceClient()
   const projects = await loadProjects(supabase, corporationId)
+  const budget = thanksBudget(
+    await queuedLastHour(
+      supabase,
+      map((p) => p.id, projects)
+    )
+  )
   const summary = await reduce<ProjectRow, Promise<ThanksSummary>>(
     (done, project) =>
       done.then(async (acc) => {
         try {
-          return add(acc, await thankProject(supabase, project, MAX_THANKS_PER_RUN - acc.queued))
+          return add(acc, await thankProject(supabase, project, budget - acc.queued))
         } catch (e) {
           console.error(`[${TAG}] ${project.id} failed: ${(e as Error).message}`)
           return acc

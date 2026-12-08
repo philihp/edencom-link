@@ -58,10 +58,19 @@ import { ranRecently } from './ranRecently.js'
 const TAG = 'corp-freelance-jobs'
 export const SCOPE = 'esi-corporations.read_freelance_jobs.v1'
 
-// Calls to the two corporation routes in one run for one corporation: 60
-// calls are 120 of the 300 tokens, so a refresh pressed just after a
-// scheduled run still fits in the same quarter of an hour.
-const MANAGER_CALL_BUDGET = 60
+// Calls to the two corporation routes in one run for one corporation. The
+// job is scheduled every 5 minutes, so a quarter of an hour has three
+// scheduled runs, and one more when the refresh button is pressed: four runs
+// of 36 calls are 288 of the 300 tokens.
+const MANAGER_CALL_BUDGET = 36
+
+// The window of the five-minute rule for this job (ranRecently.js). The job
+// is scheduled every 5 minutes, and a scheduled run starts a little less than
+// 5 minutes after the end of the run before it. With the usual window each
+// second run stops cold, and the pull is every 10 minutes. With 3 minutes a
+// scheduled run always goes, and a refresh pressed just after a pull still
+// does not ask ESI again.
+const RECENT_RUN_MS = 3 * 60 * 1000
 // Pages of the public listing in one run for one corporation.
 const MAX_PUBLIC_PAGES = 100
 // Details read in one run for one corporation. The detail route is in the
@@ -292,8 +301,8 @@ const pullPublic = async (corporation_id) => {
 // `userId` (the owner of the corporation's oldest open project) keeps the row
 // out of the rows that every signed-in account reads.
 const runPublic = async (corporationId, userId) => {
-  if (await ranRecently(TAG, { corporationId })) {
-    console.log(`[${TAG}] corp ${corporationId} ran within the last five minutes, not again`)
+  if (await ranRecently(TAG, { corporationId }, RECENT_RUN_MS)) {
+    console.log(`[${TAG}] corp ${corporationId} ran within the last ${RECENT_RUN_MS / 60000} minutes, not again`)
     return { ran: 0, skippedRecent: 1 }
   }
   const runId = randomInt(1, 2 ** 48)
@@ -324,7 +333,7 @@ const pulled = (summary, corporationId) => map(Number, [...summary.seenCorps]).i
 export const runCorpFreelanceJobs = async ({ corporationId, registrationIds, userId } = {}) => {
   const asManager =
     corporationId == null || (registrationIds ?? []).length > 0
-      ? await forEachCorporation(TAG, { scope: SCOPE, registrationIds }, pullAsManager)
+      ? await forEachCorporation(TAG, { scope: SCOPE, registrationIds, recentRunMs: RECENT_RUN_MS }, pullAsManager)
       : NOTHING
   if (corporationId == null || pulled(asManager, corporationId)) return asManager
   const asPublic = await runPublic(corporationId, userId)

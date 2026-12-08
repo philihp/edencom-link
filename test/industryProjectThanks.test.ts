@@ -5,8 +5,10 @@ import test from 'node:test'
 
 import { contributorRows, type Participant } from '../src/app/industry/project/contributors.ts'
 import {
-  MAX_THANKS_PER_RUN,
+  MAX_THANKS_PER_HOUR,
+  thanksBudget,
   newSince,
+  THANKS_INTERVAL_MS,
   owedThanks,
   pickSender,
   thanksBody,
@@ -55,7 +57,11 @@ const contributors = contributorRows(
 
 const marines = (units: number): ThanksLine => ({ typeId: MARINES, units, reward: units * 69_420 })
 
-// One mail of Kina, queued and not refused unless the test says so.
+// The time of the run.
+const NOW = Date.parse('2026-12-08T04:00:00Z')
+
+// One mail of Kina, queued two hours before the run and not refused, unless
+// the test says so.
 const row = (mailNumber: number, lines: ThanksLine[], more: Partial<ThanksRow> = {}): ThanksRow => ({
   characterId: KINA,
   mailNumber,
@@ -64,12 +70,14 @@ const row = (mailNumber: number, lines: ThanksLine[], more: Partial<ThanksRow> =
   failed: false,
   units: lines.reduce((n, l) => n + l.units, 0),
   lines,
+  at: NOW - 2 * THANKS_INTERVAL_MS,
   ...more,
 })
 
 const ids = (owed: ReturnType<typeof owedThanks>): number[] => owed.map((o) => o.contributor.characterId)
 
-const ofKina = (rows: ThanksRow[]) => owedThanks(contributors, rows).filter((o) => o.contributor.characterId === KINA)
+const ofKina = (rows: ThanksRow[]) =>
+  owedThanks(contributors, rows, NOW).filter((o) => o.contributor.characterId === KINA)
 
 test('the reward of a pilot is the reward of the jobs for what they delivered', () => {
   const kina = contributors.find((c) => c.characterId === KINA)
@@ -80,7 +88,7 @@ test('the reward of a pilot is the reward of the jobs for what they delivered', 
 })
 
 test('everyone who delivered and has no mail is owed the first one, the largest contribution first', () => {
-  const owed = owedThanks(contributors, [])
+  const owed = owedThanks(contributors, [], NOW)
   assert.deepEqual(ids(owed), [BUSY, KINA])
   assert.deepEqual(
     owed.map((o) => [o.mailNumber, o.requestId, o.before]),
@@ -93,11 +101,11 @@ test('everyone who delivered and has no mail is owed the first one, the largest 
 })
 
 test('a pilot who only signed up is not thanked', () => {
-  assert.equal(ids(owedThanks(contributors, [])).includes(IDLE), false)
+  assert.equal(ids(owedThanks(contributors, [], NOW)).includes(IDLE), false)
 })
 
 test('a character of the owner is not thanked', () => {
-  assert.equal(ids(owedThanks(contributors, [])).includes(OWNER), false)
+  assert.equal(ids(owedThanks(contributors, [], NOW)).includes(OWNER), false)
 })
 
 test('a pilot with nothing new since the last mail is not owed one', () => {
@@ -112,6 +120,30 @@ test('a pilot who delivered more since the last mail is owed the next mail, coun
   assert.deepEqual(owed.covered, [marines(22)])
   assert.deepEqual(owed.before, [marines(14)])
   assert.deepEqual(newSince(owed.covered, owed.before ?? []), [marines(8)])
+})
+
+test('the next mail waits until the last one is an hour old', () => {
+  const minutes = (n: number): number => NOW - n * 60 * 1000
+  // More delivered 5 minutes after the last mail: not yet.
+  assert.deepEqual(ofKina([row(1, [marines(14)], { at: minutes(5) })]), [])
+  assert.deepEqual(ofKina([row(1, [marines(14)], { at: minutes(59) })]), [])
+  // An hour after it: the next mail, with all that is new by then.
+  const [owed] = ofKina([row(1, [marines(14)], { at: minutes(60) })])
+  assert.equal(owed.mailNumber, 2)
+  assert.deepEqual(newSince(owed.covered, owed.before ?? []), [marines(8)])
+  // A refused mail holds the next one back the same way.
+  assert.deepEqual(ofKina([row(1, [marines(14)], { failed: true, at: minutes(5) })]), [])
+  // A row with no time does not hold a mail back.
+  assert.equal(ofKina([row(1, [marines(14)], { at: null })]).length, 1)
+})
+
+test('a row that was written and not queued is finished without a wait', () => {
+  const [owed] = ofKina([row(1, [marines(10)]), row(2, [marines(18)], { queued: false, at: NOW - 1000 })])
+  assert.equal(owed.requestId, 'r-kina-2')
+})
+
+test('the first mail of a pilot does not wait', () => {
+  assert.equal(ofKina([]).length, 1)
 })
 
 test('what is new is by component, and a component with nothing new is left out', () => {
@@ -150,8 +182,12 @@ test('a row of the first form of the mail has no components: it is compared by i
   assert.equal(owed.before, null)
 })
 
-test('one run queues a small number of mails', () => {
-  assert.ok(MAX_THANKS_PER_RUN >= 1 && MAX_THANKS_PER_RUN <= 10)
+test('a corporation queues a small number of mails in one hour', () => {
+  assert.ok(MAX_THANKS_PER_HOUR >= 1 && MAX_THANKS_PER_HOUR <= 10)
+  assert.equal(thanksBudget(0), MAX_THANKS_PER_HOUR)
+  assert.equal(thanksBudget(2), MAX_THANKS_PER_HOUR - 2)
+  assert.equal(thanksBudget(MAX_THANKS_PER_HOUR), 0)
+  assert.equal(thanksBudget(MAX_THANKS_PER_HOUR + 3), 0)
 })
 
 const CORP = 98734362
