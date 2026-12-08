@@ -256,8 +256,8 @@ reports "No space left on device"; `400` becomes `EINVAL`; `401`/`403` become
 
 Everything with a rule in it — sanitizing, deduplicating, rendering, the HTTP
 client — is in `internal/`, which builds and tests on any machine and is covered
-by `go test`. `fs.go` only translates. The CI job builds and tests it on Linux,
-which is what a runner is; the same source is what `make` produces on macOS.
+by `go test`. `fs.go` only translates. No CI job builds or tests it: run
+`make` and `make test` in `fuse/` on macOS.
 
 ## Known limits
 
