@@ -331,7 +331,6 @@ export const ProjectView = ({
               <span className={styles.caretSlot} />
               component
             </span>
-            <span className={styles.num}>need</span>
             <span className={styles.num}>build cost</span>
             <span>progress</span>
             <span className={styles.num}>remaining</span>
@@ -347,7 +346,6 @@ export const ProjectView = ({
                   {need.buildable ? null : <span className={styles.tag}>bought, not built</span>}
                   {jobTag == null ? null : <span className={styles.tag}>{jobTag}</span>}
                 </span>
-                <span className={styles.num}>{formatUnits(need.quantity)}</span>
                 <span className={styles.num} title={materials ? materialsHint(materials, names) : undefined}>
                   {materials == null ? (
                     <span className={industryStyles.faint}>—</span>
@@ -359,7 +357,9 @@ export const ProjectView = ({
                 </span>
                 <span className={styles.progressCell} title={barLabel(parts)}>
                   <ProgressBar parts={parts} />
-                  <span className={`${styles.num} ${styles.progressCount}`}>{formatUnits(parts.delivered)}</span>
+                  <span className={`${styles.num} ${styles.progressCount}`}>
+                    {formatUnits(parts.delivered)} of {formatUnits(need.quantity)}
+                  </span>
                 </span>
                 <span className={styles.num} title={remainingHint(jobs)}>
                   {jobs.length === 0 ? <span className={industryStyles.faint}>—</span> : formatIskValue(remaining)}
@@ -376,7 +376,10 @@ export const ProjectView = ({
               <details key={need.typeId} className={styles.needGroup}>
                 <summary className={styles.needSummary}>{needRow}</summary>
                 {jobs.map((l) => (
-                  <div key={l.job.jobId} className={`${styles.row} ${styles.linkedRow}`}>
+                  <div
+                    key={l.job.jobId}
+                    className={`${styles.row} ${styles.linkedRow} ${isOwner ? styles.linkedRowOwner : ''}`}
+                  >
                     <span className={styles.linkedName}>
                       <span className={styles.componentName}>{l.job.name}</span>
                       {l.source === 'manual' ? <span className={styles.tag}>linked by hand</span> : null}
@@ -390,9 +393,11 @@ export const ProjectView = ({
                         `${formatIskValue(l.job.rewardPerContribution)} per unit`
                       )}
                     </span>
-                    <span className={styles.linkedAction}>
-                      {isOwner ? <LinkButton projectId={project.id} jobId={l.job.jobId} verb="unlink" /> : null}
-                    </span>
+                    {isOwner ? (
+                      <span className={styles.linkedAction}>
+                        <LinkButton projectId={project.id} jobId={l.job.jobId} verb="unlink" />
+                      </span>
+                    ) : null}
                   </div>
                 ))}
               </details>

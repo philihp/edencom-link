@@ -510,8 +510,15 @@ units and by value, the cost to buy), tested.
 
 The owner's rule, 2026-12-08:
 
-- A row has five columns: component, need, build cost, progress, remaining.
-  No Jita split, no "open" and no "to buy" column.
+- A row has four columns: component, build cost, progress, remaining.
+  No Jita split, no "open" and no "to buy" column. The need has no column
+  of its own: the text beside the bar says "22 of 212" (in hand of need).
+- The tables of the page fit the width of a tablet (768 px) with no
+  sideways scroll: the name and the bar share what the number columns
+  leave, a job row has an action column only for the owner, and below
+  900 px the corporation of a contributor goes below the name of the
+  pilot. The six number tiles stand three in a line below 1,000 px. The
+  stock panel is not changed yet and still scrolls sideways there.
 - The freelance jobs of a component are folded under its row. A small caret at
   the start of the row points right while they are folded and down while they
   show; a press on the row opens and folds them. A component with no job has
@@ -525,7 +532,7 @@ The owner's rule, 2026-12-08:
   sentence below the title and no notes below the table that say how a
   number is counted. A status, a warning and an empty state stay, in one
   short sentence.
-- "Progress" is the bar with the units in hand beside it.
+- "Progress" is the bar with "in hand of need" beside it.
 - "Remaining" is the reward ISK that pilots can still earn from the active
   freelance jobs of the component: the sum of `reward_remaining`, which EVE
   reports for each job (`remainingReward` in `freelance.ts`, tested). A job

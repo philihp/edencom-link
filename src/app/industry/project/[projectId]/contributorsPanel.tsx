@@ -62,7 +62,7 @@ export const ContributorsPanel = ({ contributors, names, hasJobs, namesRead, mar
         <div className={styles.scroll}>
           <div className={`${styles.row} ${styles.rowHead} ${styles.contributorRow}`}>
             <span>pilot</span>
-            <span>corporation</span>
+            <span className={styles.corporationCell}>corporation</span>
             <span>delivered</span>
             <span className={styles.num}>units</span>
             <span className={styles.num}>value</span>
@@ -100,11 +100,14 @@ export const ContributorsPanel = ({ contributors, names, hasJobs, namesRead, mar
                 ) : null}
               </span>
               {c.corporation == null ? (
-                <span className={industryStyles.faint} title="No pull read the corporation of this pilot yet.">
+                <span
+                  className={`${styles.corporationCell} ${styles.corporationNone} ${industryStyles.faint}`}
+                  title="No pull read the corporation of this pilot yet."
+                >
                   —
                 </span>
               ) : (
-                <span className={styles.component}>
+                <span className={`${styles.component} ${styles.corporationCell}`}>
                   <img
                     className={styles.portraitSmall}
                     src={`https://images.evetech.net/corporations/${c.corporation.corporationId}/logo?size=32`}
