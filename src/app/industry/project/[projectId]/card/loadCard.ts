@@ -2,14 +2,13 @@ import { cache } from 'react'
 import { map } from 'ramda'
 
 import { getSdeTypeNames } from '@/sdeTypes'
-import { createServiceClient } from '@/utils/supabase/service'
 
 import { metaColor } from '../../../../ship/[itemId]/card/cardModel'
 import type { SummaryCard } from '../../../../summaryCard'
 import { openProjectSignedOut } from '../../access'
 import { deliveredByType } from '../../freelance'
-import { corporationLabel, corporationNames, loadJitaSplit } from '../../load'
-import { loadSharedProgress } from '../../loadShared'
+import { loadJitaSplit } from '../../load'
+import { loadSharedCorporationName, loadSharedProgress } from '../../loadShared'
 import { inHandByType } from '../../stock'
 import { buildText, cardNeeds, componentBars, componentsText, deliveredPercent, projectDescription } from './cardModel'
 
@@ -25,15 +24,14 @@ export const loadProjectCard = cache(async (projectId: string, share?: string): 
   const opened = await openProjectSignedOut(projectId, share)
   if (!opened) return null
   const { project } = opened
-  const [{ linked, allocated }, prices, names, corpNames] = await Promise.all([
+  const [{ linked, allocated }, prices, names, corporationName] = await Promise.all([
     loadSharedProgress(project),
     loadJitaSplit(map((n) => n.typeId, project.needs)),
     getSdeTypeNames([project.productTypeId]),
-    corporationNames(createServiceClient(), project.corporationId == null ? [] : [project.corporationId]),
+    loadSharedCorporationName(project.corporationId),
   ])
   const needs = cardNeeds(project.needs, inHandByType(deliveredByType(linked), allocated), prices)
   const productName = names[project.productTypeId] ?? `#${project.productTypeId}`
-  const corporationName = project.corporationId == null ? null : corporationLabel(corpNames, project.corporationId)
   return {
     title: project.name,
     subtitle: buildText(productName, corporationName),

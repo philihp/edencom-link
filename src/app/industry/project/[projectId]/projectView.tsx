@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { filter, groupBy, map } from 'ramda'
+import type { ReactNode } from 'react'
 
 import { ShareDialog } from '../../../asset/shareDialog'
 import type { ShareDialogData } from '../../../asset/shareData'
@@ -11,7 +12,6 @@ import { contributorRows, type Participant } from '../contributors'
 import { formatDay, formatIskShort, formatPercent, formatUnits, unpricedNote } from '../format'
 import { deliveredByType, deliveredUnits, isActive, remainingRewardOf, targetUnits, type LinkedJob } from '../freelance'
 import type { Project } from '../load'
-import type { StockView } from '../loadStock'
 import type { ThanksView } from '../loadThanks'
 import { billMaterialCost, COMPONENT_ME, materialCost, materialsHint, type NeedCost, type Recipe } from '../materials'
 import { billValue, needParts, overallProgress, share, type NeedCounts } from '../progress'
@@ -24,7 +24,6 @@ import { ContributorsPanel } from './contributorsPanel'
 import { FreelancePanel, type FreelanceView } from './freelancePanel'
 import { LinkButton } from './linkButton'
 import { ProjectControls } from './projectControls'
-import { StockPanel } from './stockPanel'
 import { ThanksControl } from './thanksControl'
 import { ValueTimelineChart } from './valueTimelineChart'
 
@@ -74,9 +73,10 @@ type ProjectViewProps = {
   freelance: FreelanceView | null
   // The units of stock that the project holds, by type (A of section 6).
   allocated: Readonly<Record<number, number>>
-  // The stacks behind those units and the free stock, for the owner; null
-  // for any other viewer.
-  stock: StockView | null
+  // The stock panel (the stacks behind those units and the free stock), for
+  // the owner; null for any other viewer. The page gives it as a slot, since
+  // its read is the slow one and the panel comes in when that is done.
+  stockPanel: ReactNode
   // The share dialog's data, for the owner; null for any other viewer.
   share: ShareDialogData | null
   // The thank-you mail: its switch, its sender and the state of each pilot's
@@ -128,7 +128,7 @@ export const ProjectView = ({
   now,
   freelance,
   allocated,
-  stock,
+  stockPanel,
   share: shareData,
   thanks,
 }: ProjectViewProps) => {
@@ -418,15 +418,7 @@ export const ProjectView = ({
         <FreelancePanel projectId={project.id} open={project.status === 'open'} freelance={freelance} names={names} />
       ) : null}
 
-      {isOwner && stock ? (
-        <StockPanel
-          projectId={project.id}
-          open={project.status === 'open'}
-          hasCorporation={project.corporationId != null}
-          stock={stock}
-          names={names}
-        />
-      ) : null}
+      {isOwner ? stockPanel : null}
 
       {isOwner ? (
         <section className={`${industryStyles.panel} ${industryStyles.listPanel}`}>

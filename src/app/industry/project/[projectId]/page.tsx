@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 import { notFound } from 'next/navigation'
 import { chain, map, uniq } from 'ramda'
+import { Suspense } from 'react'
 
 import { getSdeTypeNames } from '@/sdeTypes'
 import { createClient } from '@/utils/supabase/server'
@@ -28,12 +29,13 @@ import {
   withPilotCorporations,
 } from '../load'
 import { loadSharedProject } from '../loadShared'
-import { loadOwnStock, loadStockView } from '../loadStock'
+import { loadOwnStock, loadStockView, type StockView } from '../loadStock'
 import { loadThanksView } from '../loadThanks'
 import { fetchProjectShareDialogData } from '../shareData'
 import { allocatedByType } from '../stock'
 import { loadProjectCard } from './card/loadCard'
 import { ProjectView } from './projectView'
+import { StockPanel, StockPanelFallback } from './stockPanel'
 
 // /industry/project/[projectId] — one group build (docs/industry-project/
 // design.md sections 8 and 10). A project is public by default (the owner's
@@ -47,6 +49,12 @@ import { ProjectView } from './projectView'
 // freelance jobs and what the last pulls say about our access, the share
 // dialog, and the state of the thank-you mail. A visitor's page is read on
 // the service role for this one project (loadShared.ts).
+//
+// What the link preview and the page both read (the project, its share row,
+// its jobs, the units in hand) is read once for a request (React cache, in
+// access.ts and loadShared.ts). The stock panel is the one slow read of the
+// page (a walk of the hangars), so it is in a Suspense boundary and the rest
+// of the page does not wait for it.
 export const dynamic = 'force-dynamic'
 
 type ProjectParams = {
@@ -100,6 +108,46 @@ const loadPrices = async (project: Project) => {
   return { recipes, materialTypeIds, prices: { ...materialPrices, ...needPrices } }
 }
 
+// The prices, with the names of every type that a visitor's page shows. The
+// names need the recipes only, so they are read with the prices and not
+// after everything else.
+const loadPricesAndNames = async (project: Project) => {
+  const priced = await loadPrices(project)
+  const names = await getSdeTypeNames(
+    uniq([project.productTypeId, ...billTypes(project).typeIds, ...priced.materialTypeIds])
+  )
+  return { priced, names }
+}
+
+type StockSectionProps = {
+  project: Project
+  // The read is started by the page, so that it runs with the other reads.
+  stock: Promise<StockView>
+  names: Promise<Record<number, string>>
+}
+
+// The owner's stock panel, when its read is done.
+const StockSection = async ({ project, stock, names }: StockSectionProps) => {
+  const [view, typeNames] = await Promise.all([stock, names])
+  return (
+    <StockPanel
+      projectId={project.id}
+      open={project.status === 'open'}
+      hasCorporation={project.corporationId != null}
+      stock={view}
+      names={typeNames}
+    />
+  )
+}
+
+// A read that is started now and awaited later, in a component that renders
+// after this function returns. The empty handler keeps a failure from being
+// an unhandled rejection in the time between; the later await still gets it.
+const startNow = <T,>(read: Promise<T>): Promise<T> => {
+  read.catch(() => undefined)
+  return read
+}
+
 const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
   const { projectId } = await params
   const { share: shareParam } = await searchParams
@@ -116,12 +164,11 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
 
   // A visitor: the project, its needs, its jobs and its contributors.
   if (opened.access !== 'owner' || !user) {
-    const [shared, priced, characters] = await Promise.all([
+    const [shared, { priced, names }, characters] = await Promise.all([
       loadSharedProject(project),
-      loadPrices(project),
+      loadPricesAndNames(project),
       user ? loadOwnCharacters(supabase) : [],
     ])
-    const names = await getSdeTypeNames(uniq([project.productTypeId, ...typeIds, ...priced.materialTypeIds]))
     return (
       <>
         {shareParam && <ShareUrlCleanup />}
@@ -140,7 +187,7 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
           now={Date.now()}
           freelance={null}
           allocated={shared.allocated}
-          stock={null}
+          stockPanel={null}
           share={null}
           thanks={null}
         />
@@ -161,9 +208,14 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
     fetchProjectShareDialogData(supabase, project.id),
   ])
   const linkedJobIds = map((l) => l.job.jobId, links.linked)
-  const [participants, history, stock, thanks] = await Promise.all([
-    loadParticipants(supabase, linkedJobIds).then((rows) => withPilotCorporations(supabase, rows)),
-    loadProgressHistory(supabase, linkedJobIds),
+  const rows = notLinkedRows([...active, ...closed], new Set(typeIds), links.links)
+  // The types the listed jobs take, so a job for a type that is not on the
+  // bill still reads by name.
+  const jobTypeIds = chain((r) => r.job.itemTypeIds, rows)
+  const typeNames = startNow(
+    getSdeTypeNames(uniq([project.productTypeId, ...typeIds, ...jobTypeIds, ...priced.materialTypeIds]))
+  )
+  const stock = startNow(
     loadStockView(supabase, {
       project,
       delivered: deliveredByType(links.linked),
@@ -171,16 +223,14 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
       rows: stockRows,
       characters,
       projects,
-    }),
-    loadThanksView(supabase, user.id, project, characters),
-  ])
-  const rows = notLinkedRows([...active, ...closed], new Set(typeIds), links.links)
-  // The types the listed jobs take, so a job for a type that is not on the
-  // bill still reads by name.
-  const jobTypeIds = chain((r) => r.job.itemTypeIds, rows)
-  const names = await getSdeTypeNames(
-    uniq([project.productTypeId, ...typeIds, ...jobTypeIds, ...priced.materialTypeIds])
+    })
   )
+  const [participants, history, thanks, names] = await Promise.all([
+    loadParticipants(supabase, linkedJobIds).then((found) => withPilotCorporations(supabase, found)),
+    loadProgressHistory(supabase, linkedJobIds),
+    loadThanksView(supabase, user.id, project, characters),
+    typeNames,
+  ])
   const corporationName = corporationId == null ? null : corporationLabel(corpNames, corporationId)
 
   return (
@@ -203,7 +253,11 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
           : { corporationName, access: access[corporationId] ?? { kind: 'pending' }, rows }
       }
       allocated={allocatedByType(stockRows.filter((r) => r.projectId === project.id))}
-      stock={stock}
+      stockPanel={
+        <Suspense fallback={<StockPanelFallback />}>
+          <StockSection project={project} stock={stock} names={typeNames} />
+        </Suspense>
+      }
       share={share}
       thanks={thanks}
     />

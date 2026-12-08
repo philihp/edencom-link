@@ -8,7 +8,12 @@
 // The project tables are owner-only under RLS, so a shared project is read on
 // the service role, for this one project, after this module says yes. In the
 // shape of src/app/bpos/access.ts.
+//
+// The link preview (generateMetadata, generateViewport) and the page each ask
+// for the same project in one request, so the project and its share row are
+// read once for a request (React cache; outside a render it reads each time).
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { cache } from 'react'
 
 import { createServiceClient } from '@/utils/supabase/service'
 
@@ -27,6 +32,17 @@ export type OpenedProject = {
 
 const SHARE_COLUMNS = 'id, corporation_ids, alliance_ids, secret'
 
+const readProject = cache((projectId: string) => loadProjectWithOwner(createServiceClient(), projectId))
+
+const readShareRow = cache(async (projectId: string): Promise<ShareRow | null> => {
+  const { data } = await createServiceClient()
+    .from('industry_project_share')
+    .select(SHARE_COLUMNS)
+    .eq('project_id', projectId)
+    .maybeSingle<ShareRow>()
+  return data
+})
+
 // The project, if this viewer can open it. `viewer` is null for a visitor
 // who is not signed in; `viewerClient` is the viewer's own cookie-session
 // client, so that the audience test is Postgres's (share_audience_matches).
@@ -36,16 +52,11 @@ export const openProject = async (
   viewerClient: SupabaseClient,
   shareParam: string | undefined
 ): Promise<OpenedProject | null> => {
-  const service = createServiceClient()
-  const found = await loadProjectWithOwner(service, projectId)
+  const found = await readProject(projectId)
   if (!found) return null
   if (viewer?.id === found.userId) return { ...found, access: 'owner' }
 
-  const { data: share } = await service
-    .from('industry_project_share')
-    .select(SHARE_COLUMNS)
-    .eq('project_id', found.project.id)
-    .maybeSingle<ShareRow>()
+  const share = await readShareRow(found.project.id)
 
   const access = await shareAccess(share, viewer, shareParam, async () => {
     const { data } = await viewerClient
