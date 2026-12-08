@@ -81,6 +81,18 @@ const summaryParts = (stock: StockView): string[] => {
 
 const hasAnything = (n: NeedStock): boolean => n.lines.length > 0 || n.free.length > 0 || n.others.length > 0
 
+// The panel while its read is not done.
+export const StockPanelFallback = () => (
+  <section className={`${industryStyles.panel} ${industryStyles.listPanel}`}>
+    <div className={industryStyles.panelHead}>
+      <span className={industryStyles.panelTitle}>stock</span>
+    </div>
+    <div className={styles.empty} role="status">
+      Reading the stock…
+    </div>
+  </section>
+)
+
 export const StockPanel = ({ projectId, open, hasCorporation, stock, names }: StockPanelProps) => {
   const shown = filter(hasAnything, stock.needs)
   const hidden = stock.needs.length - shown.length

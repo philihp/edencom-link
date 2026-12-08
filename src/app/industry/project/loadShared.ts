@@ -8,6 +8,7 @@
 // count them.
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { map, reduce } from 'ramda'
+import { cache } from 'react'
 
 import { createServiceClient } from '@/utils/supabase/service'
 
@@ -56,25 +57,34 @@ export type SharedProject = {
   corporationName: string | null
 }
 
+type SharedProgress = { linked: LinkedJob[]; allocated: Record<number, number> }
+
+// By project id, once for a request: the link preview and the visitor's page
+// both read it.
+const sharedProgressOf = cache(async (projectId: string): Promise<SharedProgress> => {
+  const service = createServiceClient()
+  const [linked, allocated] = await Promise.all([loadLinkedJobs(service, projectId), loadAllocated(service, projectId)])
+  return { linked, allocated }
+})
+
 // The jobs and the units in hand: what the overall bar needs, and all that
 // the link preview card reads.
-export const loadSharedProgress = async (
-  project: Project
-): Promise<{ linked: LinkedJob[]; allocated: Record<number, number> }> => {
-  const service = createServiceClient()
-  const [linked, allocated] = await Promise.all([
-    loadLinkedJobs(service, project.id),
-    loadAllocated(service, project.id),
-  ])
-  return { linked, allocated }
-}
+export const loadSharedProgress = (project: Project): Promise<SharedProgress> => sharedProgressOf(project.id)
+
+// The name of the project's corporation, once for a request, for the same
+// two readers.
+export const loadSharedCorporationName = cache(async (corporationId: number | null): Promise<string | null> =>
+  corporationId == null
+    ? null
+    : corporationLabel(await corporationNames(createServiceClient(), [corporationId]), corporationId)
+)
 
 export const loadSharedProject = async (project: Project): Promise<SharedProject> => {
   const service = createServiceClient()
   const corporationId = project.corporationId
-  const [{ linked, allocated }, corpNames] = await Promise.all([
+  const [{ linked, allocated }, corporationName] = await Promise.all([
     loadSharedProgress(project),
-    corporationNames(service, corporationId == null ? [] : [corporationId]),
+    loadSharedCorporationName(corporationId),
   ])
   const jobIds = map((l) => l.job.jobId, linked)
   const [participants, history] = await Promise.all([
@@ -86,6 +96,6 @@ export const loadSharedProject = async (project: Project): Promise<SharedProject
     participants,
     history,
     allocated,
-    corporationName: corporationId == null ? null : corporationLabel(corpNames, corporationId),
+    corporationName,
   }
 }

@@ -956,6 +956,17 @@ the `/industry` header strip and `industry.module.css`.
 Mutations are server actions: make, rename, close, delete, bind, unbind,
 share, call, withdraw.
 
+**Load time** (measured 2026-12-08 from the database's request log): each
+read of the page takes 10 to 150 ms. The one slow read is the walk of the
+hangars for the stock panel (`industry_project_stock_stacks`): 70 ms when
+the hangar rows are in memory, 1.5 s when they are not, 5 s when the
+database is busy. So the stock panel is in a Suspense boundary and the rest
+of the page does not wait for it. The link preview (`generateMetadata`,
+`generateViewport`) and the page read the project, its share row, its jobs
+and its units in hand once for a request (React `cache`). No summary is
+prepared in the pull: it would add a write each 5 minutes to save reads
+that are fast.
+
 ### Stock: where the components are (owner only)
 
 Additions 14 and 17. Built in stage 5. A panel of the project page, for
