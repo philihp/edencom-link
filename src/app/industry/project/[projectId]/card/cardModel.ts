@@ -34,8 +34,6 @@ export const cardNeeds = (
     needs
   )
 
-const isBuilt = (n: CardNeed): boolean => n.counts.buildable
-
 const isComplete = (n: CardNeed): boolean => n.counts.inHand >= n.counts.quantity
 
 // What the card weighs a component by: the Jita split of all its units, as
@@ -46,18 +44,17 @@ const worthBy =
   (n: CardNeed): number =>
     n.counts.quantity * (by === 'value' ? (n.counts.price ?? 0) : 1)
 
-// One bar for each component that pilots build (the owner's rule,
-// 2026-12-07). The length of a bar shows what the component is worth, so the
+// One bar for each need of the bill (the owner's rule, 2026-12-07; every need
+// since 2026-12-08). The length of a bar shows what the component is worth, so the
 // costly components are the long bars; the full part of it is the share of
 // its units in hand. The most valuable first, then the order of the bill. A
 // component with no price has the shortest bar.
 export const componentBars = (needs: readonly CardNeed[]): CardBar[] => {
-  const built = filter(isBuilt, [...needs])
-  const worth = worthBy(overallProgress(map((n) => n.counts, built)).by)
-  const sorted = sortWith<CardNeed>([descend(worth), ascend((n) => n.position), ascend((n) => n.typeId)], built).slice(
-    0,
-    MAX_BARS
-  )
+  const worth = worthBy(overallProgress(map((n) => n.counts, needs)).by)
+  const sorted = sortWith<CardNeed>(
+    [descend(worth), ascend((n) => n.position), ascend((n) => n.typeId)],
+    [...needs]
+  ).slice(0, MAX_BARS)
   const most = sorted.length === 0 ? 0 : worth(sorted[0])
   return map(
     (n): CardBar => ({
@@ -78,12 +75,10 @@ export const deliveredPercent = (needs: readonly CardNeed[]): string => {
 }
 
 // "3 of 15 components complete"
-export const componentsText = (needs: readonly CardNeed[]): string | null => {
-  const built = filter(isBuilt, [...needs])
-  return built.length === 0
+export const componentsText = (needs: readonly CardNeed[]): string | null =>
+  needs.length === 0
     ? null
-    : `${filter(isComplete, built).length} of ${built.length} ${built.length === 1 ? 'component' : 'components'} complete`
-}
+    : `${filter(isComplete, [...needs]).length} of ${needs.length} ${needs.length === 1 ? 'component' : 'components'} complete`
 
 // "Sotiyo build of Big Brother's Holdings Inc."
 export const buildText = (productName: string, corporationName: string | null): string =>

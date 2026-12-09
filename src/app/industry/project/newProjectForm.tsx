@@ -181,7 +181,6 @@ export const NewProjectForm = ({ choices, altcorps }: NewProjectFormProps) => {
             <span className={styles.component}>
               <TypeIcon id={n.typeId} size={24} />
               <span className={styles.componentName}>{names.get(n.typeId) ?? `#${n.typeId}`}</span>
-              {n.buildable ? null : <span className={styles.tag}>bought, not built</span>}
             </span>
             <span className={`${styles.num} ${industryStyles.soft}`}>{formatUnits(n.baseQuantity)}</span>
             <span className={styles.num}>{formatUnits(n.quantity)}</span>

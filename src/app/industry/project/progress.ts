@@ -47,12 +47,10 @@ const addParts = (a: Parts, b: Parts): Parts => ({
   open: a.open + b.open,
 })
 
-const isBuildable = (n: NeedCounts): boolean => n.buildable
-
-// The components that pilots build, in units. A material that is bought is
-// not in it.
-export const overallParts = (needs: readonly NeedCounts[]): Parts =>
-  reduce(addParts, NOTHING, map(needParts, filter(isBuildable, needs)))
+// Every need of the bill, in units: the components that pilots build and the
+// materials that come in by freelance job or by hand (the owner's rule,
+// 2026-12-08).
+export const overallParts = (needs: readonly NeedCounts[]): Parts => reduce(addParts, NOTHING, map(needParts, needs))
 
 const scale = (parts: Parts, by: number): Parts => ({
   whole: parts.whole * by,
@@ -79,16 +77,15 @@ export type Overall = {
   unpriced: number
 }
 
-// The overall bar of a project (the owner's rule, 2026-12-03): the components
-// that pilots build, each unit weighted by its value. So 2,000 cheap units
+// The overall bar of a project (the owner's rule, 2026-12-03): every need,
+// each unit weighted by its value (every need since 2026-12-08). So 2,000 cheap units
 // do not fill the bar while the costly ones are open. When no component has
 // a price the bar falls back to units, so it is never empty for that reason.
 export const overallProgress = (needs: readonly NeedCounts[]): Overall => {
-  const built = filter(isBuildable, needs)
-  const value = reduce(addParts, NOTHING, map(valueParts, built))
+  const value = reduce(addParts, NOTHING, map(valueParts, needs))
   const units = overallParts(needs)
   return value.whole > 0
-    ? { by: 'value', parts: value, units, unpriced: filter(hasNoPrice, built).length }
+    ? { by: 'value', parts: value, units, unpriced: filter(hasNoPrice, needs).length }
     : { by: 'units', parts: units, units, unpriced: 0 }
 }
 
@@ -122,8 +119,7 @@ const notBuiltUnits = (n: NeedCounts): number => {
 
 // What it costs to buy every unit that nobody builds: the called and the open
 // parts of the overall bar, at Jita split.
-export const costToBuy = (needs: readonly NeedCounts[]): Priced =>
-  reduce(addPriced(notBuiltUnits), NO_PRICE, filter(isBuildable, needs))
+export const costToBuy = (needs: readonly NeedCounts[]): Priced => reduce(addPriced(notBuiltUnits), NO_PRICE, needs)
 
 // The value of the whole bill at Jita split, the bought materials included.
 export const billValue = (needs: readonly NeedCounts[]): Priced =>

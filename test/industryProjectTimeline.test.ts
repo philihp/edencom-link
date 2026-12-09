@@ -12,6 +12,7 @@ import {
   type ProgressPoint,
   type TimelineJob,
   type TimelineNeed,
+  withInHand,
 } from '../src/app/industry/project/timeline.ts'
 
 const HOUR = 3_600_000
@@ -19,10 +20,10 @@ const T0 = Date.parse('2026-12-03T00:00:00Z')
 const at = (hours: number): number => T0 + hours * HOUR
 
 const NEEDS: TimelineNeed[] = [
-  { typeId: 1, quantity: 100, buildable: true, price: 10 },
-  { typeId: 2, quantity: 10, buildable: true, price: 1000 },
-  { typeId: 3, quantity: 5, buildable: true, price: null },
-  { typeId: 9, quantity: 500, buildable: false, price: 2 },
+  { typeId: 1, quantity: 100, price: 10 },
+  { typeId: 2, quantity: 10, price: 1000 },
+  { typeId: 3, quantity: 5, price: null },
+  { typeId: 9, quantity: 500, price: 2 },
 ]
 
 const JOBS: Record<string, TimelineJob> = {
@@ -82,8 +83,24 @@ test('a need with no price adds units and no value', () => {
   assert.deepEqual(valueTimeline(NEEDS, JOBS, [point('n', 1, 4)]), [{ t: at(1), isk: 0, units: 4 }])
 })
 
-test('a bought material and a job that the project does not hold are not in it', () => {
-  assert.deepEqual(valueTimeline(NEEDS, JOBS, [point('m', 1, 100), point('x', 2, 7)]), [{ t: at(1), isk: 0, units: 0 }])
+test('a bought material is in it, and a job that the project does not hold is not', () => {
+  assert.deepEqual(valueTimeline(NEEDS, JOBS, [point('m', 1, 100), point('x', 2, 7)]), [
+    { t: at(1), isk: 200, units: 100 },
+  ])
+})
+
+test('the units in hand now end the timeline, so stock allocated by hand counts', () => {
+  const points = valueTimeline(NEEDS, JOBS, [point('m', 1, 100)])
+  // 2 more units of type 9 were allocated by hand.
+  assert.deepEqual(withInHand(points, NEEDS, { 9: 102 }, at(10)), [
+    { t: at(1), isk: 200, units: 100 },
+    { t: at(10), isk: 204, units: 102 },
+  ])
+  // Nothing by hand: no new point.
+  assert.deepEqual(withInHand(points, NEEDS, { 9: 100 }, at(10)), points)
+  // Only by hand: one point.
+  assert.deepEqual(withInHand([], NEEDS, { 1: 3 }, at(10)), [{ t: at(10), isk: 30, units: 3 }])
+  assert.deepEqual(withInHand([], NEEDS, {}, at(10)), [])
 })
 
 test('a progress that went down takes the value down', () => {

@@ -681,3 +681,48 @@
     align-self: center;
   }
 }
+
+/* The owner's markdown description, under the title. */
+.description {
+  max-width: 72ch;
+  margin: 0 0 14px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.description > :first-child {
+  margin-top: 0;
+}
+
+.description > :last-child {
+  margin-bottom: 0;
+}
+
+.description h1,
+.description h2,
+.description h3 {
+  font-size: 15px;
+  margin: 14px 0 6px;
+}
+
+.descriptionForm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  font-size: 12px;
+}
+
+.descriptionForm textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.descriptionActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}

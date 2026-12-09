@@ -19,11 +19,13 @@ import { barLabel, ProgressBar, ProgressLegend } from '../progressBar'
 import styles from '../project.module.css'
 import { revokeProjectShare, saveProjectShare } from '../shareActions'
 import { inHand } from '../stock'
-import { framedTimeline, valueTimeline, type ProgressPoint, type TimelineNeed } from '../timeline'
+import { framedTimeline, valueTimeline, withInHand, type ProgressPoint, type TimelineNeed } from '../timeline'
 import { ContributorsPanel } from './contributorsPanel'
 import { FreelancePanel, type FreelanceView } from './freelancePanel'
 import { LinkButton } from './linkButton'
+import { DescriptionControl } from './descriptionControl'
 import { ProjectControls } from './projectControls'
+import { ProjectDescription } from './projectDescription'
 import { ThanksControl } from './thanksControl'
 import { ValueTimelineChart } from './valueTimelineChart'
 
@@ -178,19 +180,16 @@ export const ProjectView = ({
       linked
     )
   )
+  const timelineNeeds = map(
+    (r): TimelineNeed => ({ typeId: r.need.typeId, quantity: r.need.quantity, price: r.counts.price }),
+    rows
+  )
   const timeline = framedTimeline(
-    valueTimeline(
-      map(
-        (r): TimelineNeed => ({
-          typeId: r.need.typeId,
-          quantity: r.need.quantity,
-          buildable: r.need.buildable,
-          price: r.counts.price,
-        }),
-        rows
-      ),
-      jobsById,
-      history
+    withInHand(
+      valueTimeline(timelineNeeds, jobsById, history),
+      timelineNeeds,
+      Object.fromEntries(map((r): [number, number] => [r.need.typeId, r.counts.inHand], rows)),
+      now
     ),
     Date.parse(project.createdAt),
     now
@@ -230,6 +229,8 @@ export const ProjectView = ({
           ) : null}
         </div>
       </div>
+
+      <ProjectDescription text={project.description} />
 
       <section className={industryStyles.panel}>
         <div className={styles.overall}>
@@ -343,7 +344,6 @@ export const ProjectView = ({
                   <span className={styles.caretSlot}>{jobs.length === 0 ? null : <Caret />}</span>
                   <TypeIcon id={need.typeId} size={24} />
                   <span className={styles.componentName}>{name}</span>
-                  {need.buildable ? null : <span className={styles.tag}>bought, not built</span>}
                   {jobTag == null ? null : <span className={styles.tag}>{jobTag}</span>}
                 </span>
                 <span className={styles.num} title={materials ? materialsHint(materials, names) : undefined}>
@@ -426,6 +426,7 @@ export const ProjectView = ({
             <span className={industryStyles.panelTitle}>this project</span>
           </div>
           <ProjectControls projectId={project.id} name={project.name} status={project.status} />
+          <DescriptionControl projectId={project.id} description={project.description ?? null} />
           {thanks ? (
             <ThanksControl
               projectId={project.id}

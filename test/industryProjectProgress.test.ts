@@ -89,21 +89,21 @@ const needs: NeedCounts[] = [
   need({ quantity: 1000, buildable: false, inHand: 200, price: 2 }),
 ]
 
-test('the overall bar counts units of the components that pilots build', () => {
-  assert.deepEqual(overallParts(needs), { whole: 170, delivered: 90, inBuild: 25, called: 10, open: 45 })
+test('the overall bar counts units of every need, the bought materials included', () => {
+  assert.deepEqual(overallParts(needs), { whole: 1170, delivered: 290, inBuild: 25, called: 10, open: 845 })
   assert.deepEqual(overallParts([]), { whole: 0, delivered: 0, inBuild: 0, called: 0, open: 0 })
 })
 
 test('the overall bar weighs each unit by the Jita split of its type', () => {
-  // Built needs with a price: 100 units at 10 ISK and 50 units at 4 ISK.
+  // Needs with a price: 100 units at 10 ISK, 50 at 4 ISK and 1,000 at 2 ISK.
   const overall = overallProgress(needs)
   assert.equal(overall.by, 'value')
   assert.deepEqual(overall.parts, {
-    whole: 100 * 10 + 50 * 4,
-    delivered: 40 * 10 + 50 * 4,
+    whole: 100 * 10 + 50 * 4 + 1000 * 2,
+    delivered: 40 * 10 + 50 * 4 + 200 * 2,
     inBuild: 25 * 10,
     called: 10 * 10,
-    open: 25 * 10,
+    open: 25 * 10 + 800 * 2,
   })
   // The units stay beside it, and the need with no price is counted.
   assert.deepEqual(overall.units, overallParts(needs))
@@ -127,10 +127,11 @@ test('with no price at all the overall bar counts units', () => {
   assert.equal(overall.unpriced, 0)
 })
 
-test('a material that is bought is not in the bar by value', () => {
+test('a material that is bought is in the bar by value, by-hand stock included', () => {
   const overall = overallProgress([need({ quantity: 1000, buildable: false, inHand: 200, price: 2 })])
-  assert.equal(overall.by, 'units')
-  assert.equal(overall.parts.whole, 0)
+  assert.equal(overall.by, 'value')
+  assert.equal(overall.parts.whole, 2000)
+  assert.equal(overall.parts.delivered, 400)
 })
 
 test('a share is a fraction of the whole, and nothing of nothing is zero', () => {
@@ -139,8 +140,9 @@ test('a share is a fraction of the whole, and nothing of nothing is zero', () =>
 })
 
 test('the cost to buy is the called and the open units at Jita split', () => {
-  // 35 units at 10, nothing of the finished need, 20 units with no price.
-  assert.deepEqual(costToBuy(needs), { units: 55, isk: 350, unpriced: 1 })
+  // 35 units at 10, nothing of the finished need, 20 units with no price,
+  // 800 units at 2.
+  assert.deepEqual(costToBuy(needs), { units: 855, isk: 1950, unpriced: 1 })
 })
 
 test('a need with no price and nothing to buy is not counted as having no price', () => {

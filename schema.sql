@@ -11084,6 +11084,8 @@ create table public.industry_project (
   user_id             uuid        not null references auth.users(id) on delete cascade,
   corporation_id      bigint,
   name                text        not null check (char_length(btrim(name)) between 1 and 80),
+  -- The owner's markdown text on the project page; null = none.
+  description         text        check (description is null or char_length(description) between 1 and 10000),
   blueprint_type_id   bigint      not null,
   product_type_id     bigint      not null,
   material_efficiency smallint    not null check (material_efficiency between 0 and 10),

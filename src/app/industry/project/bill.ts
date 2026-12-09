@@ -137,3 +137,17 @@ export const parseName = (raw: unknown, fallback: string): string | null => {
   const name = text === '' ? fallback.trim() : text
   return name.length >= 1 && name.length <= NAME_MAX ? name : null
 }
+
+// ── Description ────────────────────────────────────────────────────────────
+
+export const DESCRIPTION_MAX = 10_000
+
+// The owner's markdown text: line ends made \n, the ends trimmed, at most
+// DESCRIPTION_MAX characters. Empty is no description (null); too long is
+// refused (undefined).
+export const parseDescription = (raw: unknown): string | null | undefined => {
+  const text = String(raw ?? '')
+    .replace(/\r\n?/g, '\n')
+    .trim()
+  return text === '' ? null : text.length <= DESCRIPTION_MAX ? text : undefined
+}

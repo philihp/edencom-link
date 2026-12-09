@@ -24,12 +24,14 @@ const bill = [
 
 const prices = { [FACTORY]: 100, [LAB]: 300, [MARINES]: 1 }
 
-test('one bar for each component that pilots build, the most valuable first', () => {
+test('one bar for each need of the bill, the most valuable first', () => {
   // Laboratories: 10 x 300 = 3,000 ISK. Factories: 10 x 100 = 1,000 ISK.
+  // Marines: 200 x 1 = 200 ISK.
   const bars = componentBars(cardNeeds(bill, { [FACTORY]: 5, [MARINES]: 200 }, prices))
   assert.deepEqual(bars, [
     { typeId: LAB, variation: 'icon', length: 1, filled: 0 },
     { typeId: FACTORY, variation: 'icon', length: 1 / 3, filled: 0.5 },
+    { typeId: MARINES, variation: 'icon', length: 200 / 3000, filled: 1 },
   ])
 })
 
@@ -45,6 +47,7 @@ test('a component with no price has the shortest bar, after the priced ones', ()
     [
       [FACTORY, 1],
       [LAB, 0],
+      [MARINES, 0],
     ]
   )
 })
@@ -65,25 +68,28 @@ test('with no price at all the bars are by units, in the order of the bill', () 
   )
 })
 
-test('a project with no component that pilots build has no bar', () => {
+test('a material that is bought has a bar too', () => {
   assert.deepEqual(
     componentBars(cardNeeds([{ typeId: MARINES, quantity: 1, buildable: false, position: 0 }], {}, prices)),
-    []
+    [{ typeId: MARINES, variation: 'icon', length: 1, filled: 0 }]
   )
 })
 
-test('the percent is by value, over the components that pilots build', () => {
-  // All factories (1,000 ISK) of 4,000 ISK; the marines do not count.
+test('the percent is by value, over every need of the bill', () => {
+  // All factories and marines (1,200 ISK) of 4,200 ISK.
   const needs = cardNeeds(bill, { [FACTORY]: 10, [MARINES]: 200 }, prices)
-  assert.equal(deliveredPercent(needs), '25%')
+  assert.equal(deliveredPercent(needs), '28.6%')
 })
 
 test('a component is complete when the units in hand cover the need', () => {
-  assert.equal(componentsText(cardNeeds(bill, { [FACTORY]: 12, [LAB]: 9 }, prices)), '1 of 2 components complete')
+  assert.equal(componentsText(cardNeeds(bill, { [FACTORY]: 12, [LAB]: 9 }, prices)), '1 of 3 components complete')
   assert.equal(
-    componentsText(cardNeeds([{ typeId: MARINES, quantity: 1, buildable: false, position: 0 }], {}, prices)),
-    null
+    componentsText(
+      cardNeeds([{ typeId: MARINES, quantity: 1, buildable: false, position: 0 }], { [MARINES]: 1 }, prices)
+    ),
+    '1 of 1 component complete'
   )
+  assert.equal(componentsText([]), null)
 })
 
 test('the build is named with its corporation when it has one', () => {
@@ -94,6 +100,6 @@ test('the build is named with its corporation when it has one', () => {
 test('the description of the chat embed', () => {
   assert.equal(
     projectDescription('Sotiyo', 'Corp', cardNeeds(bill, { [FACTORY]: 10 }, prices)),
-    'Sotiyo build of Corp: 25% delivered, 1 of 2 components complete.'
+    'Sotiyo build of Corp: 23.8% delivered, 1 of 3 components complete.'
   )
 })
