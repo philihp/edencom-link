@@ -839,7 +839,18 @@ reads, each for the one project), `shareData.ts` and `shareActions.ts`
 (the dialog), `[projectId]/card/` (the link preview), and
 `test/sql/industry_project_share_thanks.sql`.
 
-The project id in the URL is the row's uuid.
+The address of a project is `/industry/project/<id>` (the row's uuid) or
+`/industry/project/<slug>` (the owner's rule 2026-12-09). The slug is
+optional, made from the name and set by the owner at the bottom of the page
+(`industry_project.slug`: lower case letters, digits and single dashes, 1 to
+64 characters, never the shape of a uuid, unique over all accounts). When a
+project has a slug, it is the canonical address: the id address answers with
+a temporary redirect (307) to it, the page's canonical link names it, and the
+share dialog, the project tiles, the link preview and the thank-you mail use
+it. A slug is resolved to its id on the service role and the answer kept in
+Next's data cache (`projectRef.ts`, tag `industry-project-slug:<slug>`), so a
+slug link is as fast as an id link; a change of slug drops the answer of the
+old slug and of the new one. Pure rules in `slug.ts` (tested).
 
 ## 9. Grants and warnings
 

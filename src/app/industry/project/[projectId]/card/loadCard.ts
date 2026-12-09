@@ -9,6 +9,7 @@ import { openProjectSignedOut } from '../../access'
 import { deliveredByType, type LinkedJob } from '../../freelance'
 import { loadJitaSplit, type Project } from '../../load'
 import { loadSharedCorporationName, loadSharedProgress } from '../../loadShared'
+import { projectPath } from '../../slug'
 import { inHandByType } from '../../stock'
 import { readVisitorCopy } from '../../visitorCopy'
 import { buildText, cardNeeds, componentBars, componentsText, deliveredPercent, projectDescription } from './cardModel'
@@ -17,7 +18,8 @@ import { buildText, cardNeeds, componentBars, componentsText, deliveredPercent, 
 // not signed in: a chat client that fetches a preview. So only a public
 // project, or one that this signed ?share= link opens, gets a card; a project
 // shared with a corporation or an alliance, or with nobody, gets none.
-export type ProjectCard = SummaryCard & { description: string }
+// `path` is the project page's canonical address (slug.ts).
+export type ProjectCard = SummaryCard & { description: string; path: string }
 
 const renderOf = (typeId: number): string => `https://images.evetech.net/types/${typeId}/render?size=256`
 
@@ -46,6 +48,7 @@ const cardOf = ({ project, linked, allocated, prices, names, corporationName }: 
     countText: componentsText(needs),
     figure: { label: 'Delivered', text: deliveredPercent(needs) },
     description: projectDescription(productName, corporationName, needs),
+    path: projectPath(project),
   }
 }
 

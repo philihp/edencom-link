@@ -23,14 +23,13 @@ import { visitorCopyTag } from './visitorCopy'
 
 type Supabase = Awaited<ReturnType<typeof createClient>>
 
-const pageOf = (id: string): string => `/industry/project/${id}`
-
 // After a change to who can open the project: drop the stored copy that
 // visitors get (visitorCopy.ts) before anything else can read it, and draw
-// the page again. A project that not everybody can open has no copy.
+// the page again, at every address it has (its id and its slug). A project
+// that not everybody can open has no copy.
 const changed = (id: string): void => {
   updateTag(visitorCopyTag(id))
-  revalidatePath(pageOf(id))
+  revalidatePath('/industry/project/[projectId]', 'page')
 }
 
 const idsIn = <T>(rows: readonly T[], pick: (row: T) => number | string | null): number[] =>

@@ -14,31 +14,36 @@ import { map } from 'ramda'
 import { siteOrigin } from '@/utils/siteUrl'
 import { createServiceClient } from '@/utils/supabase/service'
 
+import { projectPath } from './slug'
+
 const VISIT_LIMIT_MS = 15_000
 
-const openProjectIds = async (corporationId: number): Promise<string[]> => {
+type OpenProject = { id: string; slug: string | null }
+
+const openProjects = async (corporationId: number): Promise<OpenProject[]> => {
   const { data, error } = await createServiceClient()
     .from('industry_project')
-    .select('id')
+    .select('id, slug')
     .eq('corporation_id', corporationId)
     .eq('status', 'open')
-    .returns<Array<{ id: string }>>()
+    .returns<OpenProject[]>()
   if (error) console.error(`[industry project] open projects of ${corporationId} failed: ${error.message}`)
-  return map((r) => r.id, data ?? [])
+  return data ?? []
 }
 
 // The whole answer is read: the copy is made after the page is sent, in the
 // same call of the function.
-const visit = (origin: string) => (projectId: string) =>
-  fetch(`${origin}/industry/project/${projectId}`, { signal: AbortSignal.timeout(VISIT_LIMIT_MS) })
+// At the canonical address, so that no visit is a redirect.
+const visit = (origin: string) => (project: OpenProject) =>
+  fetch(`${origin}${projectPath(project)}`, { signal: AbortSignal.timeout(VISIT_LIMIT_MS) })
     .then((response) => response.arrayBuffer())
     .then(() => undefined)
     .catch((error: Error) => {
-      console.error(`[industry project] the page of ${projectId} was not opened: ${error.message}`)
+      console.error(`[industry project] the page of ${project.id} was not opened: ${error.message}`)
     })
 
 export const warmVisitorCopies = async (corporationId: number): Promise<void> => {
   const origin = siteOrigin()
   if (!origin) return
-  await Promise.all(map(visit(origin), await openProjectIds(corporationId)))
+  await Promise.all(map(visit(origin), await openProjects(corporationId)))
 }

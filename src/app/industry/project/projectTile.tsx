@@ -8,6 +8,7 @@ import type { Project } from './load'
 import { overallProgress, share, type NeedCounts } from './progress'
 import { ProgressBar } from './progressBar'
 import styles from './project.module.css'
+import { projectPath } from './slug'
 
 // One project on the list page: the product, the name, the choices, and the
 // overall bar, weighted by value as on the project's own page.
@@ -46,7 +47,7 @@ export const ProjectTile = ({ project, productName, corporationName, inHand, pri
   const overall = overallProgress(countsOf(project, inHand, prices))
   const write = overall.by === 'value' ? formatIskShort : formatUnits
   return (
-    <Link href={`/industry/project/${project.id}`} className={styles.projectTile}>
+    <Link href={projectPath(project)} className={styles.projectTile}>
       <TypeIcon id={project.productTypeId} size={48} prefer="render" />
       <div className={styles.projectTileBody}>
         <div className={styles.projectTileHead}>

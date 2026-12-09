@@ -64,7 +64,7 @@ const STALE_SECONDS = 60
 
 // The data cache outlives a deployment. Add 1 when the shape of VisitorCopy
 // changes, so that new code never reads a copy with the old shape.
-const SHAPE = 'v1'
+const SHAPE = 'v2'
 
 export const visitorCopyTag = (projectId: string): string => `industry-project:${projectId}`
 
@@ -105,7 +105,7 @@ const build = async (projectId: string): Promise<Stored> => {
 // then each of them would keep a copy of its own and a deployment would lose
 // every copy. So the function gets a fixed text, and the key is the same
 // everywhere: the key parts below are all that tells one copy from another.
-const withFixedText = <T>(read: () => Promise<T>): (() => Promise<T>) =>
+export const withFixedText = <T>(read: () => Promise<T>): (() => Promise<T>) =>
   Object.assign(read, { toString: () => 'industry-project-visitor-copy' })
 
 const stored = (projectId: string): Promise<Stored> =>

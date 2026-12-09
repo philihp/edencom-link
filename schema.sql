@@ -11086,6 +11086,16 @@ create table public.industry_project (
   name                text        not null check (char_length(btrim(name)) between 1 and 80),
   -- The owner's markdown text on the project page; null = none.
   description         text        check (description is null or char_length(description) between 1 and 10000),
+  -- The readable address of the project page, /industry/project/<slug>;
+  -- null = the id only. Never the shape of a uuid.
+  slug                text        check (
+                        slug is null
+                        or (
+                          char_length(slug) between 1 and 64
+                          and slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'
+                          and slug !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                        )
+                      ),
   blueprint_type_id   bigint      not null,
   product_type_id     bigint      not null,
   material_efficiency smallint    not null check (material_efficiency between 0 and 10),
@@ -11099,6 +11109,7 @@ create table public.industry_project (
   updated_at          timestamptz not null default now()
 );
 create index industry_project_user_id_idx on public.industry_project (user_id, created_at);
+create unique index industry_project_slug_idx on public.industry_project (slug);
 create index industry_project_corporation_id_idx
   on public.industry_project (corporation_id, created_at)
   where status = 'open';
