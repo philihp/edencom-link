@@ -10,7 +10,7 @@ import { createServiceClient } from '@/utils/supabase/service'
 
 import { establishedUser } from '../../account/lib/establishedUser'
 import { dispatchFreelanceJobs, dispatchSingleJob } from '../../character/dispatchRefresh'
-import { ASSUMPTION, billNeeds, parseMe, parseName } from './bill'
+import { ASSUMPTION, DESCRIPTION_MAX, billNeeds, parseDescription, parseMe, parseName } from './bill'
 import { loadChoices } from './choices'
 import { oneTypeOf } from './freelance'
 import { isJobId, isProjectId, loadAltcorps, loadCorporationJob, loadOwnCharacters, loadOwnProject } from './load'
@@ -189,6 +189,22 @@ export const renameProject = async (id: string, formData: FormData): Promise<Act
   revalidatePath(LIST)
   changed(id)
   return { ok: 'Renamed.' }
+}
+
+// Set the owner's markdown description of a project; empty takes it off.
+export const describeProject = async (id: string, formData: FormData): Promise<ActionResult> => {
+  if (!isProjectId(id)) return { error: 'No such project.' }
+  const description = parseDescription(formData.get('description'))
+  if (description === undefined) return { error: `The description must be ${DESCRIPTION_MAX} characters or fewer.` }
+  const { supabase, userId } = await requireUser()
+  const { error } = await supabase
+    .from('industry_project')
+    .update({ description, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .eq('user_id', userId)
+  if (error) return { error: writeError(error) }
+  changed(id)
+  return { ok: 'Saved.' }
 }
 
 // Close a project (done) or open it again. A closed project keeps its page;

@@ -24,7 +24,6 @@ export type TimelineJob = { typeId: number; multiplier: number | null }
 export type TimelineNeed = {
   typeId: number
   quantity: number
-  buildable: boolean
   // The Jita split of one unit, or null when the market has no price.
   price: number | null
 }
@@ -60,7 +59,6 @@ export const valueTimeline = (
   jobs: Readonly<Record<string, TimelineJob>>,
   points: readonly ProgressPoint[]
 ): ValuePoint[] => {
-  const built = filter((n: TimelineNeed) => n.buildable, needs)
   const held = filter((p: ProgressPoint) => jobs[p.jobId] != null, points)
   return reduce(
     (state: Sweep, p: ProgressPoint): Sweep => {
@@ -69,7 +67,7 @@ export const valueTimeline = (
       const before = state.unitsByJob[p.jobId] ?? 0
       const unitsByJob = { ...state.unitsByJob, [p.jobId]: units }
       const unitsByType = { ...state.unitsByType, [job.typeId]: (state.unitsByType[job.typeId] ?? 0) + units - before }
-      const point: ValuePoint = { t: p.at, ...totals(built, unitsByType) }
+      const point: ValuePoint = { t: p.at, ...totals(needs, unitsByType) }
       const last = state.out.at(-1)
       if (last && last.t === p.at) state.out[state.out.length - 1] = point
       else state.out.push(point)
@@ -78,6 +76,21 @@ export const valueTimeline = (
     { unitsByJob: {}, unitsByType: {}, out: [] },
     byTime(held)
   ).out
+}
+
+// The timeline with the units in hand now (delivered or allocated by hand) as
+// its last point, so that its end meets the overall bar. Stock allocated by
+// hand has no delivery in the history, so it shows as one step at `at`.
+export const withInHand = (
+  points: readonly ValuePoint[],
+  needs: readonly TimelineNeed[],
+  inHand: Readonly<Record<number, number>>,
+  at: number
+): ValuePoint[] => {
+  const now = totals(needs, inHand)
+  const last = points.at(-1)
+  const same = last == null ? now.units === 0 : last.isk === now.isk && last.units === now.units
+  return same ? [...points] : [...points, { t: Math.max(at, last?.t ?? at), ...now }]
 }
 
 // The timeline over a window, for a chart: it starts at zero at `start` (the

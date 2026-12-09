@@ -40,6 +40,8 @@ export type ProjectNeed = {
 export type Project = {
   id: string
   name: string
+  // The owner's markdown text, or null.
+  description: string | null
   corporationId: number | null
   blueprintTypeId: number
   productTypeId: number
@@ -63,6 +65,7 @@ type NeedRow = {
 type ProjectRow = {
   id: string
   name: string
+  description: string | null
   corporation_id: number | string | null
   blueprint_type_id: number | string
   product_type_id: number | string
@@ -78,7 +81,7 @@ type ProjectRow = {
 }
 
 const PROJECT_COLUMNS =
-  'id, name, corporation_id, blueprint_type_id, product_type_id, material_efficiency, role_bonus, rig_bonus, ' +
+  'id, name, description, corporation_id, blueprint_type_id, product_type_id, material_efficiency, role_bonus, rig_bonus, ' +
   'security_multiplier, status, thank_contributors, created_at, user_id, ' +
   'industry_project_need(type_id, base_quantity, quantity, buildable, position)'
 
@@ -87,6 +90,7 @@ const byPosition = sortWith<ProjectNeed>([ascend((n) => n.position)])
 const toProject = (r: ProjectRow): Project => ({
   id: r.id,
   name: r.name,
+  description: r.description ?? null,
   corporationId: r.corporation_id == null ? null : Number(r.corporation_id),
   blueprintTypeId: Number(r.blueprint_type_id),
   productTypeId: Number(r.product_type_id),
