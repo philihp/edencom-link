@@ -726,3 +726,28 @@
   align-items: center;
   gap: 10px;
 }
+
+/* The owner's slug field: the fixed start of the address, then the slug. */
+.slugForm {
+  padding-top: 0;
+}
+
+.slugInput {
+  display: inline-flex;
+  flex: 1 1 240px;
+  align-items: center;
+  min-width: 0;
+  max-width: 420px;
+}
+
+.slugPrefix {
+  color: var(--ink-soft);
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+
+.slugInput input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono);
+}

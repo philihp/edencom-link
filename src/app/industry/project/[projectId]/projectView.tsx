@@ -18,6 +18,7 @@ import { billValue, needParts, overallProgress, share, type NeedCounts } from '.
 import { barLabel, ProgressBar, ProgressLegend } from '../progressBar'
 import styles from '../project.module.css'
 import { revokeProjectShare, saveProjectShare } from '../shareActions'
+import { projectPath } from '../slug'
 import { inHand } from '../stock'
 import { framedTimeline, valueTimeline, withInHand, type ProgressPoint, type TimelineNeed } from '../timeline'
 import { ContributorsPanel } from './contributorsPanel'
@@ -26,6 +27,7 @@ import { LinkButton } from './linkButton'
 import { DescriptionControl } from './descriptionControl'
 import { ProjectControls } from './projectControls'
 import { ProjectDescription } from './projectDescription'
+import { SlugControl } from './slugControl'
 import { ThanksControl } from './thanksControl'
 import { ValueTimelineChart } from './valueTimelineChart'
 
@@ -215,7 +217,7 @@ export const ProjectView = ({
           {isOwner && shareData ? (
             <ShareDialog
               subjectLabel="project"
-              urlPath={`/industry/project/${project.id}`}
+              urlPath={projectPath(project)}
               data={shareData}
               save={saveProjectShare.bind(null, project.id)}
               revoke={revokeProjectShare.bind(null, project.id)}
@@ -426,6 +428,7 @@ export const ProjectView = ({
             <span className={industryStyles.panelTitle}>this project</span>
           </div>
           <ProjectControls projectId={project.id} name={project.name} status={project.status} />
+          <SlugControl projectId={project.id} name={project.name} slug={project.slug} />
           <DescriptionControl projectId={project.id} description={project.description ?? null} />
           {thanks ? (
             <ThanksControl

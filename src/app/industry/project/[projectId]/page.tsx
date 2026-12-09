@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { chain, map, uniq } from 'ramda'
 import { Suspense, type ComponentProps } from 'react'
 
@@ -7,7 +7,7 @@ import { getSdeTypeNames } from '@/sdeTypes'
 import { createClient } from '@/utils/supabase/server'
 
 import { establishedUser } from '../../../account/lib/establishedUser'
-import { shareCardMetadata, shareQuery } from '../../../shareCardMetadata'
+import { requestOrigin, shareCardMetadata, shareQuery } from '../../../shareCardMetadata'
 import { ShareUrlCleanup } from '../../../shareUrlCleanup'
 import { CARD_HEIGHT, CARD_WIDTH } from '../../../ship/[itemId]/card/cardModel'
 import { openProject, readProject } from '../access'
@@ -31,6 +31,8 @@ import { loadSharedProject } from '../loadShared'
 import { loadOwnStock, loadStockView, type StockView } from '../loadStock'
 import { loadThanksView } from '../loadThanks'
 import { fetchProjectShareDialogData } from '../shareData'
+import { resolveProjectId } from '../projectRef'
+import { projectPath } from '../slug'
 import { allocatedByType } from '../stock'
 import { readVisitorCopy, type VisitorCopy } from '../visitorCopy'
 import { loadProjectCard } from './card/loadCard'
@@ -66,30 +68,43 @@ type ProjectParams = {
   searchParams: Promise<{ share?: string }>
 }
 
-const pathOf = (projectId: string): string => `/industry/project/${projectId}`
+// The address may name the project by its id or by its slug (projectRef.ts).
+// When the project has a slug, that address is the canonical one: an address
+// with the id sends the browser on to it (a temporary redirect, 307, so the
+// id stays an address that works if the slug changes), and the page names it
+// in its canonical link.
+const withShare = (path: string, share: string | undefined): string =>
+  share ? `${path}?${shareQuery({ share })}` : path
+
+const toCanonical = (ref: string, project: { id: string; slug: string | null }, share: string | undefined): void => {
+  if (project.slug != null && ref !== project.slug) redirect(withShare(projectPath(project), share))
+}
 
 // The link preview that a chat client unfurls, only for a project that a
 // visitor who is not signed in can open (./card/loadCard.ts). The title of
 // any other project says nothing about it.
 export const generateMetadata = async ({ params, searchParams }: ProjectParams): Promise<Metadata> => {
-  const { projectId } = await params
+  const { projectId: ref } = await params
   const { share } = await searchParams
-  const card = await loadProjectCard(projectId, share)
+  const projectId = await resolveProjectId(ref)
+  const card = projectId == null ? null : await loadProjectCard(projectId, share)
   if (!card) return { title: 'Project' }
-  return shareCardMetadata({
+  const metadata = await shareCardMetadata({
     title: card.title,
     typeName: card.title,
     description: card.description,
-    imagePath: `${pathOf(projectId)}/card${share ? `?${shareQuery({ share })}` : ''}`,
+    imagePath: withShare(`${card.path}/card`, share),
     width: CARD_WIDTH,
     height: CARD_HEIGHT,
   })
+  return { ...metadata, alternates: { canonical: `${await requestOrigin()}${card.path}` } }
 }
 
 export const generateViewport = async ({ params, searchParams }: ProjectParams): Promise<Viewport> => {
-  const { projectId } = await params
+  const { projectId: ref } = await params
   const { share } = await searchParams
-  const card = await loadProjectCard(projectId, share)
+  const projectId = await resolveProjectId(ref)
+  const card = projectId == null ? null : await loadProjectCard(projectId, share)
   return card ? { themeColor: card.color } : {}
 }
 
@@ -168,8 +183,10 @@ const VisitorPage = ({ data, signedIn, ownCharacterIds, cleanUrl }: VisitorPageP
 )
 
 const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
-  const { projectId } = await params
+  const { projectId: ref } = await params
   const { share: shareParam } = await searchParams
+  const projectId = await resolveProjectId(ref)
+  if (projectId == null) notFound()
   const supabase = await createClient()
   const user = await establishedUser(supabase)
 
@@ -185,6 +202,7 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
   if (!isOwner) {
     const copy = await copyRead
     if (copy) {
+      toCanonical(ref, copy.project, shareParam)
       return (
         <VisitorPage
           data={dataOfCopy(copy)}
@@ -201,6 +219,7 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
     notFound()
   }
   const { project } = opened
+  toCanonical(ref, project, shareParam)
   const { typeIds } = billTypes(project)
   const corporationId = project.corporationId
 

@@ -15,6 +15,8 @@ import { loadChoices } from './choices'
 import { oneTypeOf } from './freelance'
 import { isJobId, isProjectId, loadAltcorps, loadCorporationJob, loadOwnCharacters, loadOwnProject } from './load'
 import { thankContributors } from './sendThanks'
+import { slugTag } from './projectRef'
+import { parseSlug, projectPath } from './slug'
 import { parseQuantity } from './stock'
 import { visitorCopyTag } from './visitorCopy'
 
@@ -29,13 +31,16 @@ const requireUser = async () => {
 
 const LIST = '/industry/project'
 const pageOf = (id: string): string => `${LIST}/${id}`
+const PAGE = `${LIST}/[projectId]`
 
 // After a write to a project: drop the stored copy that visitors get
 // (visitorCopy.ts), and draw the page again. The owner's page, which comes
 // next, makes the copy again from what was written.
+// The page may be at the project's slug as well as its id, so every address
+// of the page is drawn again.
 const changed = (id: string): void => {
   updateTag(visitorCopyTag(id))
-  revalidatePath(pageOf(id))
+  revalidatePath(PAGE, 'page')
 }
 
 export type ActionResult = { ok?: string; error?: string }
@@ -189,6 +194,37 @@ export const renameProject = async (id: string, formData: FormData): Promise<Act
   revalidatePath(LIST)
   changed(id)
   return { ok: 'Renamed.' }
+}
+
+// Set the slug of a project, its readable address (slug.ts); empty takes it
+// off. One slug names one project of all accounts (a unique index). On
+// success the owner goes to the page at its new address, since the old one
+// may name nothing now.
+const UNIQUE_VIOLATION = '23505'
+
+export const setProjectSlug = async (id: string, formData: FormData): Promise<ActionResult> => {
+  if (!isProjectId(id)) return { error: 'No such project.' }
+  const slug = parseSlug(formData.get('slug'))
+  if (slug === undefined) return { error: 'A slug needs letters or digits.' }
+  const { supabase, userId } = await requireUser()
+  const { data: before } = await supabase
+    .from('industry_project')
+    .select('slug')
+    .eq('id', id)
+    .eq('user_id', userId)
+    .maybeSingle<{ slug: string | null }>()
+  if (!before) return { error: 'No such project.' }
+  const { error } = await supabase
+    .from('industry_project')
+    .update({ slug, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .eq('user_id', userId)
+  if (error) return { error: error.code === UNIQUE_VIOLATION ? 'Another project has that slug.' : writeError(error) }
+  if (before.slug != null) updateTag(slugTag(before.slug))
+  if (slug != null) updateTag(slugTag(slug))
+  revalidatePath(LIST)
+  changed(id)
+  redirect(projectPath({ id, slug }))
 }
 
 // Set the owner's markdown description of a project; empty takes it off.

@@ -30,6 +30,7 @@ import { callerForUser, isFailure, type Caller } from '../../api/fittings/lib'
 import { enqueueMail, sendGrantHeld } from '../../mail/lib'
 import { contributorRows, type ContributionJob } from './contributors'
 import { corporationLabel, corporationNames, loadLinkedJobs, loadParticipants } from './load'
+import { projectPath } from './slug'
 import {
   thanksBudget,
   THANKS_INTERVAL_MS,
@@ -52,6 +53,7 @@ type ProjectRow = {
   id: string
   user_id: string
   name: string
+  slug: string | null
   corporation_id: number | string
   product_type_id: number | string
 }
@@ -113,7 +115,7 @@ const add = (a: ThanksSummary, b: ThanksSummary): ThanksSummary => ({
 const loadProjects = async (supabase: SupabaseClient, corporationId: number): Promise<ProjectRow[]> => {
   const { data, error } = await supabase
     .from('industry_project')
-    .select('id, user_id, name, corporation_id, product_type_id')
+    .select('id, user_id, name, slug, corporation_id, product_type_id')
     .eq('corporation_id', corporationId)
     .eq('thank_contributors', true)
     .order('created_at')
@@ -368,7 +370,7 @@ const thankProject = async (supabase: SupabaseClient, project: ProjectRow, budge
     productName: names[Number(project.product_type_id)] ?? 'group',
     corporationName: corporationLabel(corpNames, corporationId),
     names,
-    url: `${origin}/industry/project/${project.id}`,
+    url: `${origin}${projectPath(project)}`,
   }
   // One at a time, the largest contribution first.
   const queued = await reduce<Owed, Promise<number>>(
