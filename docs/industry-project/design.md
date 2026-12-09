@@ -414,15 +414,82 @@ pull, so it needs nothing from the contributor.
   (`src/jobs/freelanceJobFields.js`, tested). The page joins the rows in
   `withPilotCorporations` (`load.ts`); a pilot that no pull read shows "—".
 
+### Credit and claimants
+
+Design of 2026-12-09, stage 7a. Not built yet. Mock-up:
+https://claude.ai/artifact/ENDAagLhJ5FpC8otituuJS (private to the owner).
+
+**The credit on the board is the delivery, and nothing else** (the owner's
+rule, 2026-12-09). The delivery to the freelance job is what pays ISK in
+game, so the pilot who delivered has the credit here too. A call gives no
+credit and a build gives no credit. When pilot A called units, and pilot X
+delivered them first, X has the credit and X's slice of the bar grows. A's
+call is pushed out (section 7), and A keeps the surplus.
+
+**A claimant is the name that a delivery is shown under** (the owner's
+rule, 2026-12-09: the main character claims the slice when one of its alts
+fills the freelance job):
+
+- The delivering character is a registration of an established account
+  here: the claimant is the **main character of that account**
+  (`pickMain` of `src/app/bpos/slug.ts`: the character flagged main, else
+  the oldest registration). All deliveries of the account's characters are
+  one claimant.
+- A character with no account here: the claimant is the character itself.
+- A character that two accounts hold: the newest registration decides.
+
+This replaces "one row for each character" above, and the answer to
+question 7 ("the page shows only the signed-up character"). What the page
+shows of a claimant:
+
+- The portrait, the name and the corporation are those of the **main**.
+- The name of an alt that delivered is not on the page, and not in the
+  stored copy of the page, for any viewer but the account itself. The
+  account sees its own characters folded below its row (a `details`
+  element with the small caret, as the jobs below a component), each with
+  its units.
+- "Yours" is the row whose claimant is the viewer's account.
+- The owner's mark for the thank-you mail is on the claimant's row when
+  each delivering character of the row has its mail. The mail itself does
+  not change: it goes to the character that delivered.
+
+What a reader can learn: the page shows the main where the game shows the
+alt. A person who can see the participants of the freelance job in game
+(the corporation's managers) and this page can match the two and learn
+that the alt belongs to the main. The owner accepted this with the rule;
+question 16 of section 12 asks if an account must be able to turn it off.
+An account can hold the characters of more than one person
+(`registration.is_main` is one main for an account), and all of them show
+under the one main.
+
+How it is read. `character_directory` has no account id by design, so the
+fold needs the service role:
+
+- `claimantsOf(characterIds)` in a server-only loader
+  (`src/app/industry/project/loadClaimants.ts`): one read of `registration`
+  for the participants' character ids, one for the registrations of those
+  accounts. It answers `{ [characterId]: { characterId, name } }` (the
+  claimant) and never an account id.
+- Pure fold `claimantRows(contributors, claimantOf, ownCharacterIds)` in
+  `contributors.ts`, tested: the rows of one claimant are summed (units,
+  ISK, reward, lines per component); a row is "signed up" only when no
+  character of it delivered.
+- The stored copy of a public project (`visitorCopy.ts`) holds the folded
+  rows. So a visit reads nothing more, and the 500 ms rule holds. A change
+  of main shows when the copy is made again (60 s, or the next pull).
+- The corporation of a main that never delivered may not be in
+  `character_affiliation`. The freelance pull adds the mains to the ids it
+  asks the public affiliation route for (`recordAffiliations`).
+
 ### Overall progress
 
 The large bar at the top of a project (addition 11) is **weighted by
 value** (the owner's rule, 2026-12-03, which replaces "the bar counts
 units" of 2026-12-01): each unit counts for the Jita split of its type
 today, `P(T)`. So 2,000 cheap units do not fill the bar while the costly
-components are open. It holds the components that pilots build (the needs
-with `buildable`). A material that is bought (Marines, Janitor) is not in
-the bar **(Q 13)**; it has its row in the component list.
+components are open. It holds every need of the bill, the bought materials
+(Marines, Janitor) included (the owner's rule, 2026-12-08; before that,
+only the needs with `buildable`).
 
 ```
 whole      = Σ R(T) × P(T)
@@ -439,6 +506,61 @@ component bars. The headline is `delivered / whole` as a percent, with
 of each part. The component bars stay in units. A pilot also sees
 "yours": the units that the account's characters delivered, and their
 share of what is delivered.
+
+**Slices of the delivered part** (the owner's rule, 2026-12-09; stage 7a,
+not built yet). The delivered part of the large bar is cut into one slice
+for each claimant ("Credit and claimants" above):
+
+```
+slice(c)  = Σ over needs T:  units(c, T) × P(T)     units = delivered by the claimant's characters
+rest      = delivered − Σ slice(c)                  stock allocated by hand, and deliveries with no names
+```
+
+- Order: the largest slice first, at the left. The rest is last, and it is
+  the slice of the **project's corporation** (logo and name): stock that
+  the owner allocated by hand, and deliveries of a pull with no manager
+  token, which has no names.
+- Slices of less than 1% of the bar are joined in one slice, "N more
+  pilots", before the rest.
+- A line of 1 px in the page background divides two slices. The colour of
+  the delivered part does not change: no colour for each pilot.
+- When the bar counts units (no type has a price), a slice is the units.
+- A claimant's slice never passes what the need took: `units(c, T)` is the
+  participant count of ESI, and the job stops at its target.
+
+**The tooltip.** A pointer over a slice, keyboard focus on it, or a tap
+shows a small card **below the slice**, with a caret that points up at the
+middle of the slice:
+
+- the portrait (32 px; the corporation logo for the rest),
+- the name as a name tag,
+- one line of numbers in `--mono`: the value and the share of the bar
+  ("4.1 bISK · 5.6%"; units when the bar counts units).
+
+No other text. The card stays inside the width of the bar: its centre is
+`clamp(half the card, centre of the slice, bar width − half the card)`.
+The slice under the pointer is brighter. A tap on a different place closes
+the card.
+
+It is made with CSS only (`:hover` and `:focus-visible` on a `button` for
+each slice, the card a child of the slice, placed against the bar's box),
+so the page gets no new client script and the visitor's page stays a
+stored copy. The bar's round ends come from the first and the last slice,
+not from `overflow: hidden`, which would cut the card. The builder checks
+the tap on an iPad in Safari; if CSS is not enough there, a small client
+component for the large bar only is the fallback. Each slice has an
+`aria-label` ("Sir Cuddles, 4.1 bISK, 5.6%").
+
+Only the large bar of the project page has slices. The bars of the
+component rows, the tile on the list page and the link preview stay plain.
+With calls (stage 7b) the in-build and the called part get slices in the
+same way, one for each claimant with a call, and the card then has the
+state as a tag ("in build", "called").
+
+Module: `claimSlices(rows, needs, prices, corporation)` in a pure
+`src/app/industry/project/slices.ts`, tested (the sum of the slices is the
+delivered part; the 1% rule; the rest). `ProgressBar` gets an optional
+`slices` property; without it the bar draws as today.
 
 A component with no price cannot be weighted: it is left out of the bar,
 and the page says how many are. When no component has a price, the bar
@@ -657,15 +779,19 @@ A call and its lock are **a courtesy, best effort** (the owner's rule,
 2026-12-01). They tell the other pilots what is taken, and they limit what
 the page lets another pilot call. They do not stop a delivery: the
 freelance job in game takes the first units that arrive, from any pilot,
-and that pilot gets the credit. The page says this in the call dialog, so
-no pilot reads a lock as a promise.
+and that pilot gets the credit, on the board too (the owner's rule,
+2026-12-09; section 6, "Credit and claimants"). The call dialog shows a
+lock as "in build", never as a promise.
+
+**To take a freelance job in game claims nothing.** A sign-up (a Committed
+participant) only makes a call possible and shows as "signed up". Units
+are held only by a build that ESI shows.
 
 ```sql
 industry_project_call (
   id uuid primary key,
   project_id uuid, type_id bigint,       -- → industry_project_need
-  user_id uuid,                          -- the account that called
-  registration_id uuid,                  -- the character the call is shown as
+  user_id uuid,                          -- the account that called; shown as its main
   quantity bigint check (quantity > 0),
   created_at timestamptz, updated_at timestamptz,
   unique (project_id, type_id, user_id)
@@ -676,7 +802,9 @@ industry_project_call (
 
 An established account with one character that is a **Committed
 participant** of a job bound to this need (addition 9). The call is shown
-under that character. So a need with no bound job takes no calls.
+under the account's **main** character, the claimant of section 6 (the
+owner's rule, 2026-12-09; before, under the signed-up character). So a
+need with no bound job takes no calls.
 
 The site knows the sign-up from the corporation's participants list. That
 list is up to one pull old. With the character scope
@@ -710,9 +838,9 @@ Its units are `runs × product quantity`.
 
 The account's characters and altcorps are pooled **(Q 7)**: an alt or the
 altcorp builds, the signed-up character delivers. The page shows only a
-number under the call's character. It never shows which character or
-corporation builds, the job, or where it runs. This keeps the rule that a
-page does not link a pilot's alts. Only the pilot's own call dialog shows
+number under the account's main. It never shows which character or
+corporation builds, the job, or where it runs, and it never names an alt.
+Only the pilot's own call dialog shows
 the split: "25 in jobs of your characters, 15 in jobs of your corporation".
 
 More than one account can have a claim on one corp job: the installer's
@@ -953,7 +1081,9 @@ the `/industry` header strip and `industry.module.css`.
 - **Not linked** (owner): the corporation's active freelance jobs with no
   project, each with the reason (no matching need, item group, held).
 - **Contributors**: portrait, character, corporation, units, value, share
-  of the whole. Outside players included. The viewer's rows marked.
+  of the whole. Outside players included. The viewer's rows marked. From
+  stage 7a: one row for each claimant (section 6), the main's portrait and
+  name; the account's own characters folded below its own row.
 - **Portraits** (addition 13): every place that names a character shows
   the portrait before the name: the contributor list, the calls and
   deliveries inside an opened component row, the call dialog, the grant
@@ -1182,9 +1312,18 @@ Each is one PR. Each leaves the site working.
    table with the public default, the dialog, `access.ts`, the card,
    `industry_project_thanks` and the mail step. "Shared with you" is not
    built (section 8).
-7. **Calls.** The call table, `calls.ts`, the call dialog, the in-build
-   and called parts of each bar and of the overall bar, pushed-out calls,
-   builds from the pilot's characters and altcorps.
+7. **Calls**, in two PRs (design of 2026-12-09):
+   - **7a. Claimants and the bar hover.** No migration. `loadClaimants.ts`,
+     `claimantRows`, `slices.ts`, the slices and the tooltip of the large
+     bar, the contributors list by claimant, the folded rows in the stored
+     copy, the mains in `recordAffiliations`. Checks: the unit tests, the
+     page at 768 px, the tap on an iPad, the visitor's page under 500 ms.
+   - **7b. Calls.** The call table (no `registration_id`), `calls.ts`, the
+     call dialog, the in-build and called parts of each bar and of the
+     overall bar with their slices, pushed-out calls, builds from the
+     pilot's characters and altcorps, the character grant notice. A call
+     needs an account, so the visitor's stored copy holds the calls and the
+     dialog is the one part that a signed-in pilot reads live.
 8. **Later, if wanted.** `character-freelance-jobs` for the pilot-side
    sign-up check; a real structure in place of the fixed assumption;
    GraphQL and MCP read surfaces.
@@ -1244,7 +1383,8 @@ The owner answered all of these on 2026-11-30 and 2026-12-01.
 7. **Alts and altcorps.** Answered: a build by any character of the
    account, or by an altcorp of the account, counts for the call, and a
    delivery by any of its characters counts as the account's. The page
-   shows only the signed-up character.
+   shows only the signed-up character. **Changed (philihp, 2026-12-09):**
+   the page shows the account's main character as the claimant.
 8. **Who sees names.** Answered: everyone who can open the project sees
    every contributor and every call, a signed-out visitor with a link
    included.
@@ -1269,3 +1409,17 @@ The owner answered all of these on 2026-11-30 and 2026-12-01.
     A need counts `max(delivered, allocated)`.
 15. **More blueprints.** Answered (philihp, 2026-12-01): no. The list
     stays the Keepstar, the Sotiyo and every titan.
+16. **Credit and the main character.** Answered (philihp, 2026-12-09): the
+    delivery has the credit on the board, also when a different pilot
+    called the units. The main character is shown as the claimant of the
+    slice when one of its alts fills the freelance job. A pointer over a
+    delivered slice of the overall bar shows a small card below it with
+    the portrait and the name. The design's readings, to confirm:
+    (a) "the person who ran the job" is the pilot who delivered to the
+    freelance job, not the pilot who ran the industry job;
+    (b) the contributors list folds under the main too, and the name of
+    the alt is shown to its own account only;
+    (c) there is no switch for an account to show its alts by their own
+    names (a manager of the corporation can match an alt in game with the
+    main on this page);
+    (d) the card also has one line of numbers (value and share).
