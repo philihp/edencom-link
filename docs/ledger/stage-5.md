@@ -114,6 +114,84 @@ the completion time (for the split), not a pool. Thus the run covers all
 contracts in the record. A contract before the first Jita capture takes the first price
 on record and is marked `exact: false`.
 
+## Rule version 3: capital ships
+
+On 2026-12-08 the owner said how capital ships are sold: "i will often
+build capital ships as requests from other players, with the details of the
+arrangement handled directly. for supercapitals, these deals can last 6+
+months normally. i try to do payment with the ship contract though, or from
+the same character. if a different person paid, we need to treat it
+separately". Rule version 3 changes version 2 in four places. No new
+migration: the accounts, the tables and the checks stay the same.
+
+**A capital contract.** A zero-price contract is a capital contract when
+one of its offered items is a hull of a capital or supercapital SDE group
+(`CAPITAL_GROUPS` in `src/ledger/receivable.ts`): Titan 30, Dreadnought 485,
+Freighter 513, Carrier 547, Supercarrier 659, Capital Industrial Ship 883,
+Jump Freighter 902, Force Auxiliary 1538, Lancer Dreadnought 4594. The rule
+reads the group of each offered type from `sde_published_type`, never a list
+of type ids, so a new hull in one of these groups counts by itself. The lab
+prints the names of these group ids from `sde_group`, to check them.
+
+**The window depends on the contract.** An ordinary contract takes the
+acceptor's deposits of at most `DEPOSIT_DAYS` (90) before it; a capital
+contract takes those of at most `CAPITAL_DAYS` (365).
+
+**The release rule (proposal).** A deposit of at least `HOLD_MIN_CENTS`
+(500,000,000 ISK) is held `CAPITAL_DAYS` (365) before it is released; a
+smaller one is released after `DEPOSIT_DAYS`, as in version 2. The rule does
+not look ahead: when the deposit comes, the build cannot know if a capital
+contract will follow, so the size of the payment decides. 500,000,000 ISK is
+under the price of the cheapest capital hull, so one instalment of a capital
+deal is held. A held deposit older than 90 days is not taken by an ordinary
+contract. The lab measures the other choices (no hold, 1,000,000,000,
+100,000,000, every deposit) against the deposits version 2 released
+([measurements.md](measurements.md) "Stage 5, rule version 3").
+
+**Payment not found.** A capital contract with no deposit to take is not a
+gift. It posts nothing (as a gift) and the result lists it in
+`paymentNotFound`; the report counts it and its Jita estimate. A zero-price
+contract with no capital hull and no deposit stays a gift.
+
+**The same person.** The rule matches only the acceptor's own payments into
+the issuing character or its corporation. A payment by a different person
+(another character, the acceptor's corporation) is never matched by the
+rule; the owner links it by hand (below).
+
+**Parameters of the run.** `as_of`, `deposit_days` (90), `capital_days`
+(365) and `hold_min_isk` (500000000.00) are in `ledger_run.params`;
+`rule_version` is 3.
+
+### The manual link (design only)
+
+No page and no table in this PR. The design, for a later stage:
+
+- **Table** `ledger_payment_link`, keyed `user_id` (the account whose ledger
+  it is), with one row for each link: the ship contract (`contract_id` and
+  its owner, a registration or a corporation, as the contract tables key
+  it), the payment (`source_kind` `journal` or `contract`, and the key:
+  `registration_id` or `corporation_id` + `division`, and `entry_id`, for a
+  journal row; the owner and `contract_id` for an ISK-only contract), and
+  `created_by`, `created_at`. One payment links to one ship contract at most
+  (a unique key on the payment); one ship contract can have many payments.
+- **Who.** Owner-only RLS, as the ledger tables. A link names only rows the
+  owner can read: the check is that the journal row is in a wallet of the
+  group with money in, the payment contract is ISK-only and finished, and
+  the ship contract is a zero-price contract of the group. The rule then
+  does not ask who paid.
+- **The rule.** The build reads the links as one more source. A linked
+  payment is a deposit of the payer as usual, but only its ship contract can
+  take it, with no window, and it is never released while the link holds. A
+  linked ship contract takes its linked payments first, then the automatic
+  ones. A ship contract that was "payment not found" becomes an advance sale.
+  The checksum changes with the links, so a new link needs a new run (I-6:
+  the same sources, which now include the links, give the same checksum).
+- **The page** (later): on the contract page (`/contract/[contractId]`) of a
+  zero-price contract of the group, the owner picks the payment from a list
+  of the group's money-in journal rows and ISK-only contracts around the
+  contract's dates. The lab's "other payment routes" are the first list to
+  show.
+
 ## The build
 
 A build is a pure fold over events in event-time order for one group. It is
@@ -218,7 +296,7 @@ first design of stage 4.
 | `supabase/migrations/20261203162505_ledger_deposits.sql` | rule version 2: account `2200 Customer deposits`, the `deposit` check in `ledger_run_check()` |
 | `schema.sql` | the same objects |
 | `src/ledger/build.ts` | the pure fold: events in, entries and lines out |
-| `src/ledger/receivable.ts` | the pure contract-sale rule (deposits, advance sales, gifts, releases) and the Deposit check |
+| `src/ledger/receivable.ts` | the pure contract-sale rule (deposits, advance sales, gifts, payment not found, releases) and the Deposit check |
 | `src/jobs/ledgerBuild.js` | the job: pages in, batches out, budget, checks |
 | `src/ledger/labStage5.ts` | the lab runner |
 | `test/ledgerBuild.test.ts`, `test/sql/ledger_run.sql` | the tests |
@@ -233,4 +311,5 @@ first design of stage 4.
 | 3 Tests | ✅ 2026-12-02: `test/ledgerBuild.test.ts` (20 tests), `test/sql/ledger_run.sql`. Rule version 2, 2026-12-03: 21 tests, the SQL test with the `deposit` check |
 | 4 PR, migration | ✅ PR #1379 merged 2026-12-02 (the migration is applied in production). Rule version 2 is a new PR with a new migration |
 | Rule version 2 | 2026-12-03: gifts and customer deposits (this section "The contract-sale rule"); lab in [measurements.md](measurements.md) "Stage 5, rule version 2" |
+| Rule version 3 | 2026-12-08: capital ships (section "Rule version 3"): the 365-day window by SDE group, the hold of large deposits, "payment not found", the design of the manual link. No migration. Lab in [measurements.md](measurements.md) "Stage 5, rule version 3" |
 | 9 Gate 5 | not started |

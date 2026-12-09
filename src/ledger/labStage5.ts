@@ -49,9 +49,13 @@ import { formatCents, toCents } from './money.ts'
 import { compare, type ContractMatches } from './parallelRun.ts'
 import {
   ACCOUNT,
+  CAPITAL_GROUP_IDS,
   DEPOSIT_DAYS,
   RULE_VERSION,
+  WINDOWS,
   completedAt,
+  isCapitalContract,
+  offeredTypeIds,
   contractSales,
   depositCheck,
   groupOf,
@@ -67,6 +71,9 @@ import {
   type ItemDbRow,
   type JournalDbRow,
   type Prices,
+  type SaleResult,
+  type TypeGroups,
+  type Windows,
 } from './receivable.ts'
 import { priceKey } from './replayEvents.ts'
 
@@ -160,7 +167,13 @@ select json_build_object(
 
 // ── public prices (anon key, cached) ───────────────────────────────────────
 
-type PublicCache = { prices: Record<string, { price: number | null; exact: boolean }>; hulls: Record<string, number> }
+type PublicCache = {
+  prices: Record<string, { price: number | null; exact: boolean }>
+  hulls: Record<string, number>
+  // type id → SDE group id, and group id → group name (sde_published_type, sde_group)
+  groups?: Record<string, number>
+  groupNames?: Record<string, string>
+}
 
 const anon = () => {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL
@@ -221,6 +234,48 @@ const readPublic = async (
   }
   writeFileSync(file, JSON.stringify(cache))
   return [cache, chunks.length + (needHulls ? 1 : 0)]
+}
+
+// The SDE group of each offered type and the names of those groups and of the
+// capital groups, with the ANON key (public tables), kept in the same file.
+const readGroups = async (dir: string, typeIds: readonly number[]): Promise<[TypeGroups, Record<string, string>]> => {
+  const file = resolve(dir, 'stage5-public.json')
+  const cache: PublicCache = JSON.parse(readFileSync(file, 'utf8'))
+  const groups = cache.groups ?? {}
+  const names = cache.groupNames ?? {}
+  const missing = typeIds.filter((id) => groups[String(id)] === undefined)
+  const client = missing.length > 0 ? anon() : null
+  await splitEvery(PROBES_PER_CALL, missing).reduce(async (prev: Promise<void>, chunk) => {
+    await prev
+    const { data, error } = await (client as ReturnType<typeof anon>)
+      .from('sde_published_type')
+      .select('type_id, group_id')
+      .in('type_id', chunk)
+    if (error) throw new Error(`sde_published_type: ${error.message} — stopped`)
+    ;(data ?? []).forEach((r: { type_id: number; group_id: number }) => {
+      groups[String(r.type_id)] = Number(r.group_id)
+    })
+    chunk.filter((id) => groups[String(id)] === undefined).forEach((id) => (groups[String(id)] = -1))
+    await sleep(PAUSE_MS)
+  }, Promise.resolve())
+  const wanted = [...new Set([...Object.values(groups), ...CAPITAL_GROUP_IDS])].filter(
+    (g) => g > 0 && names[String(g)] === undefined
+  )
+  if (wanted.length > 0) {
+    const { data, error } = await anon().from('sde_group').select('group_id, name').in('group_id', wanted)
+    if (error) throw new Error(`sde_group: ${error.message} — stopped`)
+    ;(data ?? []).forEach((r: { group_id: number; name: string }) => (names[String(r.group_id)] = r.name))
+    wanted.filter((g) => names[String(g)] === undefined).forEach((g) => (names[String(g)] = '(no such group)'))
+  }
+  writeFileSync(file, JSON.stringify({ ...cache, groups, groupNames: names }))
+  return [
+    new Map(
+      Object.entries(groups)
+        .filter(([, g]) => g > 0)
+        .map(([t, g]) => [Number(t), g] as [number, number])
+    ),
+    names,
+  ]
 }
 
 const pricesOf = (cache: PublicCache): Prices => ({
@@ -345,24 +400,28 @@ const readAffiliation = async (dir: string, ids: readonly number[]): Promise<Rec
 }
 
 type PaymentRow = {
+  key: string
   registration_id: string | null
   corporation_id: number | null
   date: string
   ref_type: string
   amount: string
   first_party_id: number
+  context_id: number | null
 }
 
 // Every journal row of the group's wallets with money in from one of the
 // payers.
 const paymentsSql = (registrationIds: string[], corporationIds: number[], payers: number[]) => `
 select coalesce(json_agg(j), '[]') from (
-  select registration_id, null::bigint as corporation_id, date, ref_type, amount::text as amount, first_party_id
+  select 'r:' || registration_id || ':' || entry_id as key, registration_id, null::bigint as corporation_id,
+         date, ref_type, amount::text as amount, first_party_id, context_id
   from public.character_wallet_journal
   where registration_id = any (${arrayOf(registrationIds, 'uuid')}) and amount > 0
     and first_party_id = any (${arrayOf(payers, 'bigint')})
   union all
-  select null, corporation_id, date, ref_type, amount::text, first_party_id
+  select 'c:' || corporation_id || ':' || division || ':' || entry_id, null, corporation_id,
+         date, ref_type, amount::text, first_party_id, context_id
   from public.corp_wallet_journal
   where corporation_id = any (${arrayOf(corporationIds, 'bigint')}) and amount > 0
     and first_party_id = any (${arrayOf(payers, 'bigint')})
@@ -377,9 +436,10 @@ export type AdvanceSet = {
   refTypes: Record<string, number>
 }
 
-// The capital ship contracts the owner named: completed 2026-07-15 to
-// 2026-07-26 (UTC).
-const CAPITALS = [Date.parse('2026-07-15T00:00:00Z'), Date.parse('2026-07-27T00:00:00Z')]
+// The capital ship contracts the owner named in version 2: completed
+// 2026-07-15 to 2026-07-26 (UTC). Rule 3 finds them by SDE group; the report
+// compares the two sets.
+export const CAPITALS = [Date.parse('2026-07-15T00:00:00Z'), Date.parse('2026-07-27T00:00:00Z')]
 const DAY_MS = 86_400_000
 
 const advanceReport = (
@@ -387,7 +447,8 @@ const advanceReport = (
   zeroPrice: readonly Contract[],
   affiliation: Record<string, number>,
   rows: readonly PaymentRow[],
-  estimates: ReadonlyMap<number, bigint>
+  estimates: ReadonlyMap<number, bigint>,
+  typeGroups: TypeGroups
 ): AdvanceSet[] => {
   const perContract = map((c: Contract) => {
     const at = completedAt(c) as number
@@ -431,15 +492,194 @@ const advanceReport = (
       return acc
     }, {}),
   })
-  const isCapital = (x: { at: number }) => x.at >= CAPITALS[0] && x.at < CAPITALS[1]
+  const isCapital = (x: { c: Contract }) => isCapitalContract(typeGroups, x.c)
   return [
     setOf('All zero-price contracts', perContract),
-    setOf('Capital ships (2026-07-15 to 2026-07-26)', perContract.filter(isCapital)),
+    setOf('Capital ships (by SDE group)', perContract.filter(isCapital)),
     setOf(
       'The others',
       perContract.filter((x) => !isCapital(x))
     ),
   ]
+}
+
+// ── rule version 3: the release sweep and the other payment routes ─────────
+
+// The fold under other numbers: what it does to the deposits v2 released.
+export type SweepRow = {
+  label: string
+  sales: number
+  paidCents: bigint
+  gifts: number
+  notFound: number
+  notFoundCents: bigint
+  released: number
+  releasedCents: bigint
+  open: number
+  openCents: bigint
+  // of the deposits v2 released: now taken, still released, now open
+  v2Released: { taken: number; released: number; open: number }
+}
+
+const sourceIdsOf = (r: SaleResult, memo: string): Set<string> =>
+  new Set(r.entries.filter((e) => e.memo === memo).map((e) => e.sourceId))
+
+export const sweepRow = (label: string, r: SaleResult, v2: SaleResult): SweepRow => {
+  const totals = totalsOf(r)
+  const v2Released = sourceIdsOf(v2, 'deposit_released')
+  const released = sourceIdsOf(r, 'deposit_released')
+  const openIds = new Set(
+    r.open.map((d) =>
+      d.donation.wallet.registrationId !== null
+        ? `${d.donation.wallet.registrationId}:${d.donation.entryId}`
+        : `${d.donation.wallet.corporationId}:${d.donation.wallet.division}:${d.donation.entryId}`
+    )
+  )
+  const v2List = [...v2Released]
+  return {
+    label,
+    sales: totals.sales.count,
+    paidCents: totals.sales.cents,
+    gifts: totals.gifts.count,
+    notFound: totals.paymentNotFound.count,
+    notFoundCents: totals.paymentNotFound.estimateCents,
+    released: totals.count.released,
+    releasedCents: totals.released,
+    open: r.open.length,
+    openCents: totals.open.cents,
+    v2Released: {
+      released: v2List.filter((id) => released.has(id)).length,
+      open: v2List.filter((id) => openIds.has(id)).length,
+      taken: v2List.filter((id) => !released.has(id) && !openIds.has(id)).length,
+    },
+  }
+}
+
+type IskContract = {
+  contract_id: number
+  direction: 'reward' | 'price'
+  payer_id: number
+  amount: string
+  date_completed: string
+}
+
+// ISK-only contracts by which an outsider pays the group: one the outsider
+// issued with a reward and no offered item, which the group accepted; or one
+// the group issued with a price and no offered item, which the outsider
+// accepted. Finished only.
+const iskContractsSql = (characterIds: number[], corporationIds: number[], payers: number[]) => `
+select coalesce(json_agg(x order by x.contract_id), '[]') from (
+  select c.contract_id,
+         case when c.issuer_id = any (${arrayOf(payers, 'bigint')}) then 'reward' else 'price' end as direction,
+         case when c.issuer_id = any (${arrayOf(payers, 'bigint')}) then c.issuer_id else c.acceptor_id end as payer_id,
+         case when c.issuer_id = any (${arrayOf(payers, 'bigint')}) then c.reward else c.price end::text as amount,
+         coalesce(c.date_completed, c.date_accepted) as date_completed
+  from ledger_lab.s4_contract c
+  join ledger_lab.s4_contract_status st using (contract_id)
+  where st.status = 'finished' and c.type = 'item_exchange'
+    and not exists (select 1 from ledger_lab.s4_contract_item i
+                    where i.contract_id = c.contract_id and i.is_included and i.quantity > 0)
+    and ((c.issuer_id = any (${arrayOf(payers, 'bigint')}) and c.reward::numeric > 0
+          and (c.acceptor_id = any (${arrayOf(characterIds, 'bigint')}) or c.acceptor_id = any (${arrayOf(corporationIds, 'bigint')})))
+      or (c.acceptor_id = any (${arrayOf(payers, 'bigint')}) and c.price::numeric > 0
+          and (c.issuer_id = any (${arrayOf(characterIds, 'bigint')})
+               or c.issuer_corporation_id = any (${arrayOf(corporationIds, 'bigint')}))))
+) x`
+
+export type RouteTotal = { label: string; contracts: number; items: number; cents: bigint }
+
+// The payment routes of the capital contracts, each at most CAPITAL_DAYS
+// before the contract. A journal row or an ISK contract counts once, however
+// many contracts it could pay (the set of keys, not the sum per contract).
+const routesReport = (
+  group: ReturnType<typeof groupOf>,
+  capitals: readonly Contract[],
+  affiliation: Record<string, number>,
+  rows: readonly PaymentRow[],
+  iskContracts: readonly IskContract[],
+  windows: Windows
+) => {
+  const CONTRACT_REFS = new Set(['contract_price', 'contract_price_payment_corp'])
+  const toPayee = (c: Contract) => (r: PaymentRow) =>
+    payeeKeys(group, c).has(r.registration_id !== null ? `r:${r.registration_id}` : `c:${r.corporation_id}`)
+  const within = (at: number) => (date: string) =>
+    Date.parse(date) <= at && at - Date.parse(date) <= windows.capitalDays * DAY_MS
+  type Route = {
+    label: string
+    rowsOf: (c: Contract) => PaymentRow[] | null
+    iskOf: (c: Contract) => IskContract[] | null
+  }
+  const fromAcceptor = (c: Contract) => (r: PaymentRow) => r.first_party_id === c.acceptorId
+  const fromAcceptorCorp = (c: Contract) => (r: PaymentRow) =>
+    affiliation[String(c.acceptorId)] !== undefined && r.first_party_id === affiliation[String(c.acceptorId)]
+  const journal = (c: Contract) => rows.filter((r) => within(completedAt(c) as number)(r.date))
+  const routes: Route[] = [
+    {
+      label: 'player_donation from the acceptor into the issuer or its corporation (the rule, 365 days)',
+      rowsOf: (c) => journal(c).filter((r) => r.ref_type === 'player_donation' && fromAcceptor(c)(r) && toPayee(c)(r)),
+      iskOf: () => null,
+    },
+    {
+      label: 'contract_price / contract_price_payment_corp from the acceptor, into the issuer or its corporation',
+      rowsOf: (c) => journal(c).filter((r) => CONTRACT_REFS.has(r.ref_type) && fromAcceptor(c)(r) && toPayee(c)(r)),
+      iskOf: () => null,
+    },
+    {
+      label: 'contract_price / contract_price_payment_corp from the acceptor, into any wallet of the group',
+      rowsOf: (c) => journal(c).filter((r) => CONTRACT_REFS.has(r.ref_type) && fromAcceptor(c)(r)),
+      iskOf: () => null,
+    },
+    {
+      label: "contract_price / contract_price_payment_corp from the acceptor's corporation (a different payer)",
+      rowsOf: (c) => journal(c).filter((r) => CONTRACT_REFS.has(r.ref_type) && fromAcceptorCorp(c)(r)),
+      iskOf: () => null,
+    },
+    {
+      label: 'ISK-only contracts by which the acceptor paid the group',
+      rowsOf: () => null,
+      iskOf: (c) =>
+        iskContracts.filter((k) => k.payer_id === c.acceptorId && within(completedAt(c) as number)(k.date_completed)),
+    },
+    {
+      label: "ISK-only contracts by which the acceptor's corporation paid the group (a different payer)",
+      rowsOf: () => null,
+      iskOf: (c) =>
+        iskContracts.filter(
+          (k) =>
+            affiliation[String(c.acceptorId)] !== undefined &&
+            k.payer_id === affiliation[String(c.acceptorId)] &&
+            within(completedAt(c) as number)(k.date_completed)
+        ),
+    },
+  ]
+  const totalOf = (route: Route): RouteTotal & { found: Set<number> } => {
+    const rowKeys = new Map<string, bigint>()
+    const iskKeys = new Map<number, bigint>()
+    const found = new Set<number>()
+    capitals.forEach((c) => {
+      const rs = route.rowsOf(c) ?? []
+      const ks = route.iskOf(c) ?? []
+      rs.forEach((r) => rowKeys.set(r.key, toCents(r.amount) ?? 0n))
+      ks.forEach((k) => iskKeys.set(k.contract_id, toCents(k.amount) ?? 0n))
+      if (rs.length + ks.length > 0) found.add(c.contractId)
+    })
+    const sum = (m: Map<unknown, bigint>) => [...m.values()].reduce((a, b) => a + b, 0n)
+    return {
+      label: route.label,
+      contracts: found.size,
+      items: rowKeys.size + iskKeys.size,
+      cents: sum(rowKeys) + sum(iskKeys),
+      found,
+    }
+  }
+  const totals = routes.map(totalOf)
+  // The same person only (routes 0, 1, 2 and 4): contracts found by any.
+  const samePerson = new Set([0, 1, 2, 4].flatMap((i) => [...totals[i].found]))
+  const anyRoute = new Set(totals.flatMap((t) => [...t.found]))
+  // An ISK contract that also has a contract_price row (its context_id):
+  // the same money seen twice.
+  const both = iskContracts.filter((k) => rows.some((r) => r.context_id === k.contract_id)).length
+  return { totals, samePerson: samePerson.size, anyRoute: anyRoute.size, iskWithJournalRow: both }
 }
 
 // ── the report ──────────────────────────────────────────────────────────────
@@ -475,10 +715,11 @@ const measure = async (url: string, dir: string) => {
   const probes = priceProbes(group, contracts)
   const [cache, publicCalls] = await readPublic(dir, probes)
   const prices = pricesOf(cache)
+  const [typeGroups, groupNames] = await readGroups(dir, offeredTypeIds(group, contracts))
 
   // Build twice; the second from the sources in the other order (I-6).
   const [result, foldMs] = timed(() =>
-    contractSales({ group, contracts, donations, prices, asOf, depositDays: DEPOSIT_DAYS })
+    contractSales({ group, contracts, donations, prices, asOf, typeGroups, windows: WINDOWS })
   )
   const [built, buildMs] = timed(() => build(result.entries))
   const again = build(
@@ -488,14 +729,20 @@ const measure = async (url: string, dir: string) => {
       donations: reverse(donations),
       prices,
       asOf,
-      depositDays: DEPOSIT_DAYS,
+      typeGroups,
+      windows: WINDOWS,
     }).entries
   )
   const check = depositCheck(result.entries, result.open)
   const totals = totalsOf(result)
 
   // Write, check, activate, change, go back.
-  const params = { as_of: new Date(asOf).toISOString(), deposit_days: DEPOSIT_DAYS }
+  const params = {
+    as_of: new Date(asOf).toISOString(),
+    deposit_days: WINDOWS.depositDays,
+    capital_days: WINDOWS.capitalDays,
+    hold_min_isk: formatCents(WINDOWS.holdMinCents),
+  }
   const run1 = writeRun(url, dir, built, params, 'run1')
   const run2 = writeRun(url, dir, again, params, 'run2')
   const sizes = queryJson<Record<string, number>>(
@@ -587,7 +834,7 @@ const measure = async (url: string, dir: string) => {
   // their Jita estimate.
   const zeroPrice = contracts.filter(isZeroPriceSale(group))
   const estimateOf = new Map<number, bigint>([
-    ...map((g) => [g.contractId, g.estimateCents] as [number, bigint], result.gifts),
+    ...map((g) => [g.contractId, g.estimateCents] as [number, bigint], [...result.gifts, ...result.paymentNotFound]),
     ...map(
       (c: Contract) =>
         [
@@ -649,7 +896,46 @@ const measure = async (url: string, dir: string) => {
   const [paymentRows, paymentReadMs] = timed(() =>
     queryJson<PaymentRow[]>(url, paymentsSql(registrationIds, corporationIds, payers))
   )
-  const advance = advanceReport(group, zeroPrice, affiliation, paymentRows, estimateOf)
+  const advance = advanceReport(group, zeroPrice, affiliation, paymentRows, estimateOf, typeGroups)
+
+  // Rule version 3: the capital contracts, the release sweep, the routes.
+  const capitals = zeroPrice.filter((c) => isCapitalContract(typeGroups, c))
+  const byDate = zeroPrice.filter((c) => {
+    const at = completedAt(c) as number
+    return at >= CAPITALS[0] && at < CAPITALS[1]
+  })
+  const capitalGroupsSeen = capitals.reduce((acc: Record<string, number>, c) => {
+    const names = [
+      ...new Set(
+        c.items
+          .filter((i) => i.isIncluded && i.quantity > 0 && CAPITAL_GROUP_IDS.has(typeGroups.get(i.typeId) ?? -1))
+          .map((i) => groupNames[String(typeGroups.get(i.typeId))] ?? '?')
+      ),
+    ].join(' + ')
+    acc[names] = (acc[names] ?? 0) + 1
+    return acc
+  }, {})
+  const fold = (w: Windows, groups: TypeGroups) =>
+    contractSales({ group, contracts, donations, prices, asOf, typeGroups: groups, windows: w })
+  const NEVER = 10n ** 30n
+  const v2 = fold({ depositDays: DEPOSIT_DAYS, capitalDays: DEPOSIT_DAYS, holdMinCents: NEVER }, new Map())
+  const sweep = [
+    sweepRow('version 2 (90 days, no capital window)', v2, v2),
+    sweepRow(
+      'capital window 365, no hold (every deposit released at 90 days)',
+      fold({ ...WINDOWS, holdMinCents: NEVER }, typeGroups),
+      v2
+    ),
+    sweepRow('hold from 1,000,000,000 ISK', fold({ ...WINDOWS, holdMinCents: 100_000_000_000n }, typeGroups), v2),
+    sweepRow('hold from 500,000,000 ISK (the proposal, the stored run)', result, v2),
+    sweepRow('hold from 100,000,000 ISK', fold({ ...WINDOWS, holdMinCents: 10_000_000_000n }, typeGroups), v2),
+    sweepRow('hold every deposit 365 days', fold({ ...WINDOWS, holdMinCents: 0n }, typeGroups), v2),
+  ]
+  const [iskContracts, iskReadMs] = timed(() =>
+    queryJson<IskContract[]>(url, iskContractsSql(characterIds, corporationIds, payers))
+  )
+  const routes = routesReport(group, capitals, affiliation, paymentRows, iskContracts, WINDOWS)
+  const capitalEstimate = capitals.reduce((sum, c) => sum + (estimateOf.get(c.contractId) ?? 0n), 0n)
 
   const report = [
     '# Ledger stage 5 — lab report',
@@ -700,6 +986,25 @@ const measure = async (url: string, dir: string) => {
         ).join('; ')}. Ref types (D): ${JSON.stringify(set.refTypes)}.`,
       advance
     ),
+    '',
+    '## Rule version 3',
+    `Capital groups in the SDE: ${map((g) => `${g} ${groupNames[String(g)] ?? '?'}`, [...CAPITAL_GROUP_IDS]).join(', ')}.`,
+    `Capital contracts (by SDE group) ${capitals.length}, estimate ${isk(capitalEstimate)}; by offered group: ${JSON.stringify(capitalGroupsSeen)}. The date window of version 2 holds ${byDate.length}; in both ${byDate.filter((c) => capitals.includes(c)).length}.`,
+    `Stored run: paid in advance ${totals.sales.count} (${isk(totals.sales.cents)}), gifts ${totals.gifts.count} (${isk(totals.gifts.estimateCents)}), payment not found ${totals.paymentNotFound.count} (${isk(totals.paymentNotFound.estimateCents)} at the Jita split).`,
+    '',
+    'The release rule, against the deposits version 2 released:',
+    ...map(
+      (r: SweepRow) =>
+        `- ${r.label}: advance sales ${r.sales} (${isk(r.paidCents)}), gifts ${r.gifts}, payment not found ${r.notFound} (${isk(r.notFoundCents)}); released ${r.released} (${isk(r.releasedCents)}), open ${r.open} (${isk(r.openCents)}); of the ${v2.entries.filter((e) => e.memo === 'deposit_released').length} released by version 2: taken ${r.v2Released.taken}, released ${r.v2Released.released}, open ${r.v2Released.open}.`,
+      sweep
+    ),
+    '',
+    `The other payment routes of the ${capitals.length} capital contracts, at most 365 days before each (${iskContracts.length} ISK-only contracts read, ${iskReadMs.toFixed(0)} ms). A row or a contract counts once:`,
+    ...map(
+      (t: RouteTotal) => `- ${t.label}: ${t.contracts} contracts, ${t.items} rows or contracts, ${isk(t.cents)}`,
+      routes.totals
+    ),
+    `Capital contracts with a payment from the same person by any route: ${routes.samePerson}; by any route at all: ${routes.anyRoute}; of ${capitals.length}. ISK-only contracts that also have a journal row (context id): ${routes.iskWithJournalRow}.`,
     '',
     `Total ${((performance.now() - started) / 1000).toFixed(1)} s.`,
   ].join('\n')
