@@ -885,3 +885,84 @@
 .ownCharacterRow .component {
   padding-left: 38px;
 }
+
+/* ── Calls: the button in a component row, the dialog, the call rows ──── */
+
+.callButton {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.callDialog {
+  width: min(420px, calc(100vw - 32px));
+  padding: 0;
+  background: var(--paper-raised);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md, 6px);
+  cursor: default;
+}
+
+.callDialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.callForm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+}
+
+.callTitle {
+  margin: 0;
+  font-size: 16px;
+}
+
+.callJobs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.callJob {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.callNotice {
+  font-size: 13px;
+  color: var(--warn);
+}
+
+.callField {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.callField input {
+  width: 9ch;
+  font-family: var(--mono);
+}
+
+.callButtons {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.callRow .linkedName {
+  gap: 8px;
+}
+
+.struck {
+  text-decoration: line-through;
+  color: var(--ink-faint);
+}

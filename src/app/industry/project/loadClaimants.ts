@@ -8,7 +8,7 @@ import { chain, filter, map, uniq } from 'ramda'
 
 import { createServiceClient } from '@/utils/supabase/service'
 
-import { claimantsFrom, withClaimants, type Claimant, type RegistrationFact } from './claimants'
+import { claimantsFrom, mainsFrom, withClaimants, type Claimant, type RegistrationFact } from './claimants'
 import type { Participant } from './contributors'
 import { corporationNames, withPilotCorporations } from './load'
 
@@ -65,6 +65,11 @@ export const claimantsOf = async (characterIds: readonly number[]): Promise<Reco
   )
   return claimantsFrom(characterIds, chain(toFact, accounts))
 }
+
+// The main character of each of these accounts, by account id. For the
+// server only: the caller keeps the account ids to itself.
+export const mainsOf = async (userIds: readonly string[]): Promise<Record<string, Claimant>> =>
+  userIds.length === 0 ? {} : mainsFrom(chain(toFact, await readIn('user_id', userIds)))
 
 export type Folded = {
   // The rows under their claimants, each with the claimant's corporation.

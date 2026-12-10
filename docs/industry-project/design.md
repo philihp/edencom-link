@@ -781,6 +781,32 @@ measured in number of items and how much money they've made". Reading:
 
 ## 7. Calls and build checks
 
+Built 2026-12-10 (stage 7b). What is as designed: the call table, the
+arithmetic, the build check over the pilot's characters and altcorps, the
+in-build and called parts of each bar, the slices of the large bar, the
+pushed-out mark, "over-built by N", the call dialog. What is different or
+not built:
+
+- **Writes.** Only the service role inserts or updates a call
+  (`callActions.ts`), after the checks; an account reads and deletes its own
+  rows under RLS. No database function tests the sign-up: the action does,
+  with the same pure rules as the page (`calls.ts`). A direct write by an
+  account would put a call on the page of any project, so there is none.
+- **The dialog** shows, for each active job of the component, how many
+  pilots signed up and the job's limit in game (`participant_limit`, ESI's
+  `max_committed_participants`; the owner's note, 2026-12-10). A full job
+  that the pilot is not in says "This job is full in game."
+- **Builds** come from `industry_project_call_builds()` (service role only;
+  `test/sql/industry_project_call.sql`); which call a job counts for is
+  `buildUnitsByCall` in `calls.ts`.
+- **Not built:** the character grant notice of section 9 and the dialog's
+  warnings about a missing industry scope; the "check now" button (saving a
+  call starts the industry job pulls); the split "N in jobs of your
+  characters, M in jobs of your corporation" (the dialog shows one "in
+  build" number); the in-build and called parts on the tile of the list
+  page and on the link preview. A project that only a signed link opens
+  takes no calls from its visitors.
+
 A **call** is a pilot's statement: "I will deliver Q of this component".
 
 A call and its lock are **a courtesy, best effort** (the owner's rule,
@@ -1326,7 +1352,8 @@ Each is one PR. Each leaves the site working.
      bar, the contributors list by claimant, the folded rows in the stored
      copy. Built 2026-12-10. Checks: the unit tests, the
      page at 768 px, the tap on an iPad, the visitor's page under 500 ms.
-   - **7b. Calls.** The call table (no `registration_id`), `calls.ts`, the
+   - **7b. Calls.** Built 2026-12-10, with the differences that section 7
+     lists. The call table (no `registration_id`), `calls.ts`, the
      call dialog, the in-build and called parts of each bar and of the
      overall bar with their slices, pushed-out calls, builds from the
      pilot's characters and altcorps, the character grant notice. A call

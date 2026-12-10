@@ -26,6 +26,7 @@ import {
   type Project,
 } from '../load'
 import { claimantMarks, ownRows } from '../claimants'
+import { loadProjectCalls } from '../loadCalls'
 import { foldParticipants, loadOwnParticipants } from '../loadClaimants'
 import { billTypes, loadPrices, loadPricesAndNames } from '../loadPrices'
 import { loadSharedProject } from '../loadShared'
@@ -142,7 +143,16 @@ const startNow = <T,>(read: Promise<T>): Promise<T> => {
 // contributors. From the stored copy, or from the database.
 type VisitorData = Pick<
   ComponentProps<typeof ProjectView>,
-  'project' | 'names' | 'prices' | 'recipes' | 'corporationName' | 'linked' | 'participants' | 'history' | 'allocated'
+  | 'project'
+  | 'names'
+  | 'prices'
+  | 'recipes'
+  | 'corporationName'
+  | 'linked'
+  | 'participants'
+  | 'history'
+  | 'allocated'
+  | 'calls'
 >
 
 // Field by field, so that the owner's account id in the copy never goes to
@@ -157,6 +167,7 @@ const dataOfCopy = (copy: VisitorCopy): VisitorData => ({
   participants: copy.participants,
   history: copy.history,
   allocated: copy.allocated,
+  calls: copy.calls,
 })
 
 type VisitorPageProps = {
@@ -249,6 +260,7 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
           participants: shared.participants,
           history: shared.history,
           allocated: shared.allocated,
+          calls: shared.calls,
         }}
         signedIn={user != null}
         ownCharacterIds={characterIds}
@@ -289,7 +301,7 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
   )
   // The copy is awaited here too: after a change by the owner there is none,
   // and this render, which follows the change, makes it for the next visitor.
-  const [{ raw, folded }, history, thanks, names] = await Promise.all([
+  const [{ raw, folded }, history, thanks, names, calls] = await Promise.all([
     loadParticipants(supabase, linkedJobIds).then(async (found) => ({
       raw: found,
       folded: await foldParticipants(supabase, found),
@@ -297,6 +309,7 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
     loadProgressHistory(supabase, linkedJobIds),
     loadThanksView(supabase, user.id, project, characters),
     typeNames,
+    loadProjectCalls(project.id),
     copyRead,
   ])
   const corporationName = corporationId == null ? null : corporationLabel(corpNames, corporationId)
@@ -312,6 +325,7 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
       signedIn
       linked={links.linked}
       participants={folded.participants}
+      calls={calls}
       history={history}
       ownCharacterIds={map((c) => c.characterId, characters)}
       ownParticipants={ownRows(raw, new Set(map((c) => c.characterId, characters)))}

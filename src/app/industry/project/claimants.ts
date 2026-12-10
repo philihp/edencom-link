@@ -53,6 +53,17 @@ export const claimantsFrom = (
   )
 }
 
+// The main of each account, by account id.
+export const mainsFrom = (registrations: readonly RegistrationFact[]): Record<string, Claimant> =>
+  Object.fromEntries(
+    Object.entries(groupBy((r: RegistrationFact) => r.userId, [...registrations])).flatMap(([userId, group]) => {
+      const main = head(mainFirst(group ?? []))
+      return main
+        ? [[userId, { characterId: main.characterId, name: main.name, corporationId: main.corporationId }] as const]
+        : []
+    })
+  )
+
 // The same rows under their claimants: the id and the name of the main in
 // place of the alt's. The corporation is the claimant's too, so the one that
 // was read for the alt is dropped.
