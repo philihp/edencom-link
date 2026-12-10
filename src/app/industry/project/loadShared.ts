@@ -22,8 +22,9 @@ import {
   loadProgressHistory,
   readAll,
   type Project,
-  withPilotCorporations,
 } from './load'
+import { loadProjectCalls, type ProjectCall } from './loadCalls'
+import { foldParticipants } from './loadClaimants'
 import type { ProgressPoint } from './timeline'
 
 type AllocatedRow = { type_id: number | string; quantity: number | string }
@@ -55,6 +56,7 @@ export type SharedProject = {
   history: ProgressPoint[]
   allocated: Record<number, number>
   corporationName: string | null
+  calls: ProjectCall[]
 }
 
 type SharedProgress = { linked: LinkedJob[]; allocated: Record<number, number> }
@@ -96,9 +98,12 @@ const sharedProjectWith =
       reads.corporationName(project.corporationId),
     ])
     const jobIds = map((l) => l.job.jobId, linked)
-    const [participants, history] = await Promise.all([
-      loadParticipants(service, jobIds).then((rows) => withPilotCorporations(service, rows)),
+    const [participants, history, calls] = await Promise.all([
+      // Under their claimants: the name of an alt is not in what a visitor
+      // gets, and so not in the stored copy.
+      loadParticipants(service, jobIds).then(async (rows) => (await foldParticipants(service, rows)).participants),
       loadProgressHistory(service, jobIds),
+      loadProjectCalls(project.id),
     ])
     return {
       linked,
@@ -106,6 +111,7 @@ const sharedProjectWith =
       history,
       allocated,
       corporationName,
+      calls,
     }
   }
 

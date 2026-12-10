@@ -37,6 +37,7 @@ import type { Participant } from './contributors'
 import type { LinkedJob } from './freelance'
 import { isProjectId, type Project } from './load'
 import { loadPricesAndNames } from './loadPrices'
+import type { ProjectCall } from './loadCalls'
 import { fetchSharedProject } from './loadShared'
 import type { Recipe } from './materials'
 import type { ProgressPoint } from './timeline'
@@ -50,6 +51,8 @@ export type VisitorCopy = {
   history: ProgressPoint[]
   allocated: Record<number, number>
   corporationName: string | null
+  // The calls, each under its claimant: no account id.
+  calls: ProjectCall[]
   prices: Record<number, number>
   recipes: Record<number, Recipe>
   names: Record<number, string>
@@ -64,7 +67,7 @@ const STALE_SECONDS = 60
 
 // The data cache outlives a deployment. Add 1 when the shape of VisitorCopy
 // changes, so that new code never reads a copy with the old shape.
-const SHAPE = 'v2'
+const SHAPE = 'v4'
 
 export const visitorCopyTag = (projectId: string): string => `industry-project:${projectId}`
 
@@ -83,6 +86,7 @@ const readAll = async (projectId: string): Promise<Stored> => {
       history: shared.history,
       allocated: shared.allocated,
       corporationName: shared.corporationName,
+      calls: shared.calls,
       prices: priced.prices,
       recipes: priced.recipes,
       names,

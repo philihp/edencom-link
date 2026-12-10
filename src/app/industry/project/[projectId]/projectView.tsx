@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { filter, groupBy, map } from 'ramda'
+import { countBy, descend, filter, groupBy, map, sortWith, sum } from 'ramda'
 import type { ReactNode } from 'react'
 
 import { ShareDialog } from '../../../asset/shareDialog'
@@ -27,6 +27,11 @@ import { LinkButton } from './linkButton'
 import { DescriptionControl } from './descriptionControl'
 import { ProjectControls } from './projectControls'
 import { ProjectDescription } from './projectDescription'
+import { callShares, needCallState, needCallsOf, overallCallShares, type CallShare } from '../calls'
+import { ClaimBar, type BarSlice } from '../claimBar'
+import type { ProjectCall } from '../loadCalls'
+import { CallControl, type CallJob } from './callControl'
+import { claimSlices } from '../slices'
 import { SlugControl } from './slugControl'
 import { ThanksControl } from './thanksControl'
 import { ValueTimelineChart } from './valueTimelineChart'
@@ -66,10 +71,15 @@ type ProjectViewProps = {
   linked: readonly LinkedJob[]
   // Who signed up for those jobs and what each delivered.
   participants: readonly Participant[]
+  // The calls of the project, each under its claimant (design section 7).
+  calls: readonly ProjectCall[]
   // The progress history of those jobs, for the timeline.
   history: readonly ProgressPoint[]
   // The EVE ids of the viewer's own characters.
   ownCharacterIds: readonly number[]
+  // The rows of the viewer's own characters, by their own names: the account
+  // sees them below its row. `participants` has them under the claimant.
+  ownParticipants: readonly Participant[]
   // The moment the page was made (ms): the right end of the timeline.
   now: number
   // The other freelance jobs of the project's corporation, for the owner;
@@ -127,8 +137,10 @@ export const ProjectView = ({
   signedIn,
   linked,
   participants,
+  calls,
   history,
   ownCharacterIds,
+  ownParticipants,
   now,
   freelance,
   allocated,
@@ -138,22 +150,76 @@ export const ProjectView = ({
 }: ProjectViewProps) => {
   const delivered = deliveredByType(linked)
   const jobsByType = groupBy((l: LinkedJob) => String(l.typeId), [...linked])
+  const jobsById = Object.fromEntries(
+    map(
+      (l): [string, { typeId: number; multiplier: number | null }] => [
+        l.job.jobId,
+        { typeId: l.typeId, multiplier: l.job.submissionMultiplier },
+      ],
+      linked
+    )
+  )
+  const contributors = contributorRows(participants, jobsById, prices, new Set(ownCharacterIds))
+  const delivering = filter((c) => !c.signedUpOnly, contributors).length
+  const ownCharacters = contributorRows(ownParticipants, jobsById, prices, new Set(ownCharacterIds))
+  const own = new Set(ownCharacterIds)
+  // Units of a type that a claimant's characters delivered: C of a call.
+  const deliveredOf =
+    (typeId: number) =>
+    (claimantId: number): number =>
+      contributors.find((c) => c.characterId === claimantId)?.lines.find((l) => l.typeId === typeId)?.units ?? 0
+  const ownDelivered = (typeId: number): number =>
+    sum(map((c) => c.lines.find((l) => l.typeId === typeId)?.units ?? 0, ownCharacters))
+  const signedUpByJob = countBy((p: Participant) => p.jobId, [...participants])
+  const ownJobIds = new Set(map((p) => p.jobId, ownParticipants))
+  // A signed-in viewer with a character can call, while the project is open.
+  const canCall = signedIn && ownCharacterIds.length > 0 && project.status === 'open'
+
   const rows = map((need) => {
+    const inHandUnits = inHand(delivered[need.typeId] ?? 0, allocated[need.typeId] ?? 0)
+    const callState = needCallState(
+      need.quantity,
+      inHandUnits,
+      needCallsOf(calls, need.typeId, deliveredOf(need.typeId))
+    )
     const counts: NeedCounts = {
       quantity: need.quantity,
       buildable: need.buildable,
-      inHand: inHand(delivered[need.typeId] ?? 0, allocated[need.typeId] ?? 0),
-      locked: 0,
-      tentative: 0,
+      inHand: inHandUnits,
+      locked: callState.locked,
+      tentative: callState.tentative,
       price: prices[need.typeId] ?? null,
     }
     const recipe = need.buildable ? recipes[need.typeId] : undefined
     const jobs = jobsByType[String(need.typeId)] ?? []
+    const activeJobs = filter((l: LinkedJob) => isActive(l.job), jobs)
+    const parts = needParts(counts)
+    const ownCall = callState.calls.find((c) => own.has(c.claimantId))
     return {
       need,
       counts,
+      callState,
+      shares: callShares(callState, parts),
+      // The viewer's call control, when a job takes this component now.
+      call:
+        canCall && activeJobs.length > 0
+          ? {
+              quantity: ownCall?.quantity ?? 0,
+              inBuild: ownCall?.locked ?? 0,
+              max: ownDelivered(need.typeId) + (ownCall?.locked ?? 0) + callState.open,
+              signedUp: activeJobs.some((l) => ownJobIds.has(l.job.jobId)),
+              jobs: map(
+                (l): CallJob => ({
+                  name: l.job.name,
+                  signedUp: signedUpByJob[l.job.jobId] ?? 0,
+                  limit: l.job.participantLimit ?? null,
+                }),
+                activeJobs
+              ),
+            }
+          : null,
       materials: recipe ? materialCost(recipe, need.quantity, prices, project.assumption) : null,
-      parts: needParts(counts),
+      parts,
       name: names[need.typeId] ?? `#${need.typeId}`,
       jobs,
       remaining: remainingRewardOf(jobs),
@@ -173,15 +239,6 @@ export const ProjectView = ({
   const bought = rows.length - built
   const noJob = rows.filter((r) => r.jobs.length === 0).length
 
-  const jobsById = Object.fromEntries(
-    map(
-      (l): [string, { typeId: number; multiplier: number | null }] => [
-        l.job.jobId,
-        { typeId: l.typeId, multiplier: l.job.submissionMultiplier },
-      ],
-      linked
-    )
-  )
   const timelineNeeds = map(
     (r): TimelineNeed => ({ typeId: r.need.typeId, quantity: r.need.quantity, price: r.counts.price }),
     rows
@@ -197,8 +254,59 @@ export const ProjectView = ({
     now
   )
 
-  const contributors = contributorRows(participants, jobsById, prices, new Set(ownCharacterIds))
-  const delivering = filter((c) => !c.signedUpOnly, contributors).length
+  // The delivered part of the large bar, one slice for each claimant; the
+  // rest (stock by hand, deliveries with no names) is the corporation's.
+  const barSlices = map(
+    (s): BarSlice =>
+      s.kind === 'pilot'
+        ? {
+            key: `pilot-${s.characterId}`,
+            part: 'delivered',
+            amount: s.amount,
+            name: s.name,
+            image: `https://images.evetech.net/characters/${s.characterId}/portrait?size=64`,
+          }
+        : s.kind === 'more'
+          ? {
+              key: 'more',
+              part: 'delivered',
+              amount: s.amount,
+              name: `${formatUnits(s.count)} more pilots`,
+              image: null,
+            }
+          : {
+              key: 'rest',
+              part: 'delivered',
+              amount: s.amount,
+              name: corporationName ?? 'Stock',
+              image:
+                project.corporationId == null
+                  ? null
+                  : `https://images.evetech.net/corporations/${project.corporationId}/logo?size=64`,
+            },
+    claimSlices(contributors, overall.by, overall.parts.delivered, overall.parts.whole)
+  )
+  // The in-build part and the called part, one slice for each claimant with
+  // a call, the largest first.
+  const callTotals = overallCallShares(
+    map((r) => ({ shares: r.shares, weight: byValue ? (r.counts.price ?? 0) : 1 }), rows)
+  )
+  const callSlices = (part: 'inBuild' | 'called', tag: string): BarSlice[] =>
+    map(
+      (c): BarSlice => ({
+        key: `${part}-${c.claimantId}`,
+        part,
+        amount: c[part],
+        name: c.name,
+        image: `https://images.evetech.net/characters/${c.claimantId}/portrait?size=64`,
+        tag,
+      }),
+      sortWith<CallShare>(
+        [descend((c) => c[part])],
+        filter((c: CallShare) => c[part] > 0, callTotals)
+      )
+    )
+  const allSlices = [...barSlices, ...callSlices('inBuild', 'in build'), ...callSlices('called', 'called')]
 
   return (
     <>
@@ -254,7 +362,12 @@ export const ProjectView = ({
                 {byValue ? '' : ' delivered'}
               </span>
             </div>
-            <ProgressBar parts={overall.parts} large format={write} />
+            <ClaimBar
+              whole={overall.parts.whole}
+              slices={allSlices}
+              format={write}
+              label={barLabel(overall.parts, write)}
+            />
             <ProgressLegend parts={overall.parts} format={write} />
           </div>
           <div className={styles.productImage}>
@@ -338,7 +451,7 @@ export const ProjectView = ({
             <span>progress</span>
             <span className={styles.num}>remaining</span>
           </div>
-          {rows.map(({ need, materials, parts, name, jobs, remaining }) => {
+          {rows.map(({ need, materials, parts, name, jobs, remaining, callState, call }) => {
             const jobTag = jobCount(jobs.length)
             const needRow = (
               <div className={`${styles.row} ${styles.needRow}`}>
@@ -347,6 +460,12 @@ export const ProjectView = ({
                   <TypeIcon id={need.typeId} size={24} />
                   <span className={styles.componentName}>{name}</span>
                   {jobTag == null ? null : <span className={styles.tag}>{jobTag}</span>}
+                  {callState.overBuilt > 0 ? (
+                    <span className={`${styles.tag} ${styles.tagWarn}`}>
+                      over-built by {formatUnits(callState.overBuilt)}
+                    </span>
+                  ) : null}
+                  {call ? <CallControl projectId={project.id} typeId={need.typeId} name={name} {...call} /> : null}
                 </span>
                 <span className={styles.num} title={materials ? materialsHint(materials, names) : undefined}>
                   {materials == null ? (
@@ -402,6 +521,38 @@ export const ProjectView = ({
                     ) : null}
                   </div>
                 ))}
+                {callState.calls.map((c) => (
+                  <div
+                    key={c.claimantId}
+                    className={`${styles.row} ${styles.linkedRow} ${styles.callRow} ${isOwner ? styles.linkedRowOwner : ''}`}
+                  >
+                    <span className={styles.linkedName}>
+                      <img
+                        className={styles.portraitSmall}
+                        src={`https://images.evetech.net/characters/${c.claimantId}/portrait?size=32`}
+                        alt=""
+                        width={20}
+                        height={20}
+                        loading="lazy"
+                      />
+                      <span className={styles.componentName}>{c.name}</span>
+                      {own.has(c.claimantId) ? <span className={`${styles.tag} ${styles.tagGood}`}>yours</span> : null}
+                      {c.locked > 0 ? <span className={styles.tag}>in build {formatUnits(c.locked)}</span> : null}
+                      {c.pushedOut ? (
+                        <span className={`${styles.tag} ${styles.tagWarn}`}>
+                          only {formatUnits(callState.open)} still open
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className={`${styles.num} ${c.pushedOut ? styles.struck : ''}`}>
+                      {formatUnits(c.quantity)}
+                    </span>
+                    <span className={styles.num}>
+                      {c.delivered > 0 ? `${formatUnits(Math.min(c.delivered, c.quantity))} delivered` : 'called'}
+                    </span>
+                    {isOwner ? <span className={styles.linkedAction} /> : null}
+                  </div>
+                ))}
               </details>
             )
           })}
@@ -410,6 +561,7 @@ export const ProjectView = ({
 
       <ContributorsPanel
         contributors={contributors}
+        ownCharacters={ownCharacters}
         names={names}
         hasJobs={linked.length > 0}
         namesRead={isOwner ? freelance?.access.kind === 'manager' : true}

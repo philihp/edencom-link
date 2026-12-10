@@ -31,6 +31,9 @@ export type FreelanceJob = {
   rewardRemaining: number | null
   expiresAt: string | null
   lastModified: string
+  // The most pilots that can sign up for the job in game (ESI's
+  // `max_committed_participants`); null or absent: no limit known.
+  participantLimit?: number | null
 }
 
 const ACTIVE = 'Active'

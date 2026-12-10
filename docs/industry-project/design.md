@@ -416,7 +416,8 @@ pull, so it needs nothing from the contributor.
 
 ### Credit and claimants
 
-Design of 2026-12-09, stage 7a. Not built yet. Mock-up:
+Design of 2026-12-09, stage 7a. Built 2026-12-10 (the owner said yes to the
+four readings of question 16). Mock-up:
 https://claude.ai/artifact/ENDAagLhJ5FpC8otituuJS (private to the owner).
 
 **The credit on the board is the delivery, and nothing else** (the owner's
@@ -470,16 +471,21 @@ fold needs the service role:
   for the participants' character ids, one for the registrations of those
   accounts. It answers `{ [characterId]: { characterId, name } }` (the
   claimant) and never an account id.
-- Pure fold `claimantRows(contributors, claimantOf, ownCharacterIds)` in
-  `contributors.ts`, tested: the rows of one claimant are summed (units,
-  ISK, reward, lines per component); a row is "signed up" only when no
-  character of it delivered.
+- Pure fold in `claimants.ts`, tested: `claimantsFrom` picks the main,
+  `withClaimants` puts each participant row under its claimant before
+  `contributorRows` sums the rows of one character (units, ISK, reward,
+  lines per component); a row is "signed up" only when no character of it
+  delivered. `foldParticipants` (`loadClaimants.ts`) does both reads and
+  the corporations.
 - The stored copy of a public project (`visitorCopy.ts`) holds the folded
   rows. So a visit reads nothing more, and the 500 ms rule holds. A change
   of main shows when the copy is made again (60 s, or the next pull).
 - The corporation of a main that never delivered may not be in
-  `character_affiliation`. The freelance pull adds the mains to the ids it
-  asks the public affiliation route for (`recordAffiliations`).
+  `character_affiliation`: then it is the corporation of the main's
+  registration (the daily `character-directory` job keeps it).
+- The account's own characters below its row are one more read, only for a
+  signed-in visitor with characters (`loadOwnParticipants`); they are never
+  in the stored copy. As built they are plain rows, not folded.
 
 ### Overall progress
 
@@ -508,7 +514,7 @@ of each part. The component bars stay in units. A pilot also sees
 share of what is delivered.
 
 **Slices of the delivered part** (the owner's rule, 2026-12-09; stage 7a,
-not built yet). The delivered part of the large bar is cut into one slice
+built). The delivered part of the large bar is cut into one slice
 for each claimant ("Credit and claimants" above):
 
 ```
@@ -542,13 +548,15 @@ No other text. The card stays inside the width of the bar: its centre is
 The slice under the pointer is brighter. A tap on a different place closes
 the card.
 
-It is made with CSS only (`:hover` and `:focus-visible` on a `button` for
-each slice, the card a child of the slice, placed against the bar's box),
+It is made with CSS only (`:hover` and `:focus` on a focusable `span` for
+each slice, not a `button`, which would take the site's button styles; the
+card a child of the slice, placed against the bar's box),
 so the page gets no new client script and the visitor's page stays a
 stored copy. The bar's round ends come from the first and the last slice,
 not from `overflow: hidden`, which would cut the card. The builder checks
 the tap on an iPad in Safari; if CSS is not enough there, a small client
-component for the large bar only is the fallback. Each slice has an
+component for the large bar only is the fallback. As built, the tap was
+not tested on an iPad: only the pointer, at 768 px, in Chromium. Each slice has an
 `aria-label` ("Sir Cuddles, 4.1 bISK, 5.6%").
 
 Only the large bar of the project page has slices. The bars of the
@@ -557,10 +565,10 @@ With calls (stage 7b) the in-build and the called part get slices in the
 same way, one for each claimant with a call, and the card then has the
 state as a tag ("in build", "called").
 
-Module: `claimSlices(rows, needs, prices, corporation)` in a pure
+Module: `claimSlices(contributors, by, delivered, whole)` in a pure
 `src/app/industry/project/slices.ts`, tested (the sum of the slices is the
-delivered part; the 1% rule; the rest). `ProgressBar` gets an optional
-`slices` property; without it the bar draws as today.
+delivered part; the 1% rule; the rest). The large bar is `claimBar.tsx`;
+`ProgressBar` draws the other bars as before.
 
 A component with no price cannot be weighted: it is left out of the bar,
 and the page says how many are. When no component has a price, the bar
@@ -772,6 +780,32 @@ measured in number of items and how much money they've made". Reading:
   mail failed.
 
 ## 7. Calls and build checks
+
+Built 2026-12-10 (stage 7b). What is as designed: the call table, the
+arithmetic, the build check over the pilot's characters and altcorps, the
+in-build and called parts of each bar, the slices of the large bar, the
+pushed-out mark, "over-built by N", the call dialog. What is different or
+not built:
+
+- **Writes.** Only the service role inserts or updates a call
+  (`callActions.ts`), after the checks; an account reads and deletes its own
+  rows under RLS. No database function tests the sign-up: the action does,
+  with the same pure rules as the page (`calls.ts`). A direct write by an
+  account would put a call on the page of any project, so there is none.
+- **The dialog** shows, for each active job of the component, how many
+  pilots signed up and the job's limit in game (`participant_limit`, ESI's
+  `max_committed_participants`; the owner's note, 2026-12-10). A full job
+  that the pilot is not in says "This job is full in game."
+- **Builds** come from `industry_project_call_builds()` (service role only;
+  `test/sql/industry_project_call.sql`); which call a job counts for is
+  `buildUnitsByCall` in `calls.ts`.
+- **Not built:** the character grant notice of section 9 and the dialog's
+  warnings about a missing industry scope; the "check now" button (saving a
+  call starts the industry job pulls); the split "N in jobs of your
+  characters, M in jobs of your corporation" (the dialog shows one "in
+  build" number); the in-build and called parts on the tile of the list
+  page and on the link preview. A project that only a signed link opens
+  takes no calls from its visitors.
 
 A **call** is a pilot's statement: "I will deliver Q of this component".
 
@@ -1316,9 +1350,10 @@ Each is one PR. Each leaves the site working.
    - **7a. Claimants and the bar hover.** No migration. `loadClaimants.ts`,
      `claimantRows`, `slices.ts`, the slices and the tooltip of the large
      bar, the contributors list by claimant, the folded rows in the stored
-     copy, the mains in `recordAffiliations`. Checks: the unit tests, the
+     copy. Built 2026-12-10. Checks: the unit tests, the
      page at 768 px, the tap on an iPad, the visitor's page under 500 ms.
-   - **7b. Calls.** The call table (no `registration_id`), `calls.ts`, the
+   - **7b. Calls.** Built 2026-12-10, with the differences that section 7
+     lists. The call table (no `registration_id`), `calls.ts`, the
      call dialog, the in-build and called parts of each bar and of the
      overall bar with their slices, pushed-out calls, builds from the
      pilot's characters and altcorps, the character grant notice. A call
