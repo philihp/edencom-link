@@ -751,3 +751,137 @@
   min-width: 0;
   font-family: var(--mono);
 }
+
+/* ── The large bar in slices, one for each claimant ──────────────────────
+   The card below a slice shows on hover, on keyboard focus and on a tap.
+   The bar does not clip (the card hangs below it), so its round ends come
+   from the first and the last slice. The card and its caret are placed
+   against the bar, not the slice: the card stays inside the bar's width. */
+
+.barSliced {
+  position: relative;
+  overflow: visible;
+  --card-half: 120px;
+}
+
+.slice {
+  flex: 0 0 auto;
+  height: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  cursor: default;
+}
+
+.slice + .slice {
+  border-left: 1px solid var(--paper);
+}
+
+.slice:first-child {
+  border-radius: 3px 0 0 3px;
+}
+
+.sliceEnd {
+  border-radius: 0 3px 3px 0;
+}
+
+.slice:hover,
+.slice:focus {
+  filter: brightness(1.2);
+  outline: none;
+}
+
+.slice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.sliceCard,
+.sliceCaret {
+  display: none;
+  position: absolute;
+  z-index: 5;
+  filter: brightness(calc(1 / 1.2));
+}
+
+.slice:hover .sliceCard,
+.slice:focus .sliceCard {
+  display: flex;
+}
+
+.slice:hover .sliceCaret,
+.slice:focus .sliceCaret {
+  display: block;
+}
+
+.sliceCaret {
+  top: calc(100% + 5px);
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  background: var(--paper-raised);
+  border-left: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  transform: rotate(45deg);
+  z-index: 6;
+}
+
+.sliceCard {
+  top: calc(100% + 10px);
+  transform: translateX(-50%);
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(var(--card-half) * 2);
+  padding: 7px 10px;
+  background: var(--paper-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md, 6px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  text-align: left;
+  font-family: var(--sans);
+}
+
+.sliceImage {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.sliceText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sliceName {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sliceNumbers {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+/* The account's own characters below its own contributor row. */
+.ownCharacterRow {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  border-top: 0;
+  padding-top: 0;
+}
+
+.ownCharacterRow .component {
+  padding-left: 38px;
+}

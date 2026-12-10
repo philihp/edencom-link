@@ -22,8 +22,8 @@ import {
   loadProgressHistory,
   readAll,
   type Project,
-  withPilotCorporations,
 } from './load'
+import { foldParticipants } from './loadClaimants'
 import type { ProgressPoint } from './timeline'
 
 type AllocatedRow = { type_id: number | string; quantity: number | string }
@@ -97,7 +97,9 @@ const sharedProjectWith =
     ])
     const jobIds = map((l) => l.job.jobId, linked)
     const [participants, history] = await Promise.all([
-      loadParticipants(service, jobIds).then((rows) => withPilotCorporations(service, rows)),
+      // Under their claimants: the name of an alt is not in what a visitor
+      // gets, and so not in the stored copy.
+      loadParticipants(service, jobIds).then(async (rows) => (await foldParticipants(service, rows)).participants),
       loadProgressHistory(service, jobIds),
     ])
     return {

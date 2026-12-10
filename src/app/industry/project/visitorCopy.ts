@@ -64,7 +64,7 @@ const STALE_SECONDS = 60
 
 // The data cache outlives a deployment. Add 1 when the shape of VisitorCopy
 // changes, so that new code never reads a copy with the old shape.
-const SHAPE = 'v2'
+const SHAPE = 'v3'
 
 export const visitorCopyTag = (projectId: string): string => `industry-project:${projectId}`
 

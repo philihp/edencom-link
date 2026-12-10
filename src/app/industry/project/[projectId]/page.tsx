@@ -24,8 +24,9 @@ import {
   loadProgressHistory,
   loadProjectLinks,
   type Project,
-  withPilotCorporations,
 } from '../load'
+import { claimantMarks, ownRows } from '../claimants'
+import { foldParticipants, loadOwnParticipants } from '../loadClaimants'
 import { billTypes, loadPrices, loadPricesAndNames } from '../loadPrices'
 import { loadSharedProject } from '../loadShared'
 import { loadOwnStock, loadStockView, type StockView } from '../loadStock'
@@ -165,7 +166,9 @@ type VisitorPageProps = {
   cleanUrl: boolean
 }
 
-const VisitorPage = ({ data, signedIn, ownCharacterIds, cleanUrl }: VisitorPageProps) => (
+// A signed-in visitor sees their own characters below their row; that is the
+// one read of a visit to a stored copy, and only for a viewer with characters.
+const VisitorPage = async ({ data, signedIn, ownCharacterIds, cleanUrl }: VisitorPageProps) => (
   <>
     {cleanUrl && <ShareUrlCleanup />}
     <ProjectView
@@ -173,6 +176,10 @@ const VisitorPage = ({ data, signedIn, ownCharacterIds, cleanUrl }: VisitorPageP
       isOwner={false}
       signedIn={signedIn}
       ownCharacterIds={ownCharacterIds}
+      ownParticipants={await loadOwnParticipants(
+        map((l) => l.job.jobId, data.linked),
+        ownCharacterIds
+      )}
       now={Date.now()}
       freelance={null}
       stockPanel={null}
@@ -282,8 +289,11 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
   )
   // The copy is awaited here too: after a change by the owner there is none,
   // and this render, which follows the change, makes it for the next visitor.
-  const [participants, history, thanks, names] = await Promise.all([
-    loadParticipants(supabase, linkedJobIds).then((found) => withPilotCorporations(supabase, found)),
+  const [{ raw, folded }, history, thanks, names] = await Promise.all([
+    loadParticipants(supabase, linkedJobIds).then(async (found) => ({
+      raw: found,
+      folded: await foldParticipants(supabase, found),
+    })),
     loadProgressHistory(supabase, linkedJobIds),
     loadThanksView(supabase, user.id, project, characters),
     typeNames,
@@ -301,9 +311,10 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
       isOwner
       signedIn
       linked={links.linked}
-      participants={participants}
+      participants={folded.participants}
       history={history}
       ownCharacterIds={map((c) => c.characterId, characters)}
+      ownParticipants={ownRows(raw, new Set(map((c) => c.characterId, characters)))}
       now={Date.now()}
       freelance={
         corporationId == null || corporationName == null
@@ -317,7 +328,7 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
         </Suspense>
       }
       share={share}
-      thanks={thanks}
+      thanks={{ ...thanks, marks: claimantMarks(thanks.marks, folded.claimants) }}
     />
   )
 }

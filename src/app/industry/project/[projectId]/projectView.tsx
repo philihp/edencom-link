@@ -27,6 +27,8 @@ import { LinkButton } from './linkButton'
 import { DescriptionControl } from './descriptionControl'
 import { ProjectControls } from './projectControls'
 import { ProjectDescription } from './projectDescription'
+import { ClaimBar, type BarSlice } from '../claimBar'
+import { claimSlices } from '../slices'
 import { SlugControl } from './slugControl'
 import { ThanksControl } from './thanksControl'
 import { ValueTimelineChart } from './valueTimelineChart'
@@ -70,6 +72,9 @@ type ProjectViewProps = {
   history: readonly ProgressPoint[]
   // The EVE ids of the viewer's own characters.
   ownCharacterIds: readonly number[]
+  // The rows of the viewer's own characters, by their own names: the account
+  // sees them below its row. `participants` has them under the claimant.
+  ownParticipants: readonly Participant[]
   // The moment the page was made (ms): the right end of the timeline.
   now: number
   // The other freelance jobs of the project's corporation, for the owner;
@@ -129,6 +134,7 @@ export const ProjectView = ({
   participants,
   history,
   ownCharacterIds,
+  ownParticipants,
   now,
   freelance,
   allocated,
@@ -199,6 +205,40 @@ export const ProjectView = ({
 
   const contributors = contributorRows(participants, jobsById, prices, new Set(ownCharacterIds))
   const delivering = filter((c) => !c.signedUpOnly, contributors).length
+  const ownCharacters = contributorRows(ownParticipants, jobsById, prices, new Set(ownCharacterIds))
+
+  // The delivered part of the large bar, one slice for each claimant; the
+  // rest (stock by hand, deliveries with no names) is the corporation's.
+  const barSlices = map(
+    (s): BarSlice =>
+      s.kind === 'pilot'
+        ? {
+            key: `pilot-${s.characterId}`,
+            part: 'delivered',
+            amount: s.amount,
+            name: s.name,
+            image: `https://images.evetech.net/characters/${s.characterId}/portrait?size=64`,
+          }
+        : s.kind === 'more'
+          ? {
+              key: 'more',
+              part: 'delivered',
+              amount: s.amount,
+              name: `${formatUnits(s.count)} more pilots`,
+              image: null,
+            }
+          : {
+              key: 'rest',
+              part: 'delivered',
+              amount: s.amount,
+              name: corporationName ?? 'Stock',
+              image:
+                project.corporationId == null
+                  ? null
+                  : `https://images.evetech.net/corporations/${project.corporationId}/logo?size=64`,
+            },
+    claimSlices(contributors, overall.by, overall.parts.delivered, overall.parts.whole)
+  )
 
   return (
     <>
@@ -254,7 +294,12 @@ export const ProjectView = ({
                 {byValue ? '' : ' delivered'}
               </span>
             </div>
-            <ProgressBar parts={overall.parts} large format={write} />
+            <ClaimBar
+              whole={overall.parts.whole}
+              slices={barSlices}
+              format={write}
+              label={barLabel(overall.parts, write)}
+            />
             <ProgressLegend parts={overall.parts} format={write} />
           </div>
           <div className={styles.productImage}>
@@ -410,6 +455,7 @@ export const ProjectView = ({
 
       <ContributorsPanel
         contributors={contributors}
+        ownCharacters={ownCharacters}
         names={names}
         hasJobs={linked.length > 0}
         namesRead={isOwner ? freelance?.access.kind === 'manager' : true}
