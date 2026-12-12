@@ -22,9 +22,9 @@ import { createServiceClient } from '@/utils/supabase/service'
 
 import { busiestSystems, featuredSystemIDs, HOME_SYSTEM_ID, type IndexTable } from './model'
 import regionMapJson from './regionMap.json'
-import type { RegionMap } from './regionLayout'
+import { HIDDEN_SYSTEM_IDS, withoutSystems, type RegionMap } from './regionLayout'
 
-export const regionMap = regionMapJson as RegionMap
+export const regionMap = withoutSystems(regionMapJson as RegionMap, HIDDEN_SYSTEM_IDS)
 
 export type Series = { manufacturing: number[]; reaction: number[] }
 

@@ -7,6 +7,7 @@ import {
   distinctEdges,
   layoutRegionMap,
   pickMapSystems,
+  withoutSystems,
   type MapInput,
 } from '../src/app/home/regionLayout.ts'
 
@@ -113,4 +114,22 @@ test('the same input gives the same map', () => {
 
 test('no systems is an empty map', () => {
   assert.deepEqual(layoutRegionMap([], []).nodes, [])
+})
+
+test('withoutSystems drops the hidden systems and every gate that touches them', () => {
+  const regionMap = {
+    width: 10,
+    height: 10,
+    nodes: [1, 2, 3].map((systemID) => ({ systemID, name: `S${systemID}`, regionID: 1, x: 0, y: 0, featured: true })),
+    edges: [
+      [1, 2],
+      [2, 3],
+    ] as [number, number][],
+  }
+  const out = withoutSystems(regionMap, new Set([2]))
+  assert.deepEqual(
+    out.nodes.map((n) => n.systemID),
+    [1, 3]
+  )
+  assert.deepEqual(out.edges, [])
 })
