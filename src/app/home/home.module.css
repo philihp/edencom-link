@@ -1,0 +1,375 @@
+/*
+ * The front page (design D, 2026-12-12): the home headline, the stored region
+ * map, "Cheaper than home" and the cards. Built from the theme's custom
+ * properties, so it follows light and dark with the rest of the site.
+ * Manufacturing is the accent, reaction the first qualitative colour.
+ */
+
+.page {
+  --manufacturing: var(--accent);
+  --reaction: var(--cat-1);
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+/* Headline ---------------------------------------------------------------- */
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 48px 0 32px;
+  text-align: center;
+}
+
+.headline {
+  margin: 0;
+  font-family: var(--expanded);
+  font-weight: 700;
+  font-size: clamp(20px, 4.4vw, 56px);
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.headlineValue {
+  color: var(--accent);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin: 0;
+}
+
+/* A pair is a <button> beside a <Link> when signed out, and two links when
+   signed in. The whole box is set here, so the global button rule and the
+   body's line-height cannot size them differently. */
+.primary,
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 22px;
+  border-radius: var(--radius);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 20px;
+  text-decoration: none;
+  cursor: pointer;
+  border: 1px solid var(--accent);
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease,
+    transform 0.04s ease;
+}
+
+.primary,
+.primary:visited {
+  font-weight: 700;
+  color: var(--paper);
+  background: var(--accent);
+}
+
+.primary:hover {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  text-decoration: none;
+}
+
+.secondary,
+.secondary:visited {
+  color: var(--link);
+  background: transparent;
+}
+
+.secondary:hover {
+  color: var(--link-hover);
+  border-color: var(--accent-strong);
+  text-decoration: none;
+}
+
+.primary:active,
+.secondary:active {
+  transform: translateY(1px);
+}
+
+/* Panels ------------------------------------------------------------------ */
+
+.panel {
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+  padding: 20px;
+  min-width: 0;
+}
+
+.panelHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.panelTitle {
+  margin: 0;
+  font-family: var(--expanded);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.swatchManufacturing {
+  background: var(--manufacturing);
+}
+
+.swatchReaction {
+  background: var(--reaction);
+}
+
+.live {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+/* Map --------------------------------------------------------------------- */
+
+.map {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.gates line {
+  stroke: var(--line);
+  stroke-width: 1.2;
+}
+
+.dots circle {
+  fill: var(--ink-faint);
+}
+
+.bubbleRim,
+.bubbleHome {
+  fill: var(--paper-raised);
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+
+.bubbleHome {
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+
+.bubbleName {
+  font-family: var(--sans);
+  font-size: 10.5px;
+  font-weight: 700;
+  fill: var(--ink);
+}
+
+.barManufacturing {
+  fill: var(--manufacturing);
+}
+
+.barReaction {
+  fill: var(--reaction);
+}
+
+/* Cheaper than home and the cards ------------------------------------------ */
+
+.lower {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 20px;
+  margin-top: 20px;
+}
+
+.cheaper {
+  flex: 1 1 440px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  padding: 9px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.table thead th {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink-soft);
+  border-bottom-color: var(--line);
+}
+
+.table tbody tr:last-child th,
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.table tbody th {
+  font-weight: 700;
+}
+
+.table .num {
+  text-align: right;
+}
+
+.cell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.value {
+  min-width: 52px;
+  font-family: var(--mono);
+  font-weight: 700;
+  text-align: right;
+}
+
+.spark {
+  flex: 0 1 84px;
+  min-width: 40px;
+  height: 22px;
+}
+
+.sparkMid {
+  stroke: var(--ink-soft);
+  stroke-opacity: 0.25;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.sparkManufacturing,
+.sparkReaction {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.sparkManufacturing {
+  stroke: var(--manufacturing);
+}
+
+.sparkReaction {
+  stroke: var(--reaction);
+}
+
+.cards {
+  flex: 1 1 440px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.card,
+.card:visited {
+  display: block;
+  padding: 18px 20px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+  text-decoration: none;
+}
+
+.card:hover {
+  border-color: var(--accent);
+  text-decoration: none;
+}
+
+.cardTitle {
+  display: block;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--link);
+}
+
+.beta {
+  margin-left: 2px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--warn);
+}
+
+.cardBody {
+  display: block;
+  margin-top: 6px;
+  font-size: 14.5px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+/* Quote ------------------------------------------------------------------- */
+
+.quote {
+  margin: 56px 0 24px;
+  text-align: center;
+}
+
+.quoteText {
+  margin: 0;
+  font-size: 22px;
+  color: var(--ink);
+}
+
+.quoteAttribution {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+@media (max-width: 560px) {
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The map scales down with the panel, its names with it: at tablet width a
+   larger name keeps them readable. */
+@media (max-width: 900px) {
+  .bubbleName {
+    font-size: 13px;
+  }
+}

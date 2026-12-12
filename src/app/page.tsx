@@ -1,111 +1,67 @@
 import Link from 'next/link'
+
 import { createClient } from '@/utils/supabase/server'
 
 import { establishedUser } from './account/lib/establishedUser'
 import { register } from './character/actions'
-import styles from './home.module.css'
+import { readFrontPageCopy, regionMap } from './home/frontPageCopy'
+import { cheaperThanHome, formatPercent, HOME_SYSTEM_ID, sparklinePoints } from './home/model'
+import { RegionMapView } from './home/regionMapView'
+import styles from './home/home.module.css'
 
-// The lore is the frame, not the labels. Anything that exists in the EVE client
-// keeps its client name here — a player scanning these cards should recognise
-// every one of them without translating. The flavour lives in the prose below.
-const SECTIONS = [
+// The cards: one per part of the site, in the goon voice (the owner's words
+// for structures, fittings and Aura MCP, 2026-12-12).
+const CARDS = [
+  { title: 'assets', href: '/asset', body: 'Find the thing you swore was in the other hangar.' },
+  { title: 'industry', href: '/industry', body: 'Every job, every slot, and what it really earns. Brace yourself.' },
   {
-    label: 'Wallet',
-    title: 'Wallet & Journal',
-    body: 'Every character\u2019s wallet in one ledger, next to your corporation\u2019s division wallets. Journal entries roll up by reference type, so you can see what the ISK actually was \u2014 bounties, taxes, escrow \u2014 instead of scrolling a thousand lines.',
+    title: 'market',
+    href: '/market',
+    body: 'Every order on every alt, without logging in eleven times like a pubbie.',
+  },
+  { title: 'structures', href: '/structure', body: 'Fuel, rigs, and local indexes. Logistics wins wars.' },
+  { title: 'fittings', href: '/fitting', body: 'Go past the CCP limit of 500 saved fits. Hoard like you mean it.' },
+  {
+    title: 'aura mcp',
+    href: '/mcp-server',
+    body: 'Connect your ESI to Claude and ChatGPT. Let the robot do the spreadsheet.',
   },
   {
-    label: 'Inventory',
-    title: 'Assets & Inventory',
-    body: 'Every item in every station, ship, and nested container, searchable, with stack counts and location drill-down. Nothing is overwritten, so \u201cwhat did I hold before that downtime\u201d is a question with an answer.',
+    title: 'links',
+    beta: true,
+    href: '/link',
+    body: 'Save a query, share the answer. Spreadsheets in space, as intended.',
   },
-  {
-    label: 'Industry',
-    title: 'Manufacturing & Research',
-    body: 'Industry jobs, blueprints with their ME and TE levels, and job slots counted from what your characters have actually trained. System cost indices and the rigs fitted to your structures are part of the same picture.',
-  },
-  {
-    label: 'Market',
-    title: 'Market Orders',
-    body: 'Open orders and full transaction history, across characters and corp divisions. What filled, what expired, and what it cleared at \u2014 without logging in eleven times to find out.',
-  },
-  {
-    label: 'Structures',
-    title: 'Structures & Fuel',
-    body: 'Fuel runway, service modules, fitted rigs, and reinforcement state for every Upwell structure. Industry-tax revenue is broken out per structure per day, so you know which citadel is earning its fuel blocks.',
-  },
-  {
-    label: 'Clones',
-    title: 'Clones & Implants',
-    body: 'Jump clones and where they\u2019re parked, implant loadouts, and jump-timer availability, across every character. Skill training history rides along, so who trained what, and when, is on record.',
-  },
-  {
-    label: 'Mercenary dens',
-    title: 'Mercenary Den Operations',
-    body: 'Your dens with development and anarchy levels, reinforcement timers, and a map of what sits around them. Intel sharing is opt-in and scoped to exactly one alliance \u2014 no further.',
-  },
-  {
-    label: 'Analytics',
-    title: 'Analytics & Exports',
-    body: 'CSV feeds built for Google Sheets =IMPORTDATA(), keyed to a personal token. The asset, order, industry and blueprint feeds each answer for a past date, so your spreadsheet time-travels with the database.',
-  },
-  {
-    label: 'Blueprints',
-    title: 'Blueprint Calculator',
-    body: 'Name an item; it resolves the blueprint that builds it and prices the material bill against runs, ME, your structure\u2019s role bonus, its fitted ME rig, and system security \u2014 a rig counts only where it actually covers that product. You reach it by asking Aura, or whichever companion you fly with, in plain language over Aura MCP \u2014 OAuth-authorized and scoped to exactly your own data.',
-  },
+  { title: 'blueprint', href: '/blueprint', body: 'Show off your BPO trophy case to the poors.' },
 ]
 
-// EDENCOM's actual innovation was never the Vorton projector. It was getting
-// four states that had been shooting at each other to trust one feed — which
-// took a doctrine about what the feed may and may not do.
-const DOCTRINE = [
-  {
-    title: 'Nothing is overwritten',
-    body: 'Every asset, order, job, and blueprint is versioned: a change closes the old row and opens a new one. \u201cWhen did that stack move?\u201d is a query, not an argument.',
-  },
-  {
-    title: 'Compartmented by construction',
-    body: 'Row-level security scopes every read to your own account, and access is granted one ESI scope at a time. Shares are deliberately narrow: one ship, one alliance\u2019s intel, one public page.',
-  },
-  {
-    title: 'Read-only, structurally',
-    body: 'The site holds no write permission against your account and never asks for one. It can tell you what you own; it cannot touch it. It is a receiver, not a transmitter.',
-  },
-]
+const SPARK_W = 84
+const SPARK_H = 22
 
-const STEPS = [
-  {
-    title: 'Link a character',
-    body: 'Sign in through EVE SSO and grant scopes one at a time. Anything you skip simply stays dark \u2014 the site works with whatever you choose to feed it.',
-  },
-  {
-    title: 'Let the pipelines run',
-    body: 'Scheduled jobs pull every endpoint on their own clock and keep every version. Backfill is automatic; there is nothing to import, export, or paste by hand.',
-  },
-  {
-    title: 'Read the picture',
-    body: 'Browse it, wire a spreadsheet to a CSV feed, hand out a share link scoped to exactly one thing, or connect Aura to your data and start asking questions.',
-  },
-]
+const Spark = ({ values, className }: { values: number[]; className: string }) => {
+  const points = sparklinePoints(values, SPARK_W, SPARK_H)
+  return (
+    <svg viewBox={`0 0 ${SPARK_W} ${SPARK_H}`} className={styles.spark} aria-hidden>
+      <line x1={0} y1={SPARK_H / 2} x2={SPARK_W} y2={SPARK_H / 2} className={styles.sparkMid} />
+      {points ? <polyline points={points} className={className} /> : null}
+    </svg>
+  )
+}
+
+const utcTime = (iso: string): string => `${iso.slice(11, 16)} UTC`
 
 const Home = async () => {
   const supabase = await createClient()
-  const user = await establishedUser(supabase)
+  const [user, copy] = await Promise.all([establishedUser(supabase), readFrontPageCopy()])
+  const home = copy.indexes[HOME_SYSTEM_ID]?.manufacturing ?? null
+  const rows = cheaperThanHome(regionMap, copy.indexes)
 
   return (
     <main className={styles.page}>
       <section className={styles.hero}>
-        <p className={styles.eyebrow}>
-          <span className={styles.spark}>✻</span>
-          Standing datalink · New Eden
-        </p>
-        <h1 className={styles.headline}>One picture. Every hangar, every wallet, every alt.</h1>
-        <p className={styles.sub}>
-          EDENCOM’s real achievement was never the Vorton projector. It was getting four empires that had spent a
-          millennium shooting at each other to read one threat picture and trust it. Your eleven alts have the same
-          problem. This is their datalink.
-        </p>
+        <h1 className={styles.headline}>
+          Home is where the index is <span className={styles.headlineValue}>{formatPercent(home)}</span>.
+        </h1>
         {user ? (
           <div className={styles.actions}>
             <Link href="/asset" className={styles.primary}>
@@ -125,107 +81,92 @@ const Home = async () => {
             </Link>
           </form>
         )}
-        <p className={styles.microcopy}>Read-only ESI access · you choose the scopes</p>
       </section>
 
-      <section className={styles.stats}>
-        <div className={styles.stat}>
-          <span className={styles.statValue}>23</span>
-          <span className={styles.statLabel}>scheduled extraction pipelines holding the record current</span>
-        </div>
-        <div className={styles.stat}>
-          <span className={styles.statValue}>6h</span>
-          <span className={styles.statLabel}>
-            between sweeps on the per-character feeds; corporation-wide feeds sweep daily — or refresh any of them on
-            demand
+      <section className={styles.panel}>
+        <div className={styles.panelHead}>
+          <h2 className={styles.panelTitle}>Insmother</h2>
+          <span className={styles.legend}>
+            <span className={styles.legendItem}>
+              <span className={`${styles.swatch} ${styles.swatchManufacturing}`} />
+              manufacturing
+            </span>
+            <span className={styles.legendItem}>
+              <span className={`${styles.swatch} ${styles.swatchReaction}`} />
+              reaction
+            </span>
+            {copy.recordedAt ? (
+              <span className={styles.legendItem}>
+                <span className={styles.live} />
+                {utcTime(copy.recordedAt)}
+              </span>
+            ) : null}
           </span>
         </div>
-        <div className={styles.stat}>
-          <span className={styles.statValue}>0</span>
-          <span className={styles.statLabel}>writes back to your account. It is a receiver, not a transmitter</span>
-        </div>
+        <RegionMapView map={regionMap} indexes={copy.indexes} />
       </section>
 
-      <section className={styles.section}>
-        <p className={styles.eyebrow}>The feed</p>
-        <h2 className={styles.sectionTitle}>Nine feeds. One picture.</h2>
-        <p className={styles.sectionSub}>
-          Most capsuleers run their holdings on spreadsheets, screenshots, and a Discord bot that died two patches ago —
-          every source partly right, none agreeing. This is the same data, pulled straight from ESI, in one place that
-          agrees with itself.
-        </p>
-        <div className={styles.cards}>
-          {SECTIONS.map(({ label, title, body }) => (
-            <article key={title} className={styles.card}>
-              <p className={styles.cardLabel}>{label}</p>
-              <h3 className={styles.cardTitle}>{title}</h3>
-              <p className={styles.cardBody}>{body}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className={styles.section}>
-        <p className={styles.eyebrow}>The doctrine</p>
-        <h2 className={styles.sectionTitle}>Why the picture holds</h2>
-        <div className={styles.pillars}>
-          {DOCTRINE.map(({ title, body }) => (
-            <div key={title} className={styles.pillar}>
-              <h3 className={styles.pillarTitle}>{title}</h3>
-              <p className={styles.pillarBody}>{body}</p>
+      <div className={styles.lower}>
+        {rows.length > 0 ? (
+          <section className={`${styles.panel} ${styles.cheaper}`}>
+            <div className={styles.panelHead}>
+              <h2 className={styles.panelTitle}>Cheaper than home</h2>
             </div>
-          ))}
-        </div>
-      </section>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th scope="col">system</th>
+                  <th scope="col" className={styles.num}>
+                    manufacturing
+                  </th>
+                  <th scope="col" className={styles.num}>
+                    reaction
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.systemID}>
+                    <th scope="row">{row.name}</th>
+                    <td>
+                      <span className={styles.cell}>
+                        <Spark
+                          values={copy.history[row.systemID]?.manufacturing ?? []}
+                          className={styles.sparkManufacturing}
+                        />
+                        <span className={styles.value}>{formatPercent(row.manufacturing)}</span>
+                      </span>
+                    </td>
+                    <td>
+                      <span className={styles.cell}>
+                        <Spark values={copy.history[row.systemID]?.reaction ?? []} className={styles.sparkReaction} />
+                        <span className={styles.value}>{formatPercent(row.reaction)}</span>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        ) : null}
 
-      <section className={styles.section}>
-        <p className={styles.eyebrow}>Standing up the link</p>
-        <h2 className={styles.sectionTitle}>Three steps, about a minute</h2>
-        <ol className={styles.steps}>
-          {STEPS.map(({ title, body }, index) => (
-            <li key={title} className={styles.step}>
-              <span className={styles.stepNumber}>{index + 1}</span>
-              <div>
-                <p className={styles.stepTitle}>{title}</p>
-                <p className={styles.stepBody}>{body}</p>
-              </div>
-            </li>
+        <nav className={styles.cards} aria-label="What is here">
+          {CARDS.map(({ title, href, body, beta }) => (
+            <Link key={title} href={href} className={styles.card}>
+              <span className={styles.cardTitle}>
+                {title}
+                {beta ? <sup className={styles.beta}>beta</sup> : null}
+              </span>
+              <span className={styles.cardBody}>{body}</span>
+            </Link>
           ))}
-        </ol>
-      </section>
+        </nav>
+      </div>
 
-      <section className={styles.quote}>
+      <figure className={styles.quote}>
         <blockquote className={styles.quoteText}>“This is a very good app and you should use it.”</blockquote>
-        <p className={styles.quoteAttribution}>— Sir Cuddles, Goonwaffe</p>
-      </section>
-
-      <section className={styles.closing}>
-        <h2 className={styles.closingTitle}>Establish the link</h2>
-        <p className={styles.closingBody}>
-          {user
-            ? 'You’re already on the net. Review what landed on the last sweep, or grant a scope you left dark when you added a character.'
-            : 'Add a character and you’re about a minute from a single picture of everything you own.'}
-        </p>
-        {user ? (
-          <div className={styles.actions}>
-            <Link href="/account/registrations" className={styles.primary}>
-              Review pipeline status
-            </Link>
-            <Link href="/settings/grants" className={styles.secondary}>
-              Manage access grants
-            </Link>
-          </div>
-        ) : (
-          <form className={styles.actions}>
-            <button formAction={register} className={styles.primary}>
-              Add a character
-            </button>
-            <Link href="/account/login" className={styles.secondary}>
-              Sign in
-            </Link>
-          </form>
-        )}
-      </section>
+        <figcaption className={styles.quoteAttribution}>Sir Cuddles, GoonWaffe</figcaption>
+      </figure>
     </main>
   )
 }
