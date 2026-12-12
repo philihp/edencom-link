@@ -12,7 +12,7 @@
   gap: 8pt;
 }
 
-/* Matches the site's secondary button (see home.module.css): quiet, outlined,
+/* Matches the site's secondary button (see home/home.module.css): quiet, outlined,
    the resting state of an action the user hasn't asked for yet. */
 .secondary {
   font: inherit;
