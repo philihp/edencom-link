@@ -5,7 +5,7 @@ import { createClient } from '@/utils/supabase/server'
 import { establishedUser } from './account/lib/establishedUser'
 import { register } from './character/actions'
 import { readFrontPageCopy, regionMap } from './home/frontPageCopy'
-import { cheaperThanHome, formatPercent, HOME_SYSTEM_ID, sparklinePoints } from './home/model'
+import { busiestSystems, formatPercent, HOME_SYSTEM_ID, sparklinePoints } from './home/model'
 import { RegionMapView } from './home/regionMapView'
 import styles from './home/home.module.css'
 
@@ -54,7 +54,7 @@ const Home = async () => {
   const supabase = await createClient()
   const [user, copy] = await Promise.all([establishedUser(supabase), readFrontPageCopy()])
   const home = copy.indexes[HOME_SYSTEM_ID]?.manufacturing ?? null
-  const rows = cheaperThanHome(regionMap, copy.indexes)
+  const rows = busiestSystems(regionMap, copy.indexes, copy.ranking)
 
   return (
     <main className={styles.page}>
@@ -108,9 +108,9 @@ const Home = async () => {
 
       <div className={styles.lower}>
         {rows.length > 0 ? (
-          <section className={`${styles.panel} ${styles.cheaper}`}>
+          <section className={`${styles.panel} ${styles.busiest}`}>
             <div className={styles.panelHead}>
-              <h2 className={styles.panelTitle}>Cheaper than home</h2>
+              <h2 className={styles.panelTitle}>Busiest systems</h2>
             </div>
             <table className={styles.table}>
               <thead>

@@ -1,13 +1,13 @@
 // The pure half of the front page: from the stored map and the latest cost
-// indices, the headline number, the bars of each bubble and the "Cheaper than
-// home" rows. No I/O (test/frontPageModel.test.ts).
-import { ascend, filter, map, sortWith, take } from 'ramda'
+// indices, the headline number, the bars of each bubble and the list of
+// the busiest systems. No I/O (test/frontPageModel.test.ts).
+import { ascend, descend, filter, map, sortWith, take } from 'ramda'
 
 import type { RegionMap } from './regionLayout'
 
 // Home: C-J6MT, Insmother.
 export const HOME_SYSTEM_ID = 30000772
-export const CHEAPER_ROWS = 9
+export const LIST_ROWS = 9
 
 export type SystemIndexes = { manufacturing: number | null; reaction: number | null }
 export type IndexTable = Record<number, SystemIndexes>
@@ -31,30 +31,39 @@ export const featuredSystemIDs = (regionMap: RegionMap): number[] =>
     filter((n: { featured: boolean }) => n.featured, regionMap.nodes)
   )
 
-export type CheaperRow = { systemID: number; name: string } & SystemIndexes
+export type ListRow = { systemID: number; name: string } & SystemIndexes
 
-// The featured systems whose manufacturing index is below home's, cheapest
-// first (then by name), at most `limit` of them. With no home figure, the
-// cheapest systems on the map.
-export const cheaperThanHome = (
+// The combined index of a system: manufacturing plus reaction, a missing one
+// counting as nothing.
+export const combined = (indexes: SystemIndexes | undefined): number =>
+  (indexes?.manufacturing ?? 0) + (indexes?.reaction ?? 0)
+
+// The list under the map (the owner's rule, 2026-12-12): the featured systems
+// with the highest combined index averaged over the daily highs of the last
+// 90 days (`ranking`), highest first, then by name. A system the ranking does
+// not cover ranks by its current figures. Each row shows the current figures.
+export const busiestSystems = (
   regionMap: RegionMap,
   indexes: IndexTable,
-  homeID: number = HOME_SYSTEM_ID,
-  limit: number = CHEAPER_ROWS
-): CheaperRow[] => {
-  const home = indexes[homeID]?.manufacturing ?? Infinity
+  ranking: IndexTable,
+  limit: number = LIST_ROWS
+): ListRow[] => {
   const rows = regionMap.nodes
-    .filter((n) => n.featured && n.systemID !== homeID)
-    .map((n): CheaperRow => ({
+    .filter((n) => n.featured)
+    .map((n): ListRow & { score: number } => ({
       systemID: n.systemID,
       name: n.name,
       manufacturing: indexes[n.systemID]?.manufacturing ?? null,
       reaction: indexes[n.systemID]?.reaction ?? null,
+      score: combined(ranking[n.systemID] ?? indexes[n.systemID]),
     }))
-    .filter((row) => row.manufacturing != null && row.manufacturing < home)
-  return take(
-    limit,
-    sortWith([ascend((row: CheaperRow) => row.manufacturing!), ascend((row: CheaperRow) => row.name)], rows)
+    .filter((row) => row.score > 0)
+  return map(
+    ({ score: _score, ...row }: ListRow & { score: number }): ListRow => row,
+    take(
+      limit,
+      sortWith([descend((row: ListRow & { score: number }) => row.score), ascend((row: ListRow) => row.name)], rows)
+    )
   )
 }
 

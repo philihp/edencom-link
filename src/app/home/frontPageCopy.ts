@@ -1,6 +1,6 @@
 // The stored copy of the front page's live numbers: the latest manufacturing
-// and reaction index of each featured system on the map, and the 7-day
-// history of the "Cheaper than home" rows. The front page is what a visitor
+// and reaction index of each featured system on the map, the 90-day ranking
+// of the list under it, and the 7-day history of the listed systems. The front page is what a visitor
 // lands on, so it must show in under 500 ms (the owner's rule, 2026-12-08);
 // the copy lives in Next's data cache, the pattern of
 // src/app/industry/project/visitorCopy.ts. Everyone sees the same copy: it
@@ -18,7 +18,9 @@ import { withReadCheck } from '@/utils/supabase/readCheck'
 import { timedSupabaseFetch } from '@/utils/supabase/timedFetch'
 
 import { fetchLatestSystemIndexes, fetchSystemIndexHistory } from '../structure/industryIndex'
-import { cheaperThanHome, featuredSystemIDs, HOME_SYSTEM_ID, type IndexTable } from './model'
+import { createServiceClient } from '@/utils/supabase/service'
+
+import { busiestSystems, featuredSystemIDs, HOME_SYSTEM_ID, type IndexTable } from './model'
 import regionMapJson from './regionMap.json'
 import type { RegionMap } from './regionLayout'
 
@@ -30,14 +32,21 @@ export type FrontPageCopy = {
   // recorded_at of the snapshot the figures come from.
   recordedAt: string | null
   indexes: IndexTable
+  // Each featured system's manufacturing and reaction index averaged over the
+  // daily highs of the last RANKING_DAYS days: what orders the list.
+  ranking: IndexTable
   history: Record<number, Series>
 }
 
 const STALE_SECONDS = 300
+// The ranking reads ~110k index rows (5 s cold), and a day's high moves the
+// average of 90 days very little, so it is kept six hours.
+const RANKING_DAYS = 90
+const RANKING_STALE_SECONDS = 6 * 3600
 const HISTORY_DAYS = 7
 const HISTORY_BUCKET_HOURS = 6
 // The data cache outlives a deployment: add 1 when FrontPageCopy changes.
-const SHAPE = 'v1'
+const SHAPE = 'v2'
 
 // A public read: the index tables are world-readable, so the anon key, with
 // no session. Labelled so a slow read shows as `home.*` in Server-Timing.
@@ -64,13 +73,60 @@ const latestRecordedAt = async (supabase: SupabaseClient): Promise<string | null
   return data?.recorded_at ?? null
 }
 
+type RankingRow = { system_id: number; manufacturing: number | null; reaction: number | null }
+
+// The service role, for its longer statement time-out: a cold read runs past
+// the anon role's 3 s. The function reads only public index data.
+const readRanking = async (): Promise<IndexTable> => {
+  const { data, error } = await createServiceClient().rpc('industry_index_daily_high', {
+    p_system_ids: featuredSystemIDs(regionMap),
+    p_days: RANKING_DAYS,
+  })
+  if (error) throw new Error(`[front page] the ranking was not read: ${error.message}`)
+  return Object.fromEntries(
+    ((data ?? []) as RankingRow[]).map((r) => [
+      Number(r.system_id),
+      {
+        manufacturing: r.manufacturing == null ? null : Number(r.manufacturing),
+        reaction: r.reaction == null ? null : Number(r.reaction),
+      },
+    ])
+  )
+}
+
+const buildRanking = async (): Promise<IndexTable> => {
+  const { value, failed } = await withReadCheck(readRanking)
+  if (failed) throw new Error('[front page] the ranking was not made: a read failed')
+  return value
+}
+
+const storedRanking = unstable_cache(
+  Object.assign(buildRanking, { toString: () => 'front-page-ranking' }),
+  ['front-page-ranking', SHAPE],
+  { tags: ['front-page'], revalidate: RANKING_STALE_SECONDS }
+)
+
+// With no ranking (the first read failed), the list ranks by today's figures.
+const rankingOrNone = async (): Promise<IndexTable> => {
+  try {
+    return await storedRanking()
+  } catch (error) {
+    console.error((error as Error).message)
+    return {}
+  }
+}
+
 const readAll = async (): Promise<FrontPageCopy> => {
   const supabase = publicClient()
   const ids = featuredSystemIDs(regionMap)
   // The helpers take the server client's type; the anon client is the same
   // class with no session.
   const asServer = supabase as unknown as Parameters<typeof fetchLatestSystemIndexes>[0]
-  const [recordedAt, latest] = await Promise.all([latestRecordedAt(supabase), fetchLatestSystemIndexes(asServer, ids)])
+  const [recordedAt, latest, ranking] = await Promise.all([
+    latestRecordedAt(supabase),
+    fetchLatestSystemIndexes(asServer, ids),
+    rankingOrNone(),
+  ])
   const indexes: IndexTable = Object.fromEntries(
     ids.map((id) => [
       id,
@@ -80,7 +136,7 @@ const readAll = async (): Promise<FrontPageCopy> => {
       },
     ])
   )
-  const rows = cheaperThanHome(regionMap, indexes)
+  const rows = busiestSystems(regionMap, indexes, ranking)
   const histories = await fetchSystemIndexHistory(
     asServer,
     rows.map((row) => row.systemID),
@@ -95,7 +151,7 @@ const readAll = async (): Promise<FrontPageCopy> => {
       },
     ])
   )
-  return { recordedAt, indexes, history }
+  return { recordedAt, indexes, ranking, history }
 }
 
 const build = async (): Promise<FrontPageCopy> => {
@@ -111,7 +167,7 @@ const stored = unstable_cache(Object.assign(build, { toString: () => 'front-page
   revalidate: STALE_SECONDS,
 })
 
-export const EMPTY_COPY: FrontPageCopy = { recordedAt: null, indexes: {}, history: {} }
+export const EMPTY_COPY: FrontPageCopy = { recordedAt: null, indexes: {}, ranking: {}, history: {} }
 
 export const readFrontPageCopy = cache(async (): Promise<FrontPageCopy> => {
   try {
