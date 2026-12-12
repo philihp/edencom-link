@@ -8,7 +8,7 @@
 // (watched_system, every account) or an industry job of ours has run in it.
 //
 //   pnpm run front-page-map                       # featured set from the database (service role)
-//   pnpm run front-page-map -- --systems 30000541,30000589
+//   pnpm run front-page-map -- --systems 30000541,30000772
 //
 // The SDE reads are public (anon key). The featured set needs the service
 // role, since watched_system is per account; --systems gives it by hand.
@@ -19,7 +19,7 @@ import { parseArgs } from 'node:util'
 import { createClient } from '@supabase/supabase-js'
 import { chain, map, uniq } from 'ramda'
 
-import { layoutRegionMap, pickMapSystems, type MapInput } from './app/home/regionLayout.ts'
+import { HIDDEN_SYSTEM_IDS, layoutRegionMap, pickMapSystems, type MapInput } from './app/home/regionLayout.ts'
 
 // Insmother, home of C-J6MT: drawn whole. The other two regions only near a
 // featured system.
@@ -89,13 +89,16 @@ const readFeatured = async (): Promise<number[]> => {
 }
 
 const main = async () => {
-  const { values } = parseArgs({ options: { systems: { type: 'string' } } })
+  const { values } = parseArgs({
+    args: process.argv.slice(2).filter((a) => a !== '--'),
+    options: { systems: { type: 'string' } },
+  })
   const featured = new Set(
     values.systems
       ? chain((s: string) => (s.trim() ? [Number(s)] : []), values.systems.split(','))
       : await readFeatured()
   )
-  const candidates = await readSystems()
+  const candidates = (await readSystems()).filter((s) => !HIDDEN_SYSTEM_IDS.has(s.system_id))
   const gates = await readGates(map((s) => s.system_id, candidates))
   const kept = pickMapSystems(
     map((s) => ({ systemID: s.system_id, regionID: s.region_id }), candidates),

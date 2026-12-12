@@ -103,6 +103,17 @@ export const pickMapSystems = (
 }
 
 // Each gate once, low id first, only between systems on the map, in id order.
+// Systems the owner keeps off the public front page: no dot, no bubble, no
+// gate and no row. The generator leaves them out of the layout, and the page
+// drops them again from whatever map it is given.
+export const HIDDEN_SYSTEM_IDS: ReadonlySet<number> = new Set([30000589])
+
+export const withoutSystems = (regionMap: RegionMap, hidden: ReadonlySet<number>): RegionMap => ({
+  ...regionMap,
+  nodes: filter((n: MapNode) => !hidden.has(n.systemID), regionMap.nodes),
+  edges: filter(([a, b]: [number, number]) => !hidden.has(a) && !hidden.has(b), regionMap.edges),
+})
+
 export const distinctEdges = (edges: [number, number][], on: Set<number>): [number, number][] =>
   pipe(
     filter(([a, b]: [number, number]) => a !== b && on.has(a) && on.has(b)),
