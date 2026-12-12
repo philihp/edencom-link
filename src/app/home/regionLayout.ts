@@ -106,7 +106,9 @@ export const pickMapSystems = (
 // Systems the owner keeps off the public front page: no dot, no bubble, no
 // gate and no row. The generator leaves them out of the layout, and the page
 // drops them again from whatever map it is given.
-export const HIDDEN_SYSTEM_IDS: ReadonlySet<number> = new Set([30000589])
+export const HIDDEN_SYSTEM_IDS: ReadonlySet<number> = new Set([
+  30000589, 30000590, 30000744, 30000806, 30002107, 30002116,
+])
 
 export const withoutSystems = (regionMap: RegionMap, hidden: ReadonlySet<number>): RegionMap => ({
   ...regionMap,
