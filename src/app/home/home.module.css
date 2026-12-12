@@ -1,6 +1,6 @@
 /*
  * The front page (design D, 2026-12-12): the home headline, the stored region
- * map, "Cheaper than home" and the cards. Built from the theme's custom
+ * map, the busiest systems and the cards. Built from the theme's custom
  * properties, so it follows light and dark with the rest of the site.
  * Manufacturing is the accent, reaction the first qualitative colour.
  */
@@ -206,7 +206,7 @@
   fill: var(--reaction);
 }
 
-/* Cheaper than home and the cards ------------------------------------------ */
+/* The busiest systems and the cards ------------------------------------------ */
 
 .lower {
   display: flex;
@@ -216,7 +216,7 @@
   margin-top: 20px;
 }
 
-.cheaper {
+.busiest {
   flex: 1 1 440px;
 }
 

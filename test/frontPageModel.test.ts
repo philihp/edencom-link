@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { barHeight, cheaperThanHome, formatPercent, sparklinePoints } from '../src/app/home/model.ts'
+import { barHeight, busiestSystems, combined, formatPercent, sparklinePoints } from '../src/app/home/model.ts'
 import type { RegionMap } from '../src/app/home/regionLayout.ts'
 
 const node = (systemID: number, name: string, featured = true) => ({
@@ -21,37 +21,44 @@ const map: RegionMap = {
   nodes: [node(1, 'HOME'), node(2, 'BBB'), node(3, 'AAA'), node(4, 'DEAR'), node(5, 'DOT', false), node(6, 'NONE')],
 }
 
-test('cheaper than home: below home, cheapest first, ties by name, never home or a dot', () => {
-  const rows = cheaperThanHome(
-    map,
-    {
-      1: { manufacturing: 0.0945, reaction: 0.05 },
-      2: { manufacturing: 0.02, reaction: 0.01 },
-      3: { manufacturing: 0.02, reaction: null },
-      4: { manufacturing: 0.12, reaction: 0.01 },
-      5: { manufacturing: 0.001, reaction: 0.001 },
-      6: { manufacturing: null, reaction: 0.001 },
-    },
-    1
+test('busiest: highest 90-day combined first, ties by name, home included, never a dot', () => {
+  const indexes = {
+    1: { manufacturing: 0.0945, reaction: 0.05 },
+    2: { manufacturing: 0.02, reaction: 0.01 },
+    3: { manufacturing: 0.02, reaction: null },
+    4: { manufacturing: 0.12, reaction: 0.01 },
+    5: { manufacturing: 0.5, reaction: 0.5 },
+    6: { manufacturing: null, reaction: null },
+  }
+  // The ranking puts BBB above HOME although today HOME is higher; DEAR has
+  // no ranking and ranks by today.
+  const ranking = {
+    1: { manufacturing: 0.05, reaction: 0.05 },
+    2: { manufacturing: 0.2, reaction: 0.01 },
+    3: { manufacturing: 0.01, reaction: null },
+    5: { manufacturing: 0.9, reaction: 0.9 },
+  }
+  const rows = busiestSystems(map, indexes, ranking)
+  assert.deepEqual(
+    rows.map((r) => r.name),
+    ['BBB', 'DEAR', 'HOME', 'AAA']
   )
+  // A row shows today's figures, not the ranking's.
+  assert.deepEqual(rows[0], { systemID: 2, name: 'BBB', manufacturing: 0.02, reaction: 0.01 })
+})
+
+test('busiest stops at the limit; ties go by name', () => {
+  const same = { manufacturing: 0.01, reaction: 0.01 }
+  const rows = busiestSystems(map, {}, { 2: same, 3: same, 4: same }, 2)
   assert.deepEqual(
     rows.map((r) => r.name),
     ['AAA', 'BBB']
   )
-  assert.equal(rows[0].reaction, null)
 })
 
-test('cheaper than home stops at the limit', () => {
-  const rows = cheaperThanHome(
-    map,
-    { 2: { manufacturing: 0.01, reaction: 0 }, 3: { manufacturing: 0.02, reaction: 0 } },
-    1,
-    1
-  )
-  assert.deepEqual(
-    rows.map((r) => r.name),
-    ['BBB']
-  )
+test('combined counts a missing index as nothing', () => {
+  assert.equal(combined({ manufacturing: 0.01, reaction: null }), 0.01)
+  assert.equal(combined(undefined), 0)
 })
 
 test('bars: none for no figure, a sliver for a tiny index, capped for an outlier', () => {
