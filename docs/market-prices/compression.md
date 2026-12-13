@@ -1,7 +1,7 @@
 # Plan: compress the market price history
 
-Status: ✅ built (2026-12-13) in one migration, `20261213173030`. One step is
-left: the drop of the old table, which waits for the owner's go-ahead. The
+Status: ✅ done (2026-12-13): migration `20261213173030` made the slim tables
+and copied the history, and migration `20261213205218` dropped the old table. The
 owner chose the **slim table** on 2026-12-13 as the most contained fix: the
 same data in a smaller row, with no change to what a reader gets. The owner
 then made the database disk larger for the change, so the history is copied
@@ -190,13 +190,19 @@ Three details change:
   line in `market_price_strategy_code()`, `market_price_strategy_name()` and
   `STRATEGIES` in `src/jobs/marketPriceReconcile.js`.
 
-### Left to do: drop the old table
+### The drop of the old table
 
-`market_price_over_time` stays, not read and not written, so the change can
-be undone by putting the old function bodies back. A later migration drops
-it, which frees 2.1 GB. **This step needs the owner's go-ahead.** The rows
-that the hourly job adds after the switch are only in the new tables, so the
-old table is a copy of the history up to the switch and no more.
+The first run of the copy on production was cancelled at the 2 minute
+statement limit of the migration role and rolled back; the limit is now set
+off in a statement before the copy block. The second run completed in less
+than 3 minutes: 11,612,754 versions in 665 MB of table and 550 MB of index,
+against 2.0 GB for the old table.
+
+After the copy, these checks passed on production: the open rows (42,837), a
+past price equal from `market_price_at()` and from the old table, the Sheets
+route for a live read and for `at=`, and the 20:03 UTC run of the hourly job
+(10.7 s, 5,014 new versions). The owner then approved the drop, and migration
+`20261213205218` removed `market_price_over_time`.
 
 ## Expected sizes
 
