@@ -5962,92 +5962,13 @@ alter table public.ship_appraisal enable row level security;
 revoke all on public.ship_appraisal from anon, authenticated;
 grant all on public.ship_appraisal to service_role;
 
--- ── market_price_over_time (SCD type 2) ───────────────────────────────────
--- https://appraise.gnf.lt/market/<market>/prices.json, written hourly by the
--- market-prices job: the best bid and best ask for every type the GNF
--- appraisal service prices, in each market we track. Public third-party data
--- about the game world (no player data, identical for every caller), so it's
--- world-readable like industry_system_index above.
---
--- The industry spreadsheet used to fetch this feed straight from an Apps
--- Script on every recalculation, which meant it only ever saw "now". Capturing
--- it as SCD Type 2 makes past prices recoverable, and /sheets/market/<market>
--- serves the same TypeID/Updated/Buy/Sell CSV the script produced with an
--- optional `at` for time travel (docs/market-prices/README.md).
---
--- Only the best bid, best ask and pricing strategy are versioned. The feed's
--- volume/order_count/avg fields and its per-type `updated` stamp churn hourly
--- for essentially every type, so versioning them would open ~20k rows per
--- market per hour and make this append-only in all but name. What's kept
--- compresses hard: a price nobody moved writes nothing but a valid_until bump.
---
--- Expected to be the largest table here, so its physical shape was measured
--- rather than assumed (docs/market-prices/README.md "Storage"): no surrogate
--- id (-23%; (market, type_id) among is_current rows is already unique, so the
--- partial index below is both the identity and the reconcile's handle),
--- 8-byte-aligned columns first so no padding holes open (-1.6%), and text left
--- as text — replacing `market` with a smallint FK measured exactly zero saving,
--- the freed bytes becoming alignment padding ahead of the next bigint.
-create table public.market_price_over_time (
-  type_id bigint not null,
-  valid_from timestamptz not null default now(),
-  valid_until timestamptz not null default now(),
-  -- Best bid / best ask, null when that side of the book is empty (which is
-  -- distinct from a real price of zero). Variable-width, so they follow the
-  -- fixed-width columns above.
-  buy_max numeric,
-  sell_min numeric,
-  -- The service's own market id ('C-J6MT', 'jita', …), not an EVE region or
-  -- structure id: these are appraisal presets, some of which span several
-  -- stations. Text for that reason.
-  market text not null,
-  -- How the service derived the price: 'orders' (that market's own book),
-  -- 'orders_universe' (widened to New Eden), or 'ccp' (CCP's adjusted price,
-  -- i.e. no live orders at all). Versioned because it is stable and changes
-  -- how the number should be read.
-  strategy text,
-  is_current boolean not null default true
-);
-
--- The one index the hot paths need, doing three jobs at once: it is the row
--- identity (one open row per market/type — the invariant the reconcile closes
--- before inserting to preserve), the handle the reconcile pages and updates
--- through, and the index that answers a live snapshot (market = X and
--- is_current) as an index-only scan.
-create unique index market_price_over_time_current_idx
-  on public.market_price_over_time (market, type_id) where is_current;
-
--- Point-in-time reconstruction. BRIN, not btree: every run appends its changed
--- rows at the end of the heap, so valid_from is near-perfectly correlated with
--- physical position — exactly the shape BRIN summarises well. Measured at 2M
--- rows the btree equivalent was 60 MB against BRIN's 40 kB, for ~2.5 ms extra
--- on a deep-history query (2.6 ms → 5.1 ms). market is deliberately not in the
--- index: rows from both markets interleave within a block, so summarising it
--- would match every range; it is filtered on the recheck instead.
-create index market_price_over_time_asof_idx
-  on public.market_price_over_time using brin (valid_from) with (pages_per_range = 32);
-
--- Per-type history: every version of one type in one market, in order. The
--- lever market_price_at() pulls so /industry prices a job's bill at its
--- install hour with one index probe per line rather than a sequential pass
--- (which timed out at seven weeks of captures). The one btree over the whole
--- table, measured at 187 MB against a 410 MB heap of 4.8M rows (docs/
--- market-prices/README.md "Storage") — the price of pricing history by type.
--- buy_max and sell_min ride along as INCLUDE columns so each probe is an
--- index-only scan rather than a heap fetch per probe (migration
--- 20261202042146: a long job history in one call ran past 8s again).
-create index market_price_over_time_type_history_cover_idx
-  on public.market_price_over_time (market, type_id, valid_from)
-  include (buy_max, sell_min);
-
--- RETIRED (migration 20261213173030): nothing reads or writes this table any
--- more. Its history was copied into market_price_version, and the table stays
--- only until the owner says it can go. The service role can read it and
--- cannot write it, so a job of an old deployment fails and writes nothing.
-alter table public.market_price_over_time enable row level security;
-create policy "Everyone reads market prices" on public.market_price_over_time
-  for select to anon, authenticated using (true);
-grant select on public.market_price_over_time to anon, authenticated, service_role;
+-- ── market_price_over_time: DROPPED (migration 20261213205218) ──────────────
+-- The first market price history, SCD type 2 with an hourly valid_until write
+-- to each open row. Migration 20261213173030 copied it into the slim tables
+-- below and the owner approved its drop on 2026-12-13. The drop statement at
+-- the top of this file stays, so a reset of an old database removes it.
+-- docs/market-prices/README.md "Storage" keeps the record of how its layout
+-- was measured.
 
 -- ── The slim market price tables (migration 20261213173030) ──────────────────
 -- The hourly best bid / best ask of each (market, type) from appraise.gnf.lt,
