@@ -161,6 +161,48 @@ It does not run from 09:30 to 13:00 UTC (the daily jobs and the SDE mirror),
 and each batch waits while the hourly run at :03 is in progress. Until step 6
 the database is about 0.8 GB larger than now.
 
+### The slim row (owner's request 2026-12-13)
+
+The compact table of stage 2 is built with a smaller row. Estimate, not
+measured: about 104 bytes for each version (heap 60, index 44) against 183.
+
+| Column now | In the slim table | Why |
+| :-- | :-- | :-- |
+| `valid_from timestamptz` | The same | It is the time of the price and part of the index |
+| `type_id bigint` | `integer` | Type ids are far below 2^31 |
+| `market text` | `market_id smallint`, names in a table of two rows | With `type_id` as `integer`, the two ids go into 8 bytes of the heap and of the index key |
+| `strategy text` | `smallint` code (`orders`, `orders_universe`, `ccp`) | 2 bytes against 9 on average |
+| `buy_max`, `sell_min numeric` | The same | About 6 bytes each. `bigint` cents would be larger |
+| `valid_until timestamptz` | Removed | A closed row repeats the next `valid_from`. The `Updated` stamp of an open row comes from `market_price_confirmed` (stage 1). A type that leaves the feed gets a last row with empty prices and an `ended` mark in the strategy code |
+| `is_current boolean` | Removed | The open row of a pair is its latest row |
+
+**The Sheets do not break.** A spreadsheet reads only the URLs
+`/sheets/market/<market>` and `/sheets/market/<market>/price_data`. Their
+addresses, columns, column order and values stay the same. The change is in
+the code behind them.
+
+What changes, all in one PR with the swap:
+
+- The table gets the name `market_price_version`. `market_price` stays as a
+  view with the columns of today (`market` as text, `strategy` as text,
+  `valid_until` from `market_price_confirmed`), so `capturedPrices.ts`, the
+  planner's market page, `project/load.ts` and the live `price_data` read as
+  before. The view finds the latest row of each pair through the index.
+- Three SQL functions get a new body with the same arguments and the same
+  answer: `market_price_at()`, `market_price_snapshot()`,
+  `asset_value_price()`. Their callers (`/industry`, the ledger, the asset
+  valuation, the Sheets CSV) do not change.
+- `src/jobs/marketPrices.js` and its pure seam write the new columns.
+- The `at=` branch of the `price_data` route and `priceRecordStart` in
+  `src/jobs/assetValues.js` read the table directly today. They move to a
+  function.
+- `test/sql/` gets a test that compares each function on the two tables for
+  the same probes before the swap.
+
+With the slim row the sizes of "Expected sizes" become about 0.5 GB today and
+about 1.2 GB in 12 months for a 30-day hot window (growth about 60 MB each
+month).
+
 ### Stage 3: keep it compact (weekly)
 
 A single-step workflow `market-price-compact`, one time each week in a quiet
