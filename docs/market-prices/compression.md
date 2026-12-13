@@ -1,6 +1,8 @@
 # Plan: compress the market price history
 
-Status: 🚧 step 1 is built (2026-12-13), steps 2 and 3 are not. The owner chose
+Status: 🚧 step 1 is built (2026-12-13), steps 2 and 3 are not. The history
+moves through a file on the owner's computer, because the database disk has no
+room for the old table and the new one side by side. The owner chose
 the **slim table** on 2026-12-13 as the most contained fix: the same data in a
 smaller row, with no change to what a reader gets. The tiered retention that
 this plan first recommended is kept below as a later option.
@@ -131,50 +133,94 @@ Three tables replace the one:
 `/sheets/market/<market>` and `/sheets/market/<market>/price_data`. Their
 addresses, columns, column order and values stay the same.
 
-### Step 1 (built): the tables and the copy
+### Why the history leaves the database
 
-Migration `20261213173030_market_price_slim.sql` makes the three tables and
-`market_price_backfill_copy_slice()`. `pnpm run market-price-backfill` calls
-it one time for each slice. Nothing reads the new tables, and the old table is
-not changed, so this step can merge and run at any time.
+A copy inside the database needs the old table (2.1 GB) and the new one
+(1.3 GB) at the same time, until the old one is dropped. The disk does not
+have that room (the owner, 2026-12-13). So the order is: export the history to
+a file, remove the old table, load the file into the slim table. The database
+is never larger than it is now, and it is about 0.8 GB smaller at the end.
 
-- A slice is the versions whose `type_id % slices` is the slice number, 16
-  slices by default. Each call is one sequential pass over the old heap (6.7 s
-  measured for its 1.1 GB) and one append of about 725,000 rows (about 45 MB).
-- Why not one day for each call: the hourly touch moves long-lived open rows
-  into new pages, so the BRIN index on `valid_from` answers "every block
-  range" for an old day. A two-week read through it ran past 30 s in
-  production.
-- Only versions that began before a fixed cutoff are copied (the start of the
-  hour before the first call), so every slice reads the same set while the
-  hourly job goes on.
-- A row for each slice, written in the same transaction, makes a second run of
-  a slice a no-op. A run that stopped is started again as it is.
-- `market_price_version` has **no index during the copy**. The rows arrive in
-  the old heap's order, and an index would take them at random leaf pages.
-- The command waits for minute :10 of each hour (the hourly run) and stays
-  out of 09:30 to 13:00 UTC (the daily jobs and the SDE mirror). A pause of
-  60 s follows each slice. A full run is about 25 minutes.
+The cost is a window, about 30 minutes, in which the slim table does not have
+all of the history yet:
 
-Local rehearsal on 2 M rows: 8 slices copied every version one time
-(2,000,000 of 2,000,000, no duplicate), and the primary key was built in 1 s.
+- The current prices are complete at each moment. Pages that read
+  `market_price`, the Sheets `price_data` URL without `at=`, and the hourly
+  job do not see the window.
+- A read of a past moment gets the oldest version that is in the table,
+  marked `exact: false`, as `market_price_at()` answers today for a moment
+  before the record. So `/industry` prices an old job at a later price, with
+  its `≈` mark, until the load is done. Do not run `asset-values` or the
+  ledger build in the window.
+- Between the switch and the end of the load, the file is the one full copy
+  of the history (with the daily backup of Supabase from about 07:30 UTC).
+
+### Step 1 (built): the tables, the export and the load
+
+Migration `20261213173030_market_price_slim.sql` makes the empty tables:
+`market_price_market`, `market_price_version` (with its primary key),
+`market_price_current` and `market_price_export`. Nothing reads them, and the
+old table is not changed, so this step can merge at any time.
+
+**`pnpm run market-price-export`** writes the history to a file on the
+computer that runs it. It needs a Postgres connection string in
+`MARKET_PRICE_DB_URL` (Supabase dashboard, Connect, session pooler).
+
+- It is read-only on the price table: one `COPY`, which is one sequential
+  pass (6.7 s measured for the 1.1 GB heap, then the time to send about
+  1 GB).
+- Only versions that began before a cutoff (the start of the last hour) are
+  in the file. A version's own columns never change after its insert, so
+  that set is fixed.
+- `sort` puts the rows in the order of the new primary key, on the owner's
+  computer, and `gzip` compresses them (some hundred MB).
+- The file has every column of the old table, so the old table can be made
+  again from it.
+- The command writes the cutoff, the row count and the SHA-256 of the file
+  into `market_price_export` and into `<file>.json`.
+
+**`pnpm run market-price-load -- --file <path>`** runs after the switch
+(step 2). It refuses while `market_price_over_time` is there.
+
+- It checks the SHA-256, then sends the file in chunks of 250,000 rows. Each
+  chunk goes into a table of the session and from there into
+  `market_price_version`, in one transaction.
+- The rows arrive in the order of the primary key, so they fill the index
+  from its right end. Measured on 600,000 rows: an index of 35 MB in key
+  order, 54 MB when one market went in before the other.
+- A version that is there already is left as it is. So a chunk can go two
+  times, and a run that stopped is started again as it is; `<file>.loaded.json`
+  holds the chunks that finished.
+- It waits for minute :10 of each hour (the hourly run) and stays out of
+  09:30 to 13:00 UTC (the daily jobs and the SDE mirror). A pause of 20 s
+  follows each chunk. A full run is about 47 chunks, 20 to 30 minutes.
+- At the end it runs `vacuum (analyze)`, so `market_price_at()` answers from
+  the index alone.
+
+Local rehearsal on 600,000 rows: export, then load in 4 chunks; every version
+of the old table was in the new one with the same prices and strategy, and a
+second run added nothing.
 
 ### Step 2 (not built): the switch
 
-One PR, after the copy is complete. Its migration, in one transaction:
+One PR, merged after the export. **Its merge removes the old table, so it
+needs the owner's go-ahead**, and its migration refuses when the export is
+not there. In one transaction it:
 
 1. Locks `market_price_over_time` against writes.
-2. Copies the versions that began at or after the cutoff.
-3. Builds the primary key of `market_price_version` (one sort; about 0.6 GB
-   of index for 11.6 M rows).
+2. Reads the old table one time and counts the versions before the cutoff of
+   `market_price_export`. When the count is not the count of the file, it
+   stops and changes nothing.
+3. Copies the versions that began at or after the cutoff (some hours of
+   data), and the version of each open row, so that each pair has a price in
+   the window.
 4. Fills `market_price_current` from the open rows, writes the end row of
    each pair that has no open row, and sets `confirmed_at`.
 5. Replaces the bodies of `market_price_at()`, `market_price_snapshot()` and
    `asset_value_price()`, with the same arguments and the same answers, and
    makes `market_price` a view over `market_price_current` with the columns of
    today.
-6. Takes the write grants of `market_price_over_time` from the service role,
-   so a job of the old deployment fails and cannot write to the wrong table.
+6. Drops `market_price_over_time`. This frees 2.1 GB at once.
 
 The same PR moves the code:
 
@@ -187,14 +233,25 @@ The same PR moves the code:
 - A `test/sql/` test gives the three functions the same probes on the two
   tables and compares the answers.
 
+A deployment of the old code that runs in the minutes between the migration
+and the new deployment fails on the dropped table and writes nothing. The
+next hourly run is correct.
+
 One detail changes: a type that left the feed and came back later has no gap
 in its history for the Sheets `at=` parameter. It shows its last price through
 the gap, as `market_price_at()` does today.
 
-### Step 3 (not built): drop the old table
+### Step 3: load the file
 
-After some days on the new tables. **This step needs the owner's go-ahead.**
-Until then the database is about 1.3 GB larger than now.
+`pnpm run market-price-load`, in the same sitting as the merge of step 2.
+Keep the file until a daily backup holds the loaded table.
+
+### The order for the owner
+
+1. Merge step 1. Run `pnpm run market-price-export`. Keep the file.
+2. Outside 09:30 to 13:00 UTC, after minute :10 of an hour: merge step 2 and
+   wait for the `Migrate` workflow and the deployment.
+3. Run `pnpm run market-price-load -- --file <path>`.
 
 ## Expected sizes
 

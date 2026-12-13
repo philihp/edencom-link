@@ -315,7 +315,8 @@ current snapshot, and the tail of history is the cheap part to lose.
 The rate did turn out uncomfortable (about 0.57 GB each month, measured
 2026-12-13). [compression.md](compression.md) is the plan: the same history in
 a slim, append-only table at about 110 bytes for each version, with no hourly
-touch. Step 1 (the tables and the copy) is built.
+touch. Step 1 (the empty tables, the export of the history to a file and its
+load) is built.
 
 ## Pieces
 

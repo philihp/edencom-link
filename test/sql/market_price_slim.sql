@@ -1,7 +1,7 @@
--- SQL-level coverage for the slim market price tables and their copy
--- (migration 20261213173030, docs/market-prices/compression.md): each version of
--- market_price_over_time that began before the cutoff goes into
--- market_price_version one time, with the market and the strategy as codes.
+-- SQL-level coverage for the slim market price tables and the statements of
+-- their load (migration 20261213173030, docs/market-prices/compression.md):
+-- each row of the export file goes into market_price_version one time, with
+-- the strategy as a code, and a second send of a chunk changes nothing.
 --
 -- Run against a THROWAWAY database from the repo root:
 --
@@ -14,40 +14,36 @@ do $$ begin create role anon nologin; exception when duplicate_object then null;
 do $$ begin create role authenticated nologin; exception when duplicate_object then null; end $$;
 do $$ begin create role service_role nologin; exception when duplicate_object then null; end $$;
 
--- Stand-in for the table the copy reads, in the real table's shape.
-create table public.market_price_over_time (
-  type_id bigint not null,
-  valid_from timestamptz not null default now(),
-  valid_until timestamptz not null default now(),
-  buy_max numeric,
-  sell_min numeric,
-  market text not null,
-  strategy text,
-  is_current boolean not null default true
-);
-
-insert into public.market_price_over_time (type_id, market, strategy, valid_from, valid_until, buy_max, sell_min, is_current) values
-  -- Slice 0 of 2 (even type ids).
-  (34, 'jita',   'orders',          '2026-09-01T08:03:00Z', '2026-09-01T20:03:00Z', 4.00, 4.20, false),
-  (34, 'jita',   'orders',          '2026-09-01T20:03:00Z', '2026-09-02T09:03:00Z', 4.01, 4.20, false),
-  (34, 'jita',   'orders',          '2026-09-02T09:03:00Z', '2026-09-03T00:00:00Z', 4.02, 4.20, true),
-  (34, 'C-J6MT', 'orders_universe', '2026-09-01T08:03:05Z', '2026-09-03T00:00:00Z', 3.50, 5.00, true),
-  -- A strategy the code table does not know.
-  (36, 'jita',   'something_new',   '2026-09-02T10:03:00Z', '2026-09-03T00:00:00Z', 1.00, 2.00, true),
-  -- Slice 1 of 2 (odd type ids): an empty bid, and a market the table does not know.
-  (35, 'jita',   'ccp',             '2026-09-01T23:59:59Z', '2026-09-03T00:00:00Z', null, 12.5, true),
-  (35, 'amarr',  'orders',          '2026-09-02T10:03:10Z', '2026-09-03T00:00:00Z', 4.10, 4.30, true),
-  -- Began after the cutoff (the hourly job goes on while the copy runs).
-  (34, 'jita',   'orders',          now(),                  now(),                  4.03, 4.20, false),
-  (35, 'jita',   'ccp',             now() - interval '30 minutes', now(),           null, 12.6, false);
-
 \i supabase/migrations/20261213173030_market_price_slim.sql
+
+-- A chunk of the export file, in the table that
+-- src/jobs/marketPriceArchivePlan.js makes for it (LOAD_STAGE_SQL).
+create temp table market_price_load (market_id smallint not null, type_id bigint not null,
+  valid_from timestamptz not null, market text not null, strategy text, buy_max numeric,
+  sell_min numeric, valid_until timestamptz, is_current boolean);
+
+insert into market_price_load values
+  (1, 34, '2026-09-01T08:03:00Z', 'jita',   'orders',          4.00, 4.20, '2026-09-01T20:03:00Z', false),
+  (1, 34, '2026-09-01T20:03:00Z', 'jita',   'orders',          4.01, 4.20, '2026-09-02T09:03:00Z', false),
+  (1, 34, '2026-09-02T09:03:00Z', 'jita',   'orders',          4.02, 4.20, '2026-09-03T00:00:00Z', true),
+  -- An empty bid.
+  (1, 35, '2026-09-01T23:59:59Z', 'jita',   'ccp',             null, 12.5, '2026-09-03T00:00:00Z', true),
+  -- A strategy the code table does not know.
+  (1, 36, '2026-09-02T10:03:00Z', 'jita',   'something_new',   1.00, 2.00, '2026-09-03T00:00:00Z', true),
+  (2, 34, '2026-09-01T08:03:05Z', 'C-J6MT', 'orders_universe', 3.50, 5.00, '2026-09-03T00:00:00Z', true);
 
 do $$
 declare
-  answer json;
   n integer;
   v record;
+  -- LOAD_INSERT_SQL of src/jobs/marketPriceArchivePlan.js, word for word.
+  load_insert constant text :=
+    'insert into public.market_price_version (valid_from, type_id, market_id, strategy, buy_max, sell_min) '
+    'select l.valid_from, l.type_id::integer, '
+    '(select m.id from public.market_price_market m where m.name = l.market and m.id = l.market_id), '
+    'public.market_price_strategy_code(l.strategy), l.buy_max, l.sell_min '
+    'from market_price_load l order by 3, 2, 1 '
+    'on conflict do nothing';
 begin
   -- ── The codes round-trip, and an unknown name is null, never a wrong code.
   if public.market_price_strategy_name(public.market_price_strategy_code('orders')) <> 'orders'
@@ -61,102 +57,70 @@ begin
     raise exception 'an unknown strategy, a null and the end mark must have no name or code';
   end if;
 
-  -- ── The first slice: its rows and no others, and the plan is fixed.
-  answer := public.market_price_backfill_copy_slice(0, 2);
-  if (answer ->> 'copied')::boolean is not true or (answer ->> 'versions')::int <> 5 or (answer ->> 'slices')::int <> 2 then
-    raise exception 'expected 5 versions copied for slice 0 of 2, got %', answer;
-  end if;
-  select count(*) into n from public.market_price_version;
+  -- ── The switch kept the open row of Tritanium at Jita: the load leaves it.
+  insert into public.market_price_version (valid_from, type_id, market_id, strategy, buy_max, sell_min)
+  values ('2026-09-02T09:03:00Z', 34, 1, 1, 4.02, 4.20);
+
+  -- ── A chunk goes in: 6 rows, 1 of them there already.
+  execute load_insert;
+  get diagnostics n = row_count;
   if n <> 5 then
-    raise exception 'expected 5 rows in market_price_version, found %', n;
-  end if;
-  if (select cutoff from public.market_price_backfill) <> date_trunc('hour', now()) - interval '1 hour' then
-    raise exception 'the cutoff must be the start of the hour before the first call';
+    raise exception 'the chunk added % versions, not 5', n;
   end if;
 
-  -- The market and the strategy became codes; prices and times are untouched.
+  -- ── The same chunk again adds nothing.
+  execute load_insert;
+  get diagnostics n = row_count;
+  if n <> 0 then
+    raise exception 'a second send of the chunk added % versions', n;
+  end if;
+  select count(*) into n from public.market_price_version;
+  if n <> 6 then
+    raise exception 'market_price_version has % rows, not 6', n;
+  end if;
+
+  -- ── The columns arrive as designed.
   select * into v from public.market_price_version where market_id = 2 and type_id = 34;
-  if v.valid_from <> '2026-09-01T08:03:05Z' or v.strategy <> 2 or v.buy_max <> 3.50 or v.sell_min <> 5.00 then
-    raise exception 'the C-J6MT row did not copy as written: %', v;
+  if v.strategy <> 2 or v.buy_max <> 3.50 or v.sell_min <> 5.00 or v.valid_from <> '2026-09-01T08:03:05Z' then
+    raise exception 'the C-J6MT version is not as exported: %', v;
   end if;
-  select count(*) into n from public.market_price_version where market_id = 1 and type_id = 34;
-  if n <> 3 then
-    raise exception 'expected the 3 Jita versions of type 34 that began before the cutoff, found %', n;
+  select * into v from public.market_price_version where market_id = 1 and type_id = 35;
+  if v.strategy <> 3 or v.buy_max is not null or v.sell_min <> 12.5 then
+    raise exception 'the empty bid did not stay empty: %', v;
   end if;
-  select strategy into v from public.market_price_version where type_id = 36;
+  select * into v from public.market_price_version where market_id = 1 and type_id = 36;
   if v.strategy is not null then
-    raise exception 'an unknown strategy must copy as null, got %', v.strategy;
+    raise exception 'an unknown strategy got the code %', v.strategy;
   end if;
 
-  -- ── The same slice again copies nothing.
-  answer := public.market_price_backfill_copy_slice(0, 2);
-  if (answer ->> 'copied')::boolean is not false or (answer ->> 'versions')::int <> 5 then
-    raise exception 'a second run of a slice must be a no-op that reports the first count, got %', answer;
-  end if;
-  select count(*) into n from public.market_price_version;
-  if n <> 5 then
-    raise exception 'a second run of a slice added rows: %', n;
-  end if;
-
-  -- ── The plan of the first call stands: a later call cannot change the
-  -- number of slices, and a slice outside the plan is refused.
-  answer := public.market_price_backfill_copy_slice(1, 64);
-  if (answer ->> 'slices')::int <> 2 or (answer ->> 'versions')::int <> 2 then
-    raise exception 'slice 1 must follow the plan of the first call (2 slices, 2 versions), got %', answer;
-  end if;
+  -- ── A row whose market id is not the id of its market stops the chunk.
+  truncate market_price_load;
+  insert into market_price_load values
+    (2, 40, '2026-09-01T08:03:00Z', 'jita', 'orders', 1, 2, '2026-09-03T00:00:00Z', true);
   begin
-    perform public.market_price_backfill_copy_slice(2, 2);
-    raise exception 'a slice outside the plan was copied';
-  exception when sqlstate '22023' then null;
+    execute load_insert;
+    raise exception 'a row with the wrong market id went in';
+  exception when not_null_violation then null;
   end;
 
-  -- An empty bid stays null; a market that was not in the table got the next
-  -- id at the first slice (found through its open row), so its row copies.
-  select * into v from public.market_price_version where market_id = 1 and type_id = 35;
-  if v.valid_from <> '2026-09-01T23:59:59Z' or v.strategy <> 3 or v.buy_max is not null or v.sell_min <> 12.5 then
-    raise exception 'the one-sided row did not copy as written: %', v;
-  end if;
-  select m.id into n from public.market_price_market m where m.name = 'amarr';
-  if n is distinct from 3 then
-    raise exception 'a market with open rows must get the next id (3), got %', n;
-  end if;
-  select count(*) into n from public.market_price_version where market_id = 3;
-  if n <> 1 then
-    raise exception 'the row of the new market did not copy (found %)', n;
-  end if;
+  -- ── The record of the export is one row, and takes only a whole SHA-256.
+  insert into public.market_price_export (cutoff, versions, sha256) values (now(), 6, repeat('a', 64));
+  begin
+    insert into public.market_price_export (cutoff, versions, sha256) values (now(), 6, repeat('b', 64));
+    raise exception 'a second export row went in';
+  exception when unique_violation then null;
+  end;
+  begin
+    update public.market_price_export set sha256 = 'abc';
+    raise exception 'a short hash went in';
+  exception when check_violation then null;
+  end;
 
-  -- ── Every version that began before the cutoff is there exactly once, and
-  -- none that began after it.
-  select count(*) into n from public.market_price_version;
-  if n <> 7 then
-    raise exception 'expected 7 versions in all, found %', n;
-  end if;
-  select count(*) into n from (
-    select market_id, type_id, valid_from from public.market_price_version group by 1, 2, 3 having count(*) > 1
-  ) d;
-  if n <> 0 then
-    raise exception 'a version was copied twice';
-  end if;
-  select count(*) into n from public.market_price_version
-   where valid_from >= (select cutoff from public.market_price_backfill);
-  if n <> 0 then
-    raise exception 'a version that began after the cutoff was copied';
-  end if;
-
-  -- ── The old table is not changed.
-  select count(*) into n from public.market_price_over_time;
-  if n <> 9 then
-    raise exception 'the copy changed market_price_over_time (% rows)', n;
-  end if;
-
-  -- ── Only the service role runs the copy; everyone reads the tables.
-  if has_function_privilege('authenticated', 'public.market_price_backfill_copy_slice(integer, integer)', 'execute')
-     or has_function_privilege('anon', 'public.market_price_backfill_copy_slice(integer, integer)', 'execute') then
-    raise exception 'the copy must be service-role only';
-  end if;
+  -- ── Everyone reads the price tables; the export record is the service role's.
   if not has_table_privilege('anon', 'public.market_price_version', 'select')
      or has_table_privilege('anon', 'public.market_price_version', 'insert')
-     or has_table_privilege('authenticated', 'public.market_price_backfill_slice', 'select') then
+     or has_table_privilege('authenticated', 'public.market_price_export', 'select')
+     or not has_table_privilege('service_role', 'public.market_price_export', 'insert') then
     raise exception 'the grants on the slim tables are not as designed';
   end if;
 end $$;
