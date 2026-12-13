@@ -253,7 +253,7 @@ importers:
         version: 5.9.2
       workflow:
         specifier: ^5.0.0
-        version: 5.9.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(next@16.5.1(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@7.0.2)(ws@8.23.2)
+        version: 5.9.3(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(next@16.5.1(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@7.0.2)(ws@8.23.2)
       zod:
         specifier: ^4.4.3
         version: 4.6.7
@@ -1113,72 +1113,86 @@ packages:
     resolution: {integrity: sha512-VT3qmUb8pRV2QrZjd8iAmtg8lf4W0TIjZbvXtz5MKei/q96teWZgGJyyidJzOjzZzvdq616eSRVeMYIQChUTAQ==}
     engines: {node: '>= 18.0.0'}
 
-  '@swc/core-darwin-arm64@1.15.3':
-    resolution: {integrity: sha512-AXfeQn0CvcQ4cndlIshETx6jrAM45oeUrK8YeEY6oUZU/qzz0Id0CyvlEywxkWVC81Ajpd8TQQ1fW5yx6zQWkQ==}
+  '@swc/core-darwin-arm64@1.16.30':
+    resolution: {integrity: sha512-u9w+L5XQmCgMBVikisnfVM71+zg6+mrAJDTHNwYjJ51PWB6nrEkrluWBC9bRBAagk4FMvd7BKHpQYwyKS52pcQ==}
     engines: {node: '>=10'}
     cpu: [arm64]
     os: [darwin]
 
-  '@swc/core-darwin-x64@1.15.3':
-    resolution: {integrity: sha512-p68OeCz1ui+MZYG4wmfJGvcsAcFYb6Sl25H9TxWl+GkBgmNimIiRdnypK9nBGlqMZAcxngNPtnG3kEMNnvoJ2A==}
+  '@swc/core-darwin-x64@1.16.30':
+    resolution: {integrity: sha512-FPBjZVaDLi+wq9fmUpk1NyHjbzW2w/bNGzU/rkzwinHVWZpBIcJV131N6QLxf9Nu64zuBMxgmc13CCUWCT2K+w==}
     engines: {node: '>=10'}
     cpu: [x64]
     os: [darwin]
 
-  '@swc/core-linux-arm-gnueabihf@1.15.3':
-    resolution: {integrity: sha512-Nuj5iF4JteFgwrai97mUX+xUOl+rQRHqTvnvHMATL/l9xE6/TJfPBpd3hk/PVpClMXG3Uvk1MxUFOEzM1JrMYg==}
+  '@swc/core-linux-arm-gnueabihf@1.16.30':
+    resolution: {integrity: sha512-1duWjcCShS05QJW5wr1Ip9QShlybwY5elmOXhMtiwIWduZWEibkwsnYclsQfPB/DbxflnIYacDyGzP3EBCUW0w==}
     engines: {node: '>=10'}
     cpu: [arm]
     os: [linux]
 
-  '@swc/core-linux-arm64-gnu@1.15.3':
-    resolution: {integrity: sha512-2Nc/s8jE6mW2EjXWxO/lyQuLKShcmTrym2LRf5Ayp3ICEMX6HwFqB1EzDhwoMa2DcUgmnZIalesq2lG3krrUNw==}
+  '@swc/core-linux-arm64-gnu@1.16.30':
+    resolution: {integrity: sha512-qbRovbEs4wkbU7oVe+tZau9g+Ni5Ib/N5RfnsudzPTRpsCWhR+Okk04H9snXNskZZ3cowEHncCXffX05xPeJUg==}
     engines: {node: '>=10'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@swc/core-linux-arm64-musl@1.15.3':
-    resolution: {integrity: sha512-j4SJniZ/qaZ5g8op+p1G9K1z22s/EYGg1UXIb3+Cg4nsxEpF5uSIGEE4mHUfA70L0BR9wKT2QF/zv3vkhfpX4g==}
+  '@swc/core-linux-arm64-musl@1.16.30':
+    resolution: {integrity: sha512-Tt61XV8Pls+P1j7B/isKJGh7JD3zd9/Nugzfc77bdM9in2otEj+aT40fyTEWWgAyuj9ag2ZqjigQF/SkXTLIvg==}
     engines: {node: '>=10'}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@swc/core-linux-x64-gnu@1.15.3':
-    resolution: {integrity: sha512-aKttAZnz8YB1VJwPQZtyU8Uk0BfMP63iDMkvjhJzRZVgySmqt/apWSdnoIcZlUoGheBrcqbMC17GGUmur7OT5A==}
+  '@swc/core-linux-ppc64-gnu@1.16.30':
+    resolution: {integrity: sha512-7jR8lvFbDkf/nFTq3EVX27l5eKsAxT3QrHXnBzTrgE8k9dYsaU15JN7Yd9gKT36WWKbk++gCu/hovMEiIKS8Qw==}
+    engines: {node: '>=10'}
+    cpu: [ppc64]
+    os: [linux]
+    libc: [glibc]
+
+  '@swc/core-linux-s390x-gnu@1.16.30':
+    resolution: {integrity: sha512-YtKLDkdYw/01PY30foTwgANGUMb7uZ96gfssYP7jk803OvILSPMmOnfd/J7Zyvm47nCYycD74JpSfb2kyf6Fdg==}
+    engines: {node: '>=10'}
+    cpu: [s390x]
+    os: [linux]
+    libc: [glibc]
+
+  '@swc/core-linux-x64-gnu@1.16.30':
+    resolution: {integrity: sha512-em6FZ5Zt2F5lyVwIeM5gsKUwrHKjI4WLPxN++vvm1oUPSIlx4KkWGM2gGatZdCprwbaA+9X1IXmaNGWQLvEN8w==}
     engines: {node: '>=10'}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@swc/core-linux-x64-musl@1.15.3':
-    resolution: {integrity: sha512-oe8FctPu1gnUsdtGJRO2rvOUIkkIIaHqsO9xxN0bTR7dFTlPTGi2Fhk1tnvXeyAvCPxLIcwD8phzKg6wLv9yug==}
+  '@swc/core-linux-x64-musl@1.16.30':
+    resolution: {integrity: sha512-TopnS22TuWA9X4Rs6NXpKaBt+AfZMeKX9ii4cd8LQ2rpnQyvZBIgCyUAvcwlfzWNF5L3+Dv+3BtaEIw6X2sNYw==}
     engines: {node: '>=10'}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@swc/core-win32-arm64-msvc@1.15.3':
-    resolution: {integrity: sha512-L9AjzP2ZQ/Xh58e0lTRMLvEDrcJpR7GwZqAtIeNLcTK7JVE+QineSyHp0kLkO1rttCHyCy0U74kDTj0dRz6raA==}
+  '@swc/core-win32-arm64-msvc@1.16.30':
+    resolution: {integrity: sha512-7SHSpbsPmAbUeO/8RMraFbCM1BJgX/WflMLvGx4g/j+dpQ+1HJ0HDzsqdA/lGpfPBZ5mUGXe3VIyGjaYC2UVDQ==}
     engines: {node: '>=10'}
     cpu: [arm64]
     os: [win32]
 
-  '@swc/core-win32-ia32-msvc@1.15.3':
-    resolution: {integrity: sha512-B8UtogMzErUPDWUoKONSVBdsgKYd58rRyv2sHJWKOIMCHfZ22FVXICR4O/VwIYtlnZ7ahERcjayBHDlBZpR0aw==}
+  '@swc/core-win32-ia32-msvc@1.16.30':
+    resolution: {integrity: sha512-NdkAcPlD109myl4rgDfNLRVWzZlTEsn7lkfDzUMj4KcsaDh8G3txbHe2SsVvlpX1gFv6uHXIgHvJLeVYtSo0dQ==}
     engines: {node: '>=10'}
     cpu: [ia32]
     os: [win32]
 
-  '@swc/core-win32-x64-msvc@1.15.3':
-    resolution: {integrity: sha512-SpZKMR9QBTecHeqpzJdYEfgw30Oo8b/Xl6rjSzBt1g0ZsXyy60KLXrp6IagQyfTYqNYE/caDvwtF2FPn7pomog==}
+  '@swc/core-win32-x64-msvc@1.16.30':
+    resolution: {integrity: sha512-8eS+HpCRjcTIGCwSWjqrJ6o75thdfJ9NLfIsZT87cg7Tp0tiDYbbBvsM6r2Plv48h5I/QmfGg1Gin2AMoIUa5w==}
     engines: {node: '>=10'}
     cpu: [x64]
     os: [win32]
 
-  '@swc/core@1.15.3':
-    resolution: {integrity: sha512-Qd8eBPkUFL4eAONgGjycZXj1jFCBW8Fd+xF0PzdTlBCWQIV1xnUT7B93wUANtW3KGjl3TRcOyxwSx/u/jyKw/Q==}
+  '@swc/core@1.16.30':
+    resolution: {integrity: sha512-yUp6DH1NHGH0TTGuIzygO4LF9Vfmz3rDx/o0gbhVNHS/RWnBVtyp8rDBojWGpEZLqxw6VJKuhjc6IgIfa3Q8gQ==}
     engines: {node: '>=10'}
     peerDependencies:
       '@swc/helpers': '>=0.5.17'
@@ -1403,9 +1417,6 @@ packages:
   '@vercel/cli-config@0.3.1':
     resolution: {integrity: sha512-sISbygqlFXYb8qfPu/+2Cf/A8IjrlAuZePdag3EDQr2PRA455s7UZtl9Ro674CWsB/saBRmz3jEkw0YsQs8OoQ==}
 
-  '@vercel/cli-config@0.4.0':
-    resolution: {integrity: sha512-7+DnWjfcHA/u2FjiPMknhlqZFmJZZq1qS5ziIxNH+3zNBo2U4NQjkJABKDGMZlLBlBLK94RXuA2dceC4SCFumA==}
-
   '@vercel/cli-config@0.5.0':
     resolution: {integrity: sha512-ERn+yBAmw/SpMRZnA1CAIUxG2RfA+KbQqLtN41AltXxZSyTDVHfXoZprmXrCVIEQmYdWOQ7grmfyESTAS+K7yA==}
 
@@ -1428,8 +1439,8 @@ packages:
       next:
         optional: true
 
-  '@vercel/functions@3.11.2':
-    resolution: {integrity: sha512-SFC8w2S9p39HMe3EFWjH2wY3IJUOTxPI7Ypn9MzPShqTbpUE2arV+AkklE90chi+2s3tda3nDMiy7CkGaPMVSg==}
+  '@vercel/functions@3.13.0':
+    resolution: {integrity: sha512-Hp0vWFhFGyOPQxtbXFeFIaE1YfY3VBgUD8M5rANGlNF6+E1JuED3nzir56mSWccyTbI8xXOSkp78WTHd3Ds3gg==}
     engines: {node: '>= 20'}
     peerDependencies:
       '@aws-sdk/credential-provider-web-identity': '*'
@@ -1444,12 +1455,12 @@ packages:
     resolution: {integrity: sha512-sPw1kIfQEA6/2dB+zlAJHnhhNBRJ8t/t4HfFvKO+g0EPBA7NbCKyGovuhgAV6Mnl865ka7HqCEguIy596czdAw==}
     engines: {node: '>= 20'}
 
-  '@vercel/oidc@4.0.9':
-    resolution: {integrity: sha512-LBNEPlKHv3ZAhOX2Dcj1hrxdmqYrdzxukGltouKbyjU8IeJvAFSuOHn5X0ZWg0qG2huANcgrHAb03giWeUyubQ==}
-    engines: {node: '>= 20'}
-
   '@vercel/oidc@5.0.2':
     resolution: {integrity: sha512-ZCwJ923DzaGq+j5B0LB1cTacQ+kCp9q6QbHkEeRvaDmrYKSBHouzHTEzwjEajpfB/+hw9qKSAD4cQUBTBzSbaw==}
+    engines: {node: '>= 20'}
+
+  '@vercel/oidc@5.1.0':
+    resolution: {integrity: sha512-u7jSyOM33gBbBtkEqJ5zt3Nwgzb9g1tupcHiWCYO4D9UugJKS/H6y2xnZoeWJAS5kWMXy6cwOJlfi0bvTgwLtA==}
     engines: {node: '>= 20'}
 
   '@vercel/queue@0.11.1':
@@ -1520,14 +1531,14 @@ packages:
     resolution: {integrity: sha512-Q5rweDuJ+ExmykRqnAFXv+V/hC6Rk4lQUsgaiYdmxrxBJqAv6isQtq7GgQyzbcS2VL09Ab4hwHyg8yI7QYrM3Q==}
     engines: {node: '>=22.15.0'}
 
-  '@workflow/astro@5.0.20':
-    resolution: {integrity: sha512-WvIdUYs9h5ej3GXU3Usel6csbXRjXuQ6F4bVVzTP39GKrbbnq3UXR85qDGEvXMB+HNSm9GhCJ2NjsuGiKJ5NDQ==}
+  '@workflow/astro@5.0.21':
+    resolution: {integrity: sha512-4wxzDtOew5e4hu1FyXlGSmtTNdbz/uYLASdK1SYwdkt9160BuTqaqQoptsE+FqBp2deo0eAQ61KRcEoqHi99Wg==}
 
-  '@workflow/builders@5.1.11':
-    resolution: {integrity: sha512-omoEtUW8PIgpuRXBd33p/0bnJ3yaRZnJbnDgIW4tcXZWTPpGf0hUqQwtLreNvNsx3DP5bfdlwo1YJScWdMIN9w==}
+  '@workflow/builders@5.2.0':
+    resolution: {integrity: sha512-Y4xmls/qaXIpDKvYnvsKFPIZ6Q2vtFOiZc4oOW9SyOs3stktY8lQJRHjv8P74DbnRDL+0+wEBauQJoSgNy1Ezw==}
 
-  '@workflow/cli@5.4.1':
-    resolution: {integrity: sha512-X3lfAYq4csmyI/eHhSQf/8cFXMRrJJotxiuv+X3pdL6WL1VNqyiMtUPSC+FDC+BT4d3LHQvrwx1H9o3Ruv9NUw==}
+  '@workflow/cli@5.4.2':
+    resolution: {integrity: sha512-5YE7Mcbn6N2KQbgP7kAmULkFO/hjAHC1Q3PA1HtIY/VEuVVF1j/YqVqkr6MoJ93L3rtDPECd9QdK0RExzmpmCQ==}
     hasBin: true
     peerDependencies:
       typescript: '>=5.0.0'
@@ -1535,8 +1546,8 @@ packages:
       typescript:
         optional: true
 
-  '@workflow/core@5.9.2':
-    resolution: {integrity: sha512-le/Nkh19aZeJEeqsrXk+EvrTYCgrY+g+XY5a+7yIXo1vW60poiet9AKR8Oeaq3oE1zHgPMtgp2+MjlLQiMd26g==}
+  '@workflow/core@5.9.3':
+    resolution: {integrity: sha512-sEupu1R+KdlYouxqYV5XKAiyTr+4WwymU/eh27IMcl7y1Bu1LdU08n+N2yEI5eWQVS9gi1ojD+LP7cCpQAdd+A==}
     peerDependencies:
       '@opentelemetry/api': '1'
     peerDependenciesMeta:
@@ -1546,8 +1557,8 @@ packages:
   '@workflow/errors@5.2.4':
     resolution: {integrity: sha512-+LHZKZdfaBLQV9BSuNU7+KK/kyyrre221G5d+YX6Sy0A8DFN0+Vfm0hWVMMUOEcxFqCS1uh7+gZnnzJCVrUUjQ==}
 
-  '@workflow/nest@5.2.2':
-    resolution: {integrity: sha512-sV8ccYn07ZIVbRbyndEEgqCNSXxx8T/s05Qhv6wCDRmRWPX9s1mku0TXAtBzzsZoaUVI8xAU/p0GIxreekIA6Q==}
+  '@workflow/nest@5.2.3':
+    resolution: {integrity: sha512-ycmGbqqMVtPN4sj5xlwt2pFxuavcQTfLutXSQawB6wCDdnJSJAJLlfxFXkex0kE0elVb9Ba+ficHNQxI409mHg==}
     hasBin: true
     peerDependencies:
       '@nestjs/common': '>=10.0.0'
@@ -1564,36 +1575,36 @@ packages:
       '@swc/core':
         optional: true
 
-  '@workflow/next@5.1.11':
-    resolution: {integrity: sha512-n6Hp27C7l/txm6TOyQTZ0InvmwmJbFrecOtjvGtrZmUZpdP0tlAByjOLrS1pMl6cAZsl8TH71Cba5ap1EMvysA==}
+  '@workflow/next@5.1.12':
+    resolution: {integrity: sha512-54Bjtyb6lUwwGigO7l/Q33CLXClCdQBOTRbAjdTiRzVqAtMYlO/YnWumMxYF2yTe8u1NXsAkMKYixhZ0IwKNbQ==}
     peerDependencies:
       next: '>13'
     peerDependenciesMeta:
       next:
         optional: true
 
-  '@workflow/nitro@5.0.20':
-    resolution: {integrity: sha512-lu0mgjp2HL9tJKmQYYNWr/lqEFNgDv9X1mAu6W1IXQS26Ihgc2JO2o2A3oBITn5Bb9PGBTKu77n59J4ydJ93sw==}
+  '@workflow/nitro@5.0.21':
+    resolution: {integrity: sha512-GLZ66oUgS80g8qJy1w8Z8Oi7THvVF7JJy2qwXKffaloj5CoACr57H9+PP5ym4sg1TggtffWnP/SvO2vC0WcVew==}
 
-  '@workflow/nuxt@5.0.20':
-    resolution: {integrity: sha512-mc92n77zboZtLHVrwZJhVIlDDavuMym9IEAHwQXl1J61SJsmSvJgUFWK61S8VB+sGby4TX/eD7gd8kmUWSNZxw==}
+  '@workflow/nuxt@5.0.21':
+    resolution: {integrity: sha512-ciTPAns57Ojlj8ztJyLORCn4ANtwnXI33s0LJiUeR4hKCkocx7wdbur8iKO+d8LzYJioeHAuw4W2zSW90FDuEg==}
     peerDependencies:
       '@nuxt/kit': ^3.0.0 || ^4.0.0 || ^5.0.0-0
     peerDependenciesMeta:
       '@nuxt/kit':
         optional: true
 
-  '@workflow/rollup@5.0.20':
-    resolution: {integrity: sha512-+HSWSNRTPkfrVirAh7MIXDfAfK+NfIQG/UI09P5vTWjqw3KW75pQS/KNMCm5mnECCwIKg47MrsZ5Za7QB0fjSw==}
+  '@workflow/rollup@5.0.21':
+    resolution: {integrity: sha512-nM8D7fyZmcXnXNe8N6ubI8Se4n95wF1GrjH/F/Gmd29e9cIUTV8MjB8/7u48NxxSkvpTGEzK0Fu2feoEYX2xSA==}
 
   '@workflow/serde@5.0.1':
     resolution: {integrity: sha512-l+r76+MhsNuES8fBCMT87twZxjdLiTwfRMg7V4ZJazOS81xgzmIVS8bX5z5XD/wmyQ2uVMIVstpkZqhyYU1KZw==}
 
-  '@workflow/sveltekit@5.0.20':
-    resolution: {integrity: sha512-fWvaQ+l7tVyidujd81Xg9El9lxSyo9/ZNArXD0edNSTw5pnGEqTgwfudXQVF2f6289Zjhv3OX3pSy7/haUY2cg==}
+  '@workflow/sveltekit@5.0.21':
+    resolution: {integrity: sha512-mNmoTA8qmZDLCP9eeDtqjEp6otIDd1lfGj032tqLhE7Fk3MjPsxpOcmZ3Oy5smZi8BSYDbR8vQ1LXdBmJrpHUA==}
 
-  '@workflow/swc-plugin@5.1.0':
-    resolution: {integrity: sha512-ygs1FtxUii5oim7BuudZYsxeMwjq5e00lJlci1aBGgUT88mnjmzTVgbcQiAfu+WR+tECnjnfX5BmrqFR4pbjhw==}
+  '@workflow/swc-plugin@5.1.1':
+    resolution: {integrity: sha512-zrwOEI/PS87IslMdVBIQcWwlEvg3MBnGcEYWC9sJmAlGiJAKrBdbrWHzq7avOOYLdT1vTN5AV9CSrGjencFJdg==}
     peerDependencies:
       '@swc/core': '>=1.15.0 <1.17.0'
 
@@ -1608,14 +1619,14 @@ packages:
   '@workflow/utils@5.2.1':
     resolution: {integrity: sha512-XGNgQ0jhNZOU7v7ncUjgVIkw12gwIu6XaKvJe4dOmhHu2Lyu1+Q7Wne/kKyVB6qogpaQENwZb8JB1Tc3QyMaRw==}
 
-  '@workflow/vite@5.0.20':
-    resolution: {integrity: sha512-gRtlbdALMZZBUb/s5cf6R8P6g1XSFv8fJL2f9Lpl0zm9Zg3nT7EfP4MbOXKci2kQJbHwH41W23E4Pl0TIgpXZg==}
+  '@workflow/vite@5.0.21':
+    resolution: {integrity: sha512-Y3mEov5xrtAMH3CpC06b0c+ubV2NNjU5hVn4Fnj2QbYDKTONRyhxEdPdU2/Ws0f8qGU1LcqpuZk3Hxqi+FDfYQ==}
 
-  '@workflow/web@5.6.2':
-    resolution: {integrity: sha512-+97z5wwW2ogjcxXNpEOjypqVubbeXccFqTw3or2vq4NzGJzSHmfnmRyFtBXcCWsaNGVU0mHE31Fvp/vJbV+/Zg==}
+  '@workflow/web@5.6.3':
+    resolution: {integrity: sha512-ILaGHUaubfqf/MnsBmwN3UFE2t1laNc2NJiEJbXdeT/Zn8wDlr4pfCzUUWB69Ad57bFckhnS9eah/ax0NPlU+A==}
 
-  '@workflow/world-local@5.6.4':
-    resolution: {integrity: sha512-TK3aKRNKt5bRRiSxxTzkiETeOiQXTweeA9kxiPd+Pk9Yfc5JSVh6sK+MqZzdZdDQI1o0240msFtehcb8VHXIug==}
+  '@workflow/world-local@5.6.5':
+    resolution: {integrity: sha512-jVxZ7BYByjaY6ggEZwi31q2HwBUa5LVuPyn+BHd9T4SakIBN2t0WLatg/n4j04ixnlgOSuKoCeW0AzVCMzmBHQ==}
     engines: {node: '>=22.13.0'}
     peerDependencies:
       '@opentelemetry/api': '1'
@@ -1623,8 +1634,8 @@ packages:
       '@opentelemetry/api':
         optional: true
 
-  '@workflow/world-vercel@5.9.2':
-    resolution: {integrity: sha512-pYCLNUzs9YL2f3LcApfMto0iMd1dYwVrj7+XqmS14NfON/Q6h5Pj/QE97cK7lt7uIBehIa0TrwlSjigSHgKwQw==}
+  '@workflow/world-vercel@5.9.3':
+    resolution: {integrity: sha512-BtylsGoXksqizOuan+cS5GQLnZIwHAyGB+CGQBOSzR6qoSNjxqKRN3gYjOdd9Mg6/x3UujVmpvXX5VMKYpJzMQ==}
     peerDependencies:
       '@opentelemetry/api': '1'
     peerDependenciesMeta:
@@ -1845,8 +1856,8 @@ packages:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
 
-  devalue@6.0.3:
-    resolution: {integrity: sha512-3woMEITftG1wKeO/4d/QXH1DVKctTSZg3jNGPpjp9hNr5Hos8MCFF5McTML5ZtgKDObm2R591B0spRp2IVernA==}
+  devalue@6.0.4:
+    resolution: {integrity: sha512-8L3d5HaKt6/wnWKRtwmJu7qrLM6YiGb6mxktIFfgjQzQzIAR5vAZdHioZv/252Pp4SN/xu47oxe7RlwoZzWTTA==}
     engines: {node: '>=18'}
 
   devlop@1.1.0:
@@ -1877,8 +1888,8 @@ packages:
   emoji-regex@8.0.0:
     resolution: {integrity: sha512-MSjYzcWNOA0ewAHpz0MxpYFvwg6yjy1NG3xteoqz644VCo/RPgnr1/GGt+ic3iJTzQ8Eu3TdM14SawnVUmGE6A==}
 
-  enhanced-resolve@5.26.1:
-    resolution: {integrity: sha512-PPnnSJq3azKOIewXR/uppBV/6h98dprBJ/WaQ9Qgj10xX1lJLNfg+XShpbsrSqcDSy2yYYyhfXM1wWhftqgyzw==}
+  enhanced-resolve@5.26.2:
+    resolution: {integrity: sha512-sQeK9D5kN5T+O0Hh+Cn8t39FZ0VJVARcoacJ7x1I0N+3/WqlckcS8D4NUKjMyTh4P5ly1SMgJQstou2aL3rmZQ==}
     engines: {node: '>=10.13.0'}
 
   environment@1.1.0:
@@ -1992,8 +2003,8 @@ packages:
     resolution: {integrity: sha512-1dhVQZXhcHje7798IVM+xoo/1ZdVfzOMIc8/rgVSijRK38EDqOJoGula9N/8ZI5RD8QTxNQtK/Gozpr+qUqRRA==}
     engines: {node: '>=20.0.0'}
 
-  ignore@7.0.14:
-    resolution: {integrity: sha512-wCBiZ77u1tuWde6G/nfOtLaCTYcFDU5yCzARzK10y+rLhzYoL7a7yEemcopcc2Mzow7gZOIjnV2ym1NYmdiJOQ==}
+  ignore@7.0.17:
+    resolution: {integrity: sha512-0c3zcBRlWmcKhcIQWckzkYncJRv5HHB8O32wO/FcWL8DDXWDJgiEF6SX9ThbTv5h/eZ+xJK+VvDjjQ+cQJhp3Q==}
     engines: {node: '>= 4'}
 
   indent-string@4.0.0:
@@ -2586,8 +2597,8 @@ packages:
   undici-types@8.9.0:
     resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
 
-  undici@7.30.2:
-    resolution: {integrity: sha512-mLyPQnHwUxaM/rideoK/+KL8DaAJLRl4aBCfmX444aCSLnIaomqPLtNRe2jdCYcsk5wZzXrDIQC8ZeYNRAYyIA==}
+  undici@7.30.5:
+    resolution: {integrity: sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==}
     engines: {node: '>=20.18.1'}
 
   unicorn-magic@0.1.0:
@@ -2648,8 +2659,8 @@ packages:
   wordwrap@1.0.0:
     resolution: {integrity: sha512-gvVzJFlPycKc5dZN4yPkP8w7Dc37BtP1yczEneOb4uq34pXZcvrtRTmWV8W+Ume+XCxKgbjM+nevkyFPMybd4Q==}
 
-  workflow@5.9.2:
-    resolution: {integrity: sha512-r2aJxKIMmZQTQegjoIITqWjf9dw2LbExCyMZc/46v+gl5hDTcDdK48N836nxN5ANIy3pYgrvyOS25aQjcAdwbw==}
+  workflow@5.9.3:
+    resolution: {integrity: sha512-DNq0B70qqyX4s3kE0C//f1LKIc95pet1mcR93LGUMsNFY+hU5ecqPq/VQr2506qSA7wggzHHEOdHNoXcedVnCg==}
     hasBin: true
     peerDependencies:
       '@opentelemetry/api': '1'
@@ -3262,51 +3273,59 @@ snapshots:
 
   '@sveltejs/load-config@0.2.3': {}
 
-  '@swc/core-darwin-arm64@1.15.3':
+  '@swc/core-darwin-arm64@1.16.30':
     optional: true
 
-  '@swc/core-darwin-x64@1.15.3':
+  '@swc/core-darwin-x64@1.16.30':
     optional: true
 
-  '@swc/core-linux-arm-gnueabihf@1.15.3':
+  '@swc/core-linux-arm-gnueabihf@1.16.30':
     optional: true
 
-  '@swc/core-linux-arm64-gnu@1.15.3':
+  '@swc/core-linux-arm64-gnu@1.16.30':
     optional: true
 
-  '@swc/core-linux-arm64-musl@1.15.3':
+  '@swc/core-linux-arm64-musl@1.16.30':
     optional: true
 
-  '@swc/core-linux-x64-gnu@1.15.3':
+  '@swc/core-linux-ppc64-gnu@1.16.30':
     optional: true
 
-  '@swc/core-linux-x64-musl@1.15.3':
+  '@swc/core-linux-s390x-gnu@1.16.30':
     optional: true
 
-  '@swc/core-win32-arm64-msvc@1.15.3':
+  '@swc/core-linux-x64-gnu@1.16.30':
     optional: true
 
-  '@swc/core-win32-ia32-msvc@1.15.3':
+  '@swc/core-linux-x64-musl@1.16.30':
     optional: true
 
-  '@swc/core-win32-x64-msvc@1.15.3':
+  '@swc/core-win32-arm64-msvc@1.16.30':
     optional: true
 
-  '@swc/core@1.15.3(@swc/helpers@0.5.24)':
+  '@swc/core-win32-ia32-msvc@1.16.30':
+    optional: true
+
+  '@swc/core-win32-x64-msvc@1.16.30':
+    optional: true
+
+  '@swc/core@1.16.30(@swc/helpers@0.5.24)':
     dependencies:
       '@swc/counter': 0.1.3
       '@swc/types': 0.1.28
     optionalDependencies:
-      '@swc/core-darwin-arm64': 1.15.3
-      '@swc/core-darwin-x64': 1.15.3
-      '@swc/core-linux-arm-gnueabihf': 1.15.3
-      '@swc/core-linux-arm64-gnu': 1.15.3
-      '@swc/core-linux-arm64-musl': 1.15.3
-      '@swc/core-linux-x64-gnu': 1.15.3
-      '@swc/core-linux-x64-musl': 1.15.3
-      '@swc/core-win32-arm64-msvc': 1.15.3
-      '@swc/core-win32-ia32-msvc': 1.15.3
-      '@swc/core-win32-x64-msvc': 1.15.3
+      '@swc/core-darwin-arm64': 1.16.30
+      '@swc/core-darwin-x64': 1.16.30
+      '@swc/core-linux-arm-gnueabihf': 1.16.30
+      '@swc/core-linux-arm64-gnu': 1.16.30
+      '@swc/core-linux-arm64-musl': 1.16.30
+      '@swc/core-linux-ppc64-gnu': 1.16.30
+      '@swc/core-linux-s390x-gnu': 1.16.30
+      '@swc/core-linux-x64-gnu': 1.16.30
+      '@swc/core-linux-x64-musl': 1.16.30
+      '@swc/core-win32-arm64-msvc': 1.16.30
+      '@swc/core-win32-ia32-msvc': 1.16.30
+      '@swc/core-win32-x64-msvc': 1.16.30
       '@swc/helpers': 0.5.24
 
   '@swc/counter@0.1.3': {}
@@ -3451,11 +3470,6 @@ snapshots:
       xdg-app-paths: 5.5.1
       zod: 4.1.11
 
-  '@vercel/cli-config@0.4.0':
-    dependencies:
-      xdg-app-paths: 5.1.0
-      zod: 4.6.7
-
   '@vercel/cli-config@0.5.0':
     dependencies:
       xdg-app-paths: 5.1.0
@@ -3471,7 +3485,7 @@ snapshots:
 
   '@vercel/flags-core@1.12.1(next@16.5.1(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(ws@8.23.2)':
     dependencies:
-      '@vercel/functions': 3.11.2(ws@8.23.2)
+      '@vercel/functions': 3.13.0(ws@8.23.2)
       '@vercel/oidc': 5.0.2
       dequal: 2.0.3
       jose: 5.10.0
@@ -3482,9 +3496,9 @@ snapshots:
       - '@aws-sdk/credential-provider-web-identity'
       - ws
 
-  '@vercel/functions@3.11.2(ws@8.23.2)':
+  '@vercel/functions@3.13.0(ws@8.23.2)':
     dependencies:
-      '@vercel/oidc': 4.0.9
+      '@vercel/oidc': 5.1.0
     optionalDependencies:
       ws: 8.23.2
 
@@ -3494,13 +3508,12 @@ snapshots:
       '@vercel/cli-exec': 1.0.1
       jose: 5.10.0
 
-  '@vercel/oidc@4.0.9':
-    dependencies:
-      '@vercel/cli-config': 0.4.0
-      '@vercel/cli-exec': 1.0.1
-      jose: 5.10.0
-
   '@vercel/oidc@5.0.2':
+    dependencies:
+      '@vercel/cli-config': 0.5.0
+      '@vercel/cli-exec': 1.1.0
+
+  '@vercel/oidc@5.1.0':
     dependencies:
       '@vercel/cli-config': 0.5.0
       '@vercel/cli-exec': 1.1.0
@@ -3561,11 +3574,11 @@ snapshots:
       '@whatwg-node/promise-helpers': 2.0.2
       tslib: 2.9.1
 
-  '@workflow/astro@5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)':
+  '@workflow/astro@5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)':
     dependencies:
-      '@workflow/builders': 5.1.11(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
-      '@workflow/rollup': 5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
-      '@workflow/vite': 5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/builders': 5.2.0(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/rollup': 5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/vite': 5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-web-identity'
       - '@opentelemetry/api'
@@ -3574,17 +3587,17 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/builders@5.1.11(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)':
+  '@workflow/builders@5.2.0(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)':
     dependencies:
-      '@swc/core': 1.15.3(@swc/helpers@0.5.24)
-      '@workflow/core': 5.9.2(@opentelemetry/api@1.9.1)(ws@8.23.2)
+      '@swc/core': 1.16.30(@swc/helpers@0.5.24)
+      '@workflow/core': 5.9.3(@opentelemetry/api@1.9.1)(ws@8.23.2)
       '@workflow/errors': 5.2.4
-      '@workflow/swc-plugin': 5.1.0(@swc/core@1.15.3(@swc/helpers@0.5.24))
+      '@workflow/swc-plugin': 5.1.1(@swc/core@1.16.30(@swc/helpers@0.5.24))
       '@workflow/utils': 5.2.1
       acorn: 8.19.0
       builtin-modules: 5.5.0
       chalk: 5.6.2
-      enhanced-resolve: 5.26.1
+      enhanced-resolve: 5.26.2
       esbuild: 0.28.2
       find-up: 7.0.0
       json5: 2.2.3
@@ -3597,19 +3610,19 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/cli@5.4.1(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(typescript@7.0.2)(ws@8.23.2)':
+  '@workflow/cli@5.4.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(typescript@7.0.2)(ws@8.23.2)':
     dependencies:
       '@oclif/core': 4.11.4
       '@oclif/plugin-help': 6.2.37
       '@vercel/cli-auth': 0.0.1
-      '@workflow/builders': 5.1.11(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
-      '@workflow/core': 5.9.2(@opentelemetry/api@1.9.1)(ws@8.23.2)
+      '@workflow/builders': 5.2.0(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/core': 5.9.3(@opentelemetry/api@1.9.1)(ws@8.23.2)
       '@workflow/errors': 5.2.4
       '@workflow/utils': 5.2.1
-      '@workflow/web': 5.6.2(@opentelemetry/api@1.9.1)
+      '@workflow/web': 5.6.3(@opentelemetry/api@1.9.1)
       '@workflow/world': 5.4.4
-      '@workflow/world-local': 5.6.4(@opentelemetry/api@1.9.1)
-      '@workflow/world-vercel': 5.9.2(@opentelemetry/api@1.9.1)
+      '@workflow/world-local': 5.6.5(@opentelemetry/api@1.9.1)
+      '@workflow/world-vercel': 5.9.3(@opentelemetry/api@1.9.1)
       boxen: 8.0.1
       chalk: 5.6.2
       dotenv: 17.4.2
@@ -3629,20 +3642,20 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/core@5.9.2(@opentelemetry/api@1.9.1)(ws@8.23.2)':
+  '@workflow/core@5.9.3(@opentelemetry/api@1.9.1)(ws@8.23.2)':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       '@standard-schema/spec': 1.1.0
       '@types/ms': 2.1.0
-      '@vercel/functions': 3.11.2(ws@8.23.2)
+      '@vercel/functions': 3.13.0(ws@8.23.2)
       '@workflow/errors': 5.2.4
       '@workflow/serde': 5.0.1
       '@workflow/utils': 5.2.1
       '@workflow/world': 5.4.4
-      '@workflow/world-local': 5.6.4(@opentelemetry/api@1.9.1)
-      '@workflow/world-vercel': 5.9.2(@opentelemetry/api@1.9.1)
+      '@workflow/world-local': 5.6.5(@opentelemetry/api@1.9.1)
+      '@workflow/world-vercel': 5.9.3(@opentelemetry/api@1.9.1)
       acorn: 8.19.0
-      devalue: 6.0.3
+      devalue: 6.0.4
       ms: 2.1.3
       quickjs-wasi: 3.7.1
       seedrandom: 3.0.5
@@ -3663,11 +3676,11 @@ snapshots:
       '@workflow/world': 5.4.4
       ms: 2.1.3
 
-  '@workflow/nest@5.2.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)':
+  '@workflow/nest@5.2.3(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)':
     dependencies:
-      '@swc/core': 1.15.3(@swc/helpers@0.5.24)
-      '@workflow/builders': 5.1.11(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
-      '@workflow/swc-plugin': 5.1.0(@swc/core@1.15.3(@swc/helpers@0.5.24))
+      '@swc/core': 1.16.30(@swc/helpers@0.5.24)
+      '@workflow/builders': 5.2.0(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/swc-plugin': 5.1.1(@swc/core@1.16.30(@swc/helpers@0.5.24))
       '@workflow/utils': 5.2.1
       esbuild: 0.28.2
       pathe: 2.0.3
@@ -3679,13 +3692,13 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/next@5.1.11(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(next@16.5.1(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(ws@8.23.2)':
+  '@workflow/next@5.1.12(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(next@16.5.1(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(ws@8.23.2)':
     dependencies:
-      '@swc/core': 1.15.3(@swc/helpers@0.5.24)
-      '@workflow/builders': 5.1.11(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
-      '@workflow/core': 5.9.2(@opentelemetry/api@1.9.1)(ws@8.23.2)
-      '@workflow/swc-plugin': 5.1.0(@swc/core@1.15.3(@swc/helpers@0.5.24))
-      ignore: 7.0.14
+      '@swc/core': 1.16.30(@swc/helpers@0.5.24)
+      '@workflow/builders': 5.2.0(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/core': 5.9.3(@opentelemetry/api@1.9.1)(ws@8.23.2)
+      '@workflow/swc-plugin': 5.1.1(@swc/core@1.16.30(@swc/helpers@0.5.24))
+      ignore: 7.0.17
       semver: 7.8.6
       watchpack: 2.6.4
     optionalDependencies:
@@ -3698,13 +3711,13 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/nitro@5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)':
+  '@workflow/nitro@5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)':
     dependencies:
-      '@workflow/builders': 5.1.11(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
-      '@workflow/core': 5.9.2(@opentelemetry/api@1.9.1)(ws@8.23.2)
-      '@workflow/rollup': 5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
-      '@workflow/vite': 5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
-      '@workflow/web': 5.6.2(@opentelemetry/api@1.9.1)
+      '@workflow/builders': 5.2.0(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/core': 5.9.3(@opentelemetry/api@1.9.1)(ws@8.23.2)
+      '@workflow/rollup': 5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/vite': 5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/web': 5.6.3(@opentelemetry/api@1.9.1)
       pathe: 2.0.3
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-web-identity'
@@ -3714,9 +3727,9 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/nuxt@5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)':
+  '@workflow/nuxt@5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)':
     dependencies:
-      '@workflow/nitro': 5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/nitro': 5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-web-identity'
       - '@opentelemetry/api'
@@ -3725,11 +3738,11 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/rollup@5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)':
+  '@workflow/rollup@5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)':
     dependencies:
-      '@swc/core': 1.15.3(@swc/helpers@0.5.24)
-      '@workflow/builders': 5.1.11(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
-      '@workflow/swc-plugin': 5.1.0(@swc/core@1.15.3(@swc/helpers@0.5.24))
+      '@swc/core': 1.16.30(@swc/helpers@0.5.24)
+      '@workflow/builders': 5.2.0(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/swc-plugin': 5.1.1(@swc/core@1.16.30(@swc/helpers@0.5.24))
       exsolve: 1.2.0
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-web-identity'
@@ -3741,12 +3754,12 @@ snapshots:
 
   '@workflow/serde@5.0.1': {}
 
-  '@workflow/sveltekit@5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)':
+  '@workflow/sveltekit@5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)':
     dependencies:
       '@sveltejs/load-config': 0.2.3
-      '@workflow/builders': 5.1.11(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
-      '@workflow/rollup': 5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
-      '@workflow/vite': 5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/builders': 5.2.0(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/rollup': 5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/vite': 5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
       fs-extra: 11.4.1
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-web-identity'
@@ -3756,9 +3769,9 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/swc-plugin@5.1.0(@swc/core@1.15.3(@swc/helpers@0.5.24))':
+  '@workflow/swc-plugin@5.1.1(@swc/core@1.16.30(@swc/helpers@0.5.24))':
     dependencies:
-      '@swc/core': 1.15.3(@swc/helpers@0.5.24)
+      '@swc/core': 1.16.30(@swc/helpers@0.5.24)
 
   '@workflow/typescript-plugin@5.0.1(typescript@7.0.2)':
     optionalDependencies:
@@ -3768,9 +3781,9 @@ snapshots:
     dependencies:
       ms: 2.1.3
 
-  '@workflow/vite@5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)':
+  '@workflow/vite@5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)':
     dependencies:
-      '@workflow/builders': 5.1.11(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/builders': 5.2.0(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-web-identity'
       - '@opentelemetry/api'
@@ -3779,29 +3792,29 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@workflow/web@5.6.2(@opentelemetry/api@1.9.1)':
+  '@workflow/web@5.6.3(@opentelemetry/api@1.9.1)':
     dependencies:
-      '@workflow/world-local': 5.6.4(@opentelemetry/api@1.9.1)
+      '@workflow/world-local': 5.6.5(@opentelemetry/api@1.9.1)
       jose: 5.10.0
       srvx: 0.12.8
     transitivePeerDependencies:
       - '@opentelemetry/api'
 
-  '@workflow/world-local@5.6.4(@opentelemetry/api@1.9.1)':
+  '@workflow/world-local@5.6.5(@opentelemetry/api@1.9.1)':
     dependencies:
       '@workflow/errors': 5.2.4
       '@workflow/utils': 5.2.1
       '@workflow/world': 5.4.4
       async-sema: 3.1.1
       ulid: 3.0.2
-      undici: 7.30.2
+      undici: 7.30.5
       zod: 4.6.7
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
 
-  '@workflow/world-vercel@5.9.2(@opentelemetry/api@1.9.1)':
+  '@workflow/world-vercel@5.9.3(@opentelemetry/api@1.9.1)':
     dependencies:
-      '@vercel/functions': 3.11.2(ws@8.23.2)
+      '@vercel/functions': 3.13.0(ws@8.23.2)
       '@vercel/oidc': 5.0.2
       '@vercel/queue': 0.11.1(@opentelemetry/api@1.9.1)
       '@workflow/errors': 5.2.4
@@ -3809,7 +3822,7 @@ snapshots:
       '@workflow/world': 5.4.4
       cbor-x: 1.6.9
       ulid: 3.0.2
-      undici: 7.30.2
+      undici: 7.30.5
       ws: 8.23.2
       zod: 4.6.7
     optionalDependencies:
@@ -4003,7 +4016,7 @@ snapshots:
   detect-libc@2.1.2:
     optional: true
 
-  devalue@6.0.3: {}
+  devalue@6.0.4: {}
 
   devlop@1.1.0:
     dependencies:
@@ -4036,7 +4049,7 @@ snapshots:
 
   emoji-regex@8.0.0: {}
 
-  enhanced-resolve@5.26.1:
+  enhanced-resolve@5.26.2:
     dependencies:
       graceful-fs: 4.2.11
       tapable: 2.3.3
@@ -4186,7 +4199,7 @@ snapshots:
 
   iceberg-js@0.8.1: {}
 
-  ignore@7.0.14: {}
+  ignore@7.0.17: {}
 
   indent-string@4.0.0: {}
 
@@ -4939,7 +4952,7 @@ snapshots:
 
   undici-types@8.9.0: {}
 
-  undici@7.30.2: {}
+  undici@7.30.5: {}
 
   unicorn-magic@0.1.0: {}
 
@@ -5013,18 +5026,18 @@ snapshots:
 
   wordwrap@1.0.0: {}
 
-  workflow@5.9.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(next@16.5.1(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@7.0.2)(ws@8.23.2):
+  workflow@5.9.3(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(next@16.5.1(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@7.0.2)(ws@8.23.2):
     dependencies:
-      '@workflow/astro': 5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
-      '@workflow/cli': 5.4.1(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(typescript@7.0.2)(ws@8.23.2)
-      '@workflow/core': 5.9.2(@opentelemetry/api@1.9.1)(ws@8.23.2)
+      '@workflow/astro': 5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/cli': 5.4.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(typescript@7.0.2)(ws@8.23.2)
+      '@workflow/core': 5.9.3(@opentelemetry/api@1.9.1)(ws@8.23.2)
       '@workflow/errors': 5.2.4
-      '@workflow/nest': 5.2.2(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
-      '@workflow/next': 5.1.11(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(next@16.5.1(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(ws@8.23.2)
-      '@workflow/nitro': 5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
-      '@workflow/nuxt': 5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
-      '@workflow/rollup': 5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
-      '@workflow/sveltekit': 5.0.20(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/nest': 5.2.3(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/next': 5.1.12(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(next@16.5.1(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(ws@8.23.2)
+      '@workflow/nitro': 5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/nuxt': 5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/rollup': 5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
+      '@workflow/sveltekit': 5.0.21(@opentelemetry/api@1.9.1)(@swc/helpers@0.5.24)(ws@8.23.2)
       '@workflow/typescript-plugin': 5.0.1(typescript@7.0.2)
       '@workflow/utils': 5.2.1
       ms: 2.1.3
