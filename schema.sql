@@ -81,6 +81,9 @@ drop function if exists public.corp_industry_jobs(uuid[], boolean, timestamptz) 
 drop function if exists public.character_orders(uuid[])                  cascade;
 drop function if exists public.character_orders(uuid[], timestamptz)     cascade;
 drop function if exists public.market_price_snapshot(text, timestamptz)  cascade;
+drop function if exists public.market_price_backfill_copy_slice(integer, integer)  cascade;
+drop function if exists public.market_price_strategy_code(text)  cascade;
+drop function if exists public.market_price_strategy_name(smallint)  cascade;
 drop function if exists public.latest_heartbeats()                       cascade;
 drop view  if exists public.asset                cascade;
 drop table if exists public.asset_over_time      cascade;
@@ -117,6 +120,11 @@ drop table if exists public.market_adjusted_price_over_time cascade;
 drop table if exists public.hull_price            cascade;
 drop table if exists public.ship_appraisal        cascade;
 drop view  if exists public.market_price               cascade;
+drop table if exists public.market_price_backfill_slice cascade;
+drop table if exists public.market_price_backfill       cascade;
+drop table if exists public.market_price_current       cascade;
+drop table if exists public.market_price_version       cascade;
+drop table if exists public.market_price_market        cascade;
 drop table if exists public.market_price_over_time     cascade;
 drop table if exists public.market_order_book         cascade;
 drop table if exists public.corporation          cascade;
@@ -6047,6 +6055,211 @@ create policy "Everyone reads market prices" on public.market_price_over_time
 grant select on public.market_price_over_time to anon, authenticated;
 grant select on public.market_price                to anon, authenticated;
 grant all    on public.market_price_over_time to service_role;
+
+-- ── The slim market price tables (migration 20261213173030) ──────────────────
+-- The replacement for market_price_over_time, at about 110 bytes for each
+-- version against 183 (docs/market-prices/compression.md). NOTHING READS THEM
+-- YET: `pnpm run market-price-backfill` copies the history in, one slice for
+-- each call, and a later migration builds the primary key of
+-- market_price_version, fills market_price_current and moves the readers.
+--
+--   market_price_market   a market's 2-byte id, its name, and when a run last
+--                         confirmed its prices (in place of the hourly
+--                         valid_until touch)
+--   market_price_version  the history, append-only
+--   market_price_current  the open row of each (market, type)
+--
+-- valid_until and is_current are not in the row: a closed row repeats the next
+-- valid_from, and the open row is in market_price_current.
+
+-- ── Strategy codes ──────────────────────────────────────────────────────────
+-- 0 is not a strategy of the feed: it marks the row that ends a type the feed
+-- stopped pricing (both prices null), since no next version closes it.
+create or replace function public.market_price_strategy_code(p_name text)
+returns smallint
+language sql
+immutable
+as $$
+  select case p_name
+           when 'orders' then 1
+           when 'orders_universe' then 2
+           when 'ccp' then 3
+         end::smallint
+$$;
+
+create or replace function public.market_price_strategy_name(p_code smallint)
+returns text
+language sql
+immutable
+as $$
+  select case p_code
+           when 1 then 'orders'
+           when 2 then 'orders_universe'
+           when 3 then 'ccp'
+         end
+$$;
+
+grant execute on function public.market_price_strategy_code(text) to anon, authenticated, service_role;
+grant execute on function public.market_price_strategy_name(smallint) to anon, authenticated, service_role;
+
+-- ── Tables ──────────────────────────────────────────────────────────────────
+create table public.market_price_market (
+  id smallint primary key,
+  -- The appraisal service's own market id ('jita', 'C-J6MT', …).
+  name text not null unique,
+  -- When a run last saw this market's whole feed. Null until the switch.
+  confirmed_at timestamptz
+);
+
+insert into public.market_price_market (id, name) values (1, 'jita'), (2, 'C-J6MT');
+
+-- Fixed-width columns first, widest first, so no padding opens between them:
+-- 8 + 4 + 2 + 2 = 16 bytes, then the two short numerics.
+--
+-- NO INDEX YET, on purpose. The copy appends rows in the old heap's order,
+-- and an index on (market_id, type_id, valid_from) would take them at random
+-- leaf pages, each dirtied and logged many times. The switch migration builds
+-- the primary key one time, sorted, after the last row is in.
+create table public.market_price_version (
+  valid_from timestamptz not null default now(),
+  type_id integer not null,
+  market_id smallint not null,
+  strategy smallint,
+  buy_max numeric,
+  sell_min numeric
+) with (
+  -- Append-only, so only the insert trigger ever fires. The default (20% of
+  -- the table) never reached market_price_over_time, which left its
+  -- visibility map stale and its index-only scans going to the heap.
+  autovacuum_vacuum_insert_scale_factor = 0,
+  autovacuum_vacuum_insert_threshold = 250000
+);
+
+create table public.market_price_current (
+  valid_from timestamptz not null,
+  type_id integer not null,
+  market_id smallint not null references public.market_price_market (id),
+  strategy smallint,
+  buy_max numeric,
+  sell_min numeric,
+  primary key (market_id, type_id)
+);
+
+-- The state of the copy. No unique index exists to lean on while it runs, so
+-- these rows, written in the same transaction as a slice's rows, are what
+-- makes a second run of a slice a no-op.
+--
+-- One row fixes the plan at the first call: `cutoff` (only versions that
+-- began before it are copied; the switch migration copies the rest under a
+-- lock) and `slices` (how many parts the history is cut into).
+create table public.market_price_backfill (
+  id boolean primary key default true check (id),
+  cutoff timestamptz not null,
+  slices integer not null check (slices between 1 and 256)
+);
+
+create table public.market_price_backfill_slice (
+  slice integer primary key,
+  versions integer not null,
+  copied_at timestamptz not null default now()
+);
+
+-- Public third-party market data, world-readable like the table they replace.
+alter table public.market_price_market  enable row level security;
+alter table public.market_price_version enable row level security;
+alter table public.market_price_current enable row level security;
+alter table public.market_price_backfill enable row level security;
+alter table public.market_price_backfill_slice enable row level security;
+
+create policy "Everyone reads markets" on public.market_price_market
+  for select to anon, authenticated using (true);
+create policy "Everyone reads market price versions" on public.market_price_version
+  for select to anon, authenticated using (true);
+create policy "Everyone reads current market prices" on public.market_price_current
+  for select to anon, authenticated using (true);
+
+grant select on public.market_price_market  to anon, authenticated;
+grant select on public.market_price_version to anon, authenticated;
+grant select on public.market_price_current to anon, authenticated;
+grant all on public.market_price_market       to service_role;
+grant all on public.market_price_version      to service_role;
+grant all on public.market_price_current      to service_role;
+grant all on public.market_price_backfill       to service_role;
+grant all on public.market_price_backfill_slice to service_role;
+
+-- ── The copy, one slice for each call ───────────────────────────────────────
+-- A slice is the versions whose type_id leaves the remainder p_slice when
+-- divided by the number of slices. Each call is ONE sequential pass over
+-- market_price_over_time (measured 2026-12-13: 6.7 s for its 1.1 GB) and one
+-- append to market_price_version.
+--
+-- Why not one day for each call through the BRIN index on valid_from: the
+-- hourly touch moves long-lived open rows into new pages, so recent block
+-- ranges hold rows that began months ago, and the index answers "every range"
+-- for an old day. A day would cost most of a pass anyway, 120 times.
+--
+-- Only versions that began before the cutoff are copied, so every slice reads
+-- the same set while the hourly job goes on. The cutoff is the start of the
+-- hour before the first call: no write that began that long ago is still
+-- open, so no slice can miss a row that a later one would have seen.
+--
+-- Answers { slice, slices, cutoff, copied, versions }: copied is false when
+-- the slice was there already.
+create or replace function public.market_price_backfill_copy_slice(p_slice integer, p_slices integer default 16)
+returns json
+language plpgsql
+set search_path to 'public'
+as $$
+declare
+  v_plan public.market_price_backfill;
+  v_versions integer;
+begin
+  -- One copy at a time: two runs of a slice wait for each other here, so the
+  -- second sees the first one's row.
+  perform pg_advisory_xact_lock(hashtext('market_price_backfill'));
+
+  insert into public.market_price_backfill (cutoff, slices)
+  values (date_trunc('hour', now()) - interval '1 hour', p_slices)
+  on conflict (id) do nothing;
+  select * into v_plan from public.market_price_backfill;
+
+  if p_slice < 0 or p_slice >= v_plan.slices then
+    raise exception 'slice % is not one of the % slices of this copy', p_slice, v_plan.slices using errcode = '22023';
+  end if;
+
+  select versions into v_versions from public.market_price_backfill_slice where slice = p_slice;
+  if found then
+    return json_build_object('slice', p_slice, 'slices', v_plan.slices, 'cutoff', v_plan.cutoff,
+                             'copied', false, 'versions', v_versions);
+  end if;
+
+  -- A market that is not in the table yet gets the next id. Only the first
+  -- slice looks, and through the open rows alone (one small partial index):
+  -- every market the job tracks has open rows.
+  if not exists (select 1 from public.market_price_backfill_slice) then
+    insert into public.market_price_market (id, name)
+    select (select coalesce(max(id), 0) from public.market_price_market) + row_number() over (order by d.market),
+           d.market
+      from (select distinct o.market from public.market_price_over_time o where o.is_current) d
+     where not exists (select 1 from public.market_price_market m where m.name = d.market);
+  end if;
+
+  insert into public.market_price_version (valid_from, type_id, market_id, strategy, buy_max, sell_min)
+  select o.valid_from, o.type_id::integer, m.id, public.market_price_strategy_code(o.strategy), o.buy_max, o.sell_min
+    from public.market_price_over_time o
+    join public.market_price_market m on m.name = o.market
+   where o.type_id % v_plan.slices = p_slice
+     and o.valid_from < v_plan.cutoff;
+  get diagnostics v_versions = row_count;
+
+  insert into public.market_price_backfill_slice (slice, versions) values (p_slice, v_versions);
+  return json_build_object('slice', p_slice, 'slices', v_plan.slices, 'cutoff', v_plan.cutoff,
+                           'copied', true, 'versions', v_versions);
+end;
+$$;
+
+revoke execute on function public.market_price_backfill_copy_slice(integer, integer) from public, anon, authenticated;
+grant execute on function public.market_price_backfill_copy_slice(integer, integer) to service_role;
 
 -- ── market_order_book ─────────────────────────────────────────────────────
 -- The sell orders for reaction gas at Jita 4-4, from public ESI

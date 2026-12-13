@@ -313,9 +313,9 @@ of closed rows past some age is additive — no schema change, no effect on the
 current snapshot, and the tail of history is the cheap part to lose.
 
 The rate did turn out uncomfortable (about 0.57 GB each month, measured
-2026-12-13). [compression.md](compression.md) is the plan: stop the hourly
-touch, then keep hourly detail for a hot window and one row for each type and
-day after it.
+2026-12-13). [compression.md](compression.md) is the plan: the same history in
+a slim, append-only table at about 110 bytes for each version, with no hourly
+touch. Step 1 (the tables and the copy) is built.
 
 ## Pieces
 
