@@ -25,20 +25,14 @@ const COLUMNS = 'type_id, buy_max, sell_min, strategy, valid_from, valid_until'
 
 const MARKETS = new Set<string>(TRACKED_MARKETS)
 
-// Live reads the market_price view, answered by the (market, type_id) partial
-// unique index. A past moment needs the time-travel predicate over the whole
-// history — the same one market_price_snapshot() uses for its historical branch.
-const readPrices = (market: string, typeIds: number[], asOf: string | null) => {
+// Live reads the market_price view, answered by the primary key of
+// market_price_current. A past moment is market_price_history(): for each
+// type, the version in effect then, two index probes.
+const readPrices = async (market: string, typeIds: number[], asOf: string | null) => {
   const ids = [...new Set(typeIds)]
   return asOf === null
     ? sdeSupabase().from('market_price').select(COLUMNS).eq('market', market).in('type_id', ids)
-    : sdeSupabase()
-        .from('market_price_over_time')
-        .select(COLUMNS)
-        .eq('market', market)
-        .in('type_id', ids)
-        .lte('valid_from', asOf)
-        .or(`is_current.eq.true,valid_until.gte."${asOf}"`)
+    : sdeSupabase().rpc('market_price_history', { market_id: market, type_ids: ids, as_of: asOf })
 }
 
 const handler = async (

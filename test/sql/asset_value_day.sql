@@ -62,6 +62,7 @@ create table public.market_price_over_time (
   buy_max numeric,
   sell_min numeric,
   market text not null,
+  strategy text,
   is_current boolean not null default true
 );
 
@@ -269,6 +270,22 @@ create table public.user_settings (
 \i supabase/migrations/20261127091204_asset_value_day_owner_scope.sql
 \i supabase/migrations/20261130071545_asset_value_price_guard.sql
 \i supabase/migrations/20261130080258_asset_value_jobs.sql
+
+-- The slim tables (migration 20261213173030) take the place of
+-- market_price_over_time: the migration copies the stand-in's rows and moves
+-- the functions. The rows that this test inserts after it go on into the
+-- stand-in, for their readable shape, and this trigger writes each one to
+-- market_price_version, where the functions read.
+\i supabase/migrations/20261213173030_market_price_slim.sql
+create function pg_temp.market_price_mirror() returns trigger language plpgsql as $$
+begin
+  insert into public.market_price_version (valid_from, type_id, market_id, buy_max, sell_min)
+  values (new.valid_from, new.type_id,
+          (select id from public.market_price_market where name = new.market), new.buy_max, new.sell_min);
+  return new;
+end $$;
+create trigger market_price_mirror after insert on public.market_price_over_time
+  for each row execute function pg_temp.market_price_mirror();
 
 insert into public.registration values
   ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000aa', 98000001, 9001001),

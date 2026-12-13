@@ -66,8 +66,6 @@
     "anon-sweep": "node src/jobs/anonSweep.js",
     "industry-systems": "node src/jobs/industrySystems.js",
     "market-prices": "node src/jobs/marketPrices.js",
-    "market-price-export": "node src/jobs/marketPriceExport.js",
-    "market-price-load": "node src/jobs/marketPriceLoad.js",
     "market-adjusted-prices": "node src/jobs/marketAdjustedPrices.js",
     "market-depth": "node src/jobs/marketDepth.js",
     "public-contracts": "node src/jobs/publicContracts.js",
