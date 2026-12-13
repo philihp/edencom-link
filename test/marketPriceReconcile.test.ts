@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { normalizePrices, partitionPrices, signature } from '../src/jobs/marketPriceReconcile.js'
+import { STRATEGIES, goneIds, normalizePrices, partitionPrices, signature } from '../src/jobs/marketPriceReconcile.js'
 
 // A stored row as the reconcile classifies it, and the open row shape
 // fetchCurrentRows selects. The job module is plain JS like its siblings, so
@@ -163,4 +163,32 @@ test('every row is classified into exactly one bucket', () => {
 test('the reconcile tolerates a market with no history yet', () => {
   const { touchIds, closeIds, inserts } = partition('jita', undefined, undefined)
   assert.deepEqual({ touchIds, closeIds, inserts }, { touchIds: [], closeIds: [], inserts: [] })
+})
+
+test('a strategy with no code in the table is stored as no strategy', () => {
+  const [known] = normalizePrices([entry(34, { buy: 5, sell: 6, strategy: 'orders_universe' })])
+  const [unknown] = normalizePrices([entry(35, { buy: 5, sell: 6, strategy: 'something_new' })])
+  assert.equal(known.strategy, 'orders_universe')
+  assert.equal(unknown.strategy, null)
+  assert.deepEqual([...STRATEGIES], ['orders', 'orders_universe', 'ccp'])
+})
+
+test('goneIds are the closed types that got no new version', () => {
+  const current = [
+    { type_id: 34, buy_max: 5, sell_min: 6, strategy: 'orders' },
+    { type_id: 35, buy_max: 1, sell_min: 2, strategy: 'orders' },
+    { type_id: 36, buy_max: 1, sell_min: 2, strategy: 'ccp' },
+  ]
+  // 34 moved, 35 stands, 36 left the feed, 37 is new.
+  const fetched = [
+    { type_id: 34, buy_max: 5.5, sell_min: 6, strategy: 'orders' },
+    { type_id: 35, buy_max: 1, sell_min: 2, strategy: 'orders' },
+    { type_id: 37, buy_max: 3, sell_min: 4, strategy: 'orders' },
+  ]
+  const changes = partitionPrices('jita', current, fetched)
+  assert.deepEqual(goneIds(changes), [36])
+  assert.deepEqual(
+    changes.inserts.map((row: { type_id: number }) => row.type_id),
+    [34, 37]
+  )
 })

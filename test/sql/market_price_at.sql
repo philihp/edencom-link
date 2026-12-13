@@ -20,6 +20,7 @@ create table public.market_price_over_time (
   buy_max numeric,
   sell_min numeric,
   market text not null,
+  strategy text,
   is_current boolean not null default true
 );
 
@@ -34,6 +35,13 @@ insert into public.market_price_over_time (type_id, market, valid_from, valid_un
   (35, 'jita', '2026-09-05T00:00:00Z', '2026-10-01T00:00:00Z', null, 12.5, true);
 
 \i supabase/migrations/20261005084011_market_price_at_type_history_idx.sql
+
+-- The slim tables (migration 20261213173030): the rows above are copied into
+-- market_price_version and market_price_at() reads them there. The same
+-- probes must get the same answers. Its two asset value functions read tables
+-- that this test does not make, so their bodies are not checked here.
+set local check_function_bodies = off;
+\i supabase/migrations/20261213173030_market_price_slim.sql
 
 do $$
 declare

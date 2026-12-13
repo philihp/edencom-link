@@ -312,6 +312,13 @@ Retention is **keep everything**. If the rate turns out uncomfortable, a sweep
 of closed rows past some age is additive — no schema change, no effect on the
 current snapshot, and the tail of history is the cheap part to lose.
 
+The rate did turn out uncomfortable (about 0.57 GB each month, measured
+2026-12-13). [compression.md](compression.md) is the plan: the same history in
+a slim, append-only table at about 110 bytes for each version, with no hourly
+touch. It is built (migration `20261213173030`): the sections above describe
+`market_price_over_time`, which is retired, and stay as the record of how its
+layout was measured.
+
 ## Pieces
 
 |                                                                       |                                                                                                                                                                                               |

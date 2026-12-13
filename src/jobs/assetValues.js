@@ -83,18 +83,16 @@ export const recordAssetValue = async (tag, owner) => {
 }
 
 // The first day with a Jita price on record: Tritanium's first capture, which
-// every capture carries, read through the per-type index.
+// every capture carries. market_price_at() answers a moment before the record
+// with the earliest version, so a probe far in the past reads exactly that.
 const priceRecordStart = async () => {
-  const { data, error } = await sudoSupabase
-    .from('market_price_over_time')
-    .select('valid_from')
-    .eq('market', 'jita')
-    .eq('type_id', 34)
-    .order('valid_from', { ascending: true })
-    .limit(1)
-    .maybeSingle()
+  const { data, error } = await sudoSupabase.rpc('market_price_at', {
+    market_id: 'jita',
+    probes: [{ type_id: 34, as_of: '2000-01-01T00:00:00Z' }],
+  })
   if (error) throw error
-  return data ? utcDay(data.valid_from) : null
+  const first = data?.[0]
+  return first ? utcDay(first.since) : null
 }
 
 // An owner's first asset version, or null when it holds nothing on record.

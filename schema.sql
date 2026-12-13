@@ -81,6 +81,12 @@ drop function if exists public.corp_industry_jobs(uuid[], boolean, timestamptz) 
 drop function if exists public.character_orders(uuid[])                  cascade;
 drop function if exists public.character_orders(uuid[], timestamptz)     cascade;
 drop function if exists public.market_price_snapshot(text, timestamptz)  cascade;
+drop function if exists public.market_price_at(text, jsonb)  cascade;
+drop function if exists public.market_price_history(text, integer[], timestamptz)  cascade;
+drop function if exists public.market_price_versions_at(smallint, integer[], timestamptz)  cascade;
+drop function if exists public.market_price_apply(text, jsonb, integer[], timestamptz)  cascade;
+drop function if exists public.market_price_strategy_code(text)  cascade;
+drop function if exists public.market_price_strategy_name(smallint)  cascade;
 drop function if exists public.latest_heartbeats()                       cascade;
 drop view  if exists public.asset                cascade;
 drop table if exists public.asset_over_time      cascade;
@@ -117,6 +123,9 @@ drop table if exists public.market_adjusted_price_over_time cascade;
 drop table if exists public.hull_price            cascade;
 drop table if exists public.ship_appraisal        cascade;
 drop view  if exists public.market_price               cascade;
+drop table if exists public.market_price_current       cascade;
+drop table if exists public.market_price_version       cascade;
+drop table if exists public.market_price_market        cascade;
 drop table if exists public.market_price_over_time     cascade;
 drop table if exists public.market_order_book         cascade;
 drop table if exists public.corporation          cascade;
@@ -6031,22 +6040,421 @@ create index market_price_over_time_type_history_cover_idx
   on public.market_price_over_time (market, type_id, valid_from)
   include (buy_max, sell_min);
 
--- Current-snapshot view, matching the *_over_time / like-named-view pairing
--- every other SCD-2 table here uses.
-create view public.market_price as
-  select type_id, valid_from, valid_until, buy_max, sell_min, market, strategy
-  from public.market_price_over_time
-  where is_current;
-
--- Third-party public market data, no player data in it, identical for every
--- caller — so it is world-readable like the sde_* mirror and sheet_csv rather
--- than RLS-scoped to auth.uid(). Writes stay service-role (the cron).
+-- RETIRED (migration 20261213173030): nothing reads or writes this table any
+-- more. Its history was copied into market_price_version, and the table stays
+-- only until the owner says it can go. The service role can read it and
+-- cannot write it, so a job of an old deployment fails and writes nothing.
 alter table public.market_price_over_time enable row level security;
 create policy "Everyone reads market prices" on public.market_price_over_time
   for select to anon, authenticated using (true);
-grant select on public.market_price_over_time to anon, authenticated;
-grant select on public.market_price                to anon, authenticated;
-grant all    on public.market_price_over_time to service_role;
+grant select on public.market_price_over_time to anon, authenticated, service_role;
+
+-- ── The slim market price tables (migration 20261213173030) ──────────────────
+-- The hourly best bid / best ask of each (market, type) from appraise.gnf.lt,
+-- at about 110 bytes for each version against the 183 of
+-- market_price_over_time (docs/market-prices/compression.md).
+--
+--   market_price_market   a market's 2-byte id, its name, and when a run last
+--                         confirmed its prices (in place of an hourly
+--                         valid_until write to each open row)
+--   market_price_version  the history, append-only: one row each time a best
+--                         bid, a best ask or the strategy of a type moved
+--   market_price_current  the open row of each (market, type), ~43,000 rows
+--
+-- valid_until and is_current are not in the row: a closed row repeats the next
+-- valid_from, and the open row is in market_price_current. market is a
+-- smallint and type_id an integer, so the two ids share 8 bytes in the heap
+-- and in the index key; strategy is a 2-byte code.
+
+-- ── Strategy codes ──────────────────────────────────────────────────────────
+-- 0 is not a strategy of the feed: it marks the row that ends a type the feed
+-- stopped pricing (both prices null), since no next version closes it. A name
+-- that is not in this list has no code (null): add it here before the feed
+-- uses it, or the job stores the type with no strategy.
+create or replace function public.market_price_strategy_code(p_name text)
+returns smallint
+language sql
+immutable
+as $$
+  select case p_name
+           when 'orders' then 1
+           when 'orders_universe' then 2
+           when 'ccp' then 3
+         end::smallint
+$$;
+
+create or replace function public.market_price_strategy_name(p_code smallint)
+returns text
+language sql
+immutable
+as $$
+  select case p_code
+           when 1 then 'orders'
+           when 2 then 'orders_universe'
+           when 3 then 'ccp'
+         end
+$$;
+
+grant execute on function public.market_price_strategy_code(text) to anon, authenticated, service_role;
+grant execute on function public.market_price_strategy_name(smallint) to anon, authenticated, service_role;
+
+-- ── Tables ──────────────────────────────────────────────────────────────────
+create table public.market_price_market (
+  id smallint primary key,
+  -- The appraisal service's own market id ('jita', 'C-J6MT', …).
+  name text not null unique,
+  -- When a run last saw this market's whole feed: the "Updated" stamp of each
+  -- open price, in place of an hourly write to each open row.
+  confirmed_at timestamptz
+);
+
+insert into public.market_price_market (id, name) values (1, 'jita'), (2, 'C-J6MT');
+
+-- Fixed-width columns first, widest first, so no padding opens between them:
+-- 8 + 4 + 2 + 2 = 16 bytes, then the two short numerics.
+--
+-- Append-only. The primary key carries the prices, so market_price_at()
+-- answers from the index alone.
+create table public.market_price_version (
+  valid_from timestamptz not null default now(),
+  type_id integer not null,
+  market_id smallint not null,
+  strategy smallint,
+  buy_max numeric,
+  sell_min numeric,
+  constraint market_price_version_pkey
+    primary key (market_id, type_id, valid_from) include (strategy, buy_max, sell_min)
+) with (
+  -- Append-only, so only the insert trigger ever fires. The default (20% of
+  -- the table) never reached market_price_over_time, which left its
+  -- visibility map stale and its index-only scans going to the heap.
+  autovacuum_vacuum_insert_scale_factor = 0,
+  autovacuum_vacuum_insert_threshold = 250000
+);
+
+create table public.market_price_current (
+  valid_from timestamptz not null,
+  type_id integer not null,
+  market_id smallint not null references public.market_price_market (id),
+  strategy smallint,
+  buy_max numeric,
+  sell_min numeric,
+  primary key (market_id, type_id)
+);
+
+-- Public third-party market data, no player data in it, the same for every
+-- caller: world-readable like the sde_* mirror. Writes stay service-role.
+alter table public.market_price_market  enable row level security;
+alter table public.market_price_version enable row level security;
+alter table public.market_price_current enable row level security;
+
+create policy "Everyone reads markets" on public.market_price_market
+  for select to anon, authenticated using (true);
+create policy "Everyone reads market price versions" on public.market_price_version
+  for select to anon, authenticated using (true);
+create policy "Everyone reads current market prices" on public.market_price_current
+  for select to anon, authenticated using (true);
+
+grant select on public.market_price_market  to anon, authenticated;
+grant select on public.market_price_version to anon, authenticated;
+grant select on public.market_price_current to anon, authenticated;
+grant all on public.market_price_market  to service_role;
+grant all on public.market_price_version to service_role;
+grant all on public.market_price_current to service_role;
+
+-- ── The current prices, in the columns the view always had ─────────────────
+-- valid_until is when a run last confirmed the market (it was a stamp on each
+-- row). type_id is the table's own integer column, with no cast, so a filter
+-- on it goes to the primary key.
+create view public.market_price as
+  select c.type_id, c.valid_from, m.confirmed_at as valid_until, c.buy_max, c.sell_min,
+         m.name as market, public.market_price_strategy_name(c.strategy) as strategy
+    from public.market_price_current c
+    join public.market_price_market m on m.id = c.market_id;
+
+grant select on public.market_price to anon, authenticated;
+
+-- ── The version of each type in effect at a moment ─────────────────────────
+-- For each type of the list: its latest version that began at or before
+-- p_as_of, with the old table's columns. valid_until is where the next
+-- version begins, or the market's confirmed_at for the open one. A type that
+-- the feed had stopped pricing by then (its latest version is the end mark,
+-- strategy 0) gives no row. Two index probes for each type.
+create or replace function public.market_price_versions_at(p_market_id smallint, p_type_ids integer[], p_as_of timestamptz)
+returns table (type_id integer, valid_from timestamptz, valid_until timestamptz, buy_max numeric, sell_min numeric, strategy text)
+language sql
+stable
+as $$
+  select t.type_id, v.valid_from,
+         coalesce(n.valid_from, (select m.confirmed_at from public.market_price_market m where m.id = p_market_id)),
+         v.buy_max, v.sell_min, public.market_price_strategy_name(v.strategy)
+    from unnest(p_type_ids) as t(type_id)
+    cross join lateral (
+      select x.valid_from, x.buy_max, x.sell_min, x.strategy
+        from public.market_price_version x
+       where x.market_id = p_market_id and x.type_id = t.type_id and x.valid_from <= p_as_of
+       order by x.valid_from desc
+       limit 1
+    ) v
+    left join lateral (
+      select x.valid_from
+        from public.market_price_version x
+       where x.market_id = p_market_id and x.type_id = t.type_id and x.valid_from > v.valid_from
+       order by x.valid_from
+       limit 1
+    ) n on true
+   where v.strategy is distinct from 0
+$$;
+
+grant execute on function public.market_price_versions_at(smallint, integer[], timestamptz) to anon, authenticated, service_role;
+
+-- The same for the Sheets price_data route with `at=`: some types of one
+-- market at a past moment, as one json array.
+create or replace function public.market_price_history(market_id text, type_ids integer[], as_of timestamptz)
+returns json
+language sql
+stable
+as $$
+  select coalesce(
+    json_agg(
+      json_build_object(
+        'type_id',     p.type_id,
+        'buy_max',     p.buy_max,
+        'sell_min',    p.sell_min,
+        'strategy',    p.strategy,
+        'valid_from',  p.valid_from,
+        'valid_until', p.valid_until
+      )
+      order by p.type_id
+    ),
+    '[]'::json
+  )
+  from public.market_price_market m
+  cross join lateral public.market_price_versions_at(m.id, type_ids, as_of) p
+  where m.name = market_price_history.market_id
+$$;
+
+grant execute on function public.market_price_history(text, integer[], timestamptz) to anon, authenticated, service_role;
+
+-- market_price_snapshot: one market's prices as of a moment, as one json array
+-- (PostgREST's max_rows cap never cuts a json value).
+--
+-- as_of null means live, and the two cases are separate branches on purpose.
+-- Live is the market's rows of market_price_current, about 20,000, read
+-- through its primary key. A past moment is market_price_versions_at() for
+-- each type the market ever priced; the list of types comes from a skip scan
+-- of the primary key (one probe for each type), never a pass over the
+-- history.
+--
+-- SECURITY INVOKER, like every other function here; safe because the tables
+-- are world-readable by design.
+create or replace function public.market_price_snapshot(market_id text, as_of timestamptz default null)
+returns json
+language plpgsql
+stable
+as $$
+declare
+  result json;
+  v_market smallint;
+  v_confirmed timestamptz;
+begin
+  select m.id, m.confirmed_at into v_market, v_confirmed
+    from public.market_price_market m
+   where m.name = market_price_snapshot.market_id;
+
+  if as_of is null then
+    select coalesce(
+      json_agg(
+        json_build_object(
+          'type_id',  c.type_id,
+          'buy_max',  c.buy_max,
+          'sell_min', c.sell_min,
+          'strategy', public.market_price_strategy_name(c.strategy),
+          -- When this price took effect (how long it has stood unchanged) and
+          -- when a run last confirmed it still stands.
+          'since',    c.valid_from,
+          'updated',  v_confirmed
+        )
+        order by c.type_id
+      ),
+      '[]'::json
+    )
+    into result
+    from public.market_price_current c
+    where c.market_id = v_market;
+  else
+    with recursive types as (
+      (select v.type_id from public.market_price_version v
+        where v.market_id = v_market order by v.type_id limit 1)
+      union all
+      select (select v.type_id from public.market_price_version v
+               where v.market_id = v_market and v.type_id > t.type_id order by v.type_id limit 1)
+        from types t
+       where t.type_id is not null
+    )
+    select coalesce(
+      json_agg(
+        json_build_object(
+          'type_id',  p.type_id,
+          'buy_max',  p.buy_max,
+          'sell_min', p.sell_min,
+          'strategy', p.strategy,
+          'since',    p.valid_from,
+          'updated',  p.valid_until
+        )
+        order by p.type_id
+      ),
+      '[]'::json
+    )
+    into result
+    from public.market_price_versions_at(
+      v_market,
+      array(select t.type_id from types t where t.type_id is not null),
+      market_price_snapshot.as_of
+    ) p;
+  end if;
+  return result;
+end;
+$$;
+
+grant execute on function public.market_price_snapshot(text, timestamptz) to anon, authenticated, service_role;
+
+-- market_price_at: one market's price for many (type, moment) pairs at once —
+-- what /industry needs to price each job's material bill and product at the
+-- moment the job was installed ("lift", docs/design-system/Industry.dc.html).
+--
+-- Each probe resolves to the version in effect at its moment: the row with the
+-- latest valid_from at or before it. A moment before the capture began — the
+-- market-prices job started 2026-08 and a job can be older — falls back to the
+-- EARLIEST version instead, reported with exact = false so the caller can say
+-- so rather than present a guess as a reading. An end mark (strategy 0, the
+-- feed stopped pricing the type) is never an answer: the probe gets the last
+-- real price before it, as it always did.
+--
+-- One index-only probe for each pair over the primary key of
+-- market_price_version, which carries the prices; the LIMIT over the UNION
+-- ALL stops after the first branch answers, so the fallback is read only when
+-- nothing came before. An earlier shape, one sequential pass, ran past the
+-- authenticated role's 8s statement_timeout on its first day.
+--
+-- Returns json rather than setof so PostgREST's max_rows cap (1000) never
+-- truncates an answer. SECURITY INVOKER; safe because the tables are
+-- world-readable by design.
+create or replace function public.market_price_at(market_id text, probes jsonb)
+returns json
+language sql
+stable
+as $$
+  select coalesce(
+    json_agg(
+      json_build_object(
+        'type_id',  q.type_id,
+        'as_of',    q.as_of,
+        'buy_max',  p.buy_max,
+        'sell_min', p.sell_min,
+        'since',    p.valid_from,
+        'exact',    (p.valid_from <= q.as_of)
+      )
+      order by q.type_id, q.as_of
+    ),
+    '[]'::json
+  )
+  from (
+    select distinct type_id, as_of
+    from jsonb_to_recordset(probes) as x(type_id bigint, as_of timestamptz)
+  ) q
+  cross join (
+    select m.id from public.market_price_market m where m.name = market_price_at.market_id
+  ) k
+  cross join lateral (
+    (
+      select v.buy_max, v.sell_min, v.valid_from
+      from public.market_price_version v
+      where v.market_id = k.id and v.type_id = q.type_id and v.valid_from <= q.as_of
+        and v.strategy is distinct from 0
+      order by v.valid_from desc
+      limit 1
+    )
+    union all
+    (
+      select v.buy_max, v.sell_min, v.valid_from
+      from public.market_price_version v
+      where v.market_id = k.id and v.type_id = q.type_id and v.valid_from > q.as_of
+        and v.strategy is distinct from 0
+      order by v.valid_from asc
+      limit 1
+    )
+    limit 1
+  ) p;
+$$;
+
+grant execute on function public.market_price_at(text, jsonb) to anon, authenticated, service_role;
+
+-- ── The hourly write ────────────────────────────────────────────────────────
+-- One call for each market and run, one transaction: a version for each type
+-- whose price or strategy moved (p_opened: [{ type_id, buy_max, sell_min,
+-- strategy }]), the same rows as the market's open rows, an end mark for each
+-- type the feed stopped pricing (p_gone), and the market's confirmed_at. A
+-- type whose price did not move gets no write at all. The job
+-- (src/jobs/marketPrices.js) works out the two lists; a new market gets the
+-- next id here.
+create or replace function public.market_price_apply(
+  p_market text,
+  p_opened jsonb,
+  p_gone   integer[],
+  p_now    timestamptz default now()
+)
+returns json
+language plpgsql
+set search_path to 'public'
+as $$
+declare
+  v_market smallint;
+  v_opened integer;
+  v_gone   integer;
+begin
+  -- One writer at a time, so two runs cannot give a new market the same id or
+  -- write one type twice.
+  perform pg_advisory_xact_lock(hashtext('market_price_apply'));
+
+  select m.id into v_market from public.market_price_market m where m.name = p_market;
+  if v_market is null then
+    insert into public.market_price_market (id, name)
+    select coalesce(max(m.id), 0) + 1, p_market from public.market_price_market m
+    returning id into v_market;
+  end if;
+
+  with opened as (
+    select x.type_id, public.market_price_strategy_code(x.strategy) as strategy, x.buy_max, x.sell_min
+      from jsonb_to_recordset(coalesce(p_opened, '[]'::jsonb))
+           as x(type_id integer, buy_max numeric, sell_min numeric, strategy text)
+  ), versions as (
+    insert into public.market_price_version (valid_from, type_id, market_id, strategy, buy_max, sell_min)
+    select p_now, o.type_id, v_market, o.strategy, o.buy_max, o.sell_min from opened o
+  )
+  insert into public.market_price_current (valid_from, type_id, market_id, strategy, buy_max, sell_min)
+  select p_now, o.type_id, v_market, o.strategy, o.buy_max, o.sell_min from opened o
+  on conflict (market_id, type_id) do update
+    set valid_from = excluded.valid_from, strategy = excluded.strategy,
+        buy_max = excluded.buy_max, sell_min = excluded.sell_min;
+  get diagnostics v_opened = row_count;
+
+  with gone as (
+    delete from public.market_price_current c
+     where c.market_id = v_market and c.type_id = any (coalesce(p_gone, '{}'::integer[]))
+    returning c.type_id
+  )
+  insert into public.market_price_version (valid_from, type_id, market_id, strategy)
+  select p_now, g.type_id, v_market, 0 from gone g;
+  get diagnostics v_gone = row_count;
+
+  update public.market_price_market set confirmed_at = p_now where id = v_market;
+  return json_build_object('opened', v_opened, 'gone', v_gone);
+end;
+$$;
+
+revoke execute on function public.market_price_apply(text, jsonb, integer[], timestamptz) from public, anon, authenticated;
+grant execute on function public.market_price_apply(text, jsonb, integer[], timestamptz) to service_role;
 
 -- ── market_order_book ─────────────────────────────────────────────────────
 -- The sell orders for reaction gas at Jita 4-4, from public ESI
@@ -6082,155 +6490,6 @@ create policy "Everyone reads the order book" on public.market_order_book
   for select to anon, authenticated using (true);
 grant select on public.market_order_book to anon, authenticated;
 grant all    on public.market_order_book to service_role;
-
--- One market's prices, as a single json array — the same shape (and the same
--- reason) as character_orders(): 20k+ rows would otherwise be truncated by
--- PostgREST's max-rows cap, and building it here keeps the column order the
--- sheet's headers are derived from.
---
--- as_of null means live, and that is not merely a default: the two cases get
--- separate branches because they need separate plans. A live snapshot is
--- exactly the is_current rows, which the partial unique index answers as an
--- index-only scan; folding it into the time-travel predicate instead
--- (valid_from <= as_of and (is_current or valid_until >= as_of)) makes the OR
--- unindexable and forces a sequential scan of the whole table — measured 4.5 ms
--- against 97 ms at 2M rows, and the gap widens with every row added. The row
--- projection is repeated rather than shared for that reason; keep the two in
--- step.
---
--- SECURITY INVOKER, like every other function here; safe because the table is
--- world-readable by design.
-create or replace function public.market_price_snapshot(market_id text, as_of timestamptz default null)
-returns json
-language plpgsql
-stable
-as $$
-declare
-  result json;
-begin
-  if as_of is null then
-    select coalesce(
-      json_agg(
-        json_build_object(
-          'type_id',  p.type_id,
-          'buy_max',  p.buy_max,
-          'sell_min', p.sell_min,
-          'strategy', p.strategy,
-          -- When this price took effect (how long it has stood unchanged) and
-          -- when a run last confirmed it still stands.
-          'since',    p.valid_from,
-          'updated',  p.valid_until
-        )
-        order by p.type_id
-      ),
-      '[]'::json
-    )
-    into result
-    from public.market_price_over_time p
-    where p.market = market_id
-      and p.is_current;
-  else
-    select coalesce(
-      json_agg(
-        json_build_object(
-          'type_id',  p.type_id,
-          'buy_max',  p.buy_max,
-          'sell_min', p.sell_min,
-          'strategy', p.strategy,
-          'since',    p.valid_from,
-          'updated',  p.valid_until
-        )
-        order by p.type_id
-      ),
-      '[]'::json
-    )
-    into result
-    from public.market_price_over_time p
-    where p.market = market_id
-      and p.valid_from <= as_of
-      and (p.is_current or p.valid_until >= as_of);
-  end if;
-  return result;
-end;
-$$;
-
-grant execute on function public.market_price_snapshot(text, timestamptz) to anon, authenticated, service_role;
-
--- market_price_at: one market's price for many (type, moment) pairs at once —
--- what /industry needs to price each job's material bill and product at the
--- moment the job was installed ("lift", docs/design-system/Industry.dc.html).
---
--- market_price_snapshot() answers "every type at one moment"; this answers
--- "these types at these moments", because a hangar's job history installs at
--- hundreds of distinct instants and one snapshot per instant would be hundreds
--- of 2 MB answers.
---
--- Each probe resolves to the version in effect at its moment: the row with the
--- latest valid_from at or before it (versions are contiguous, so that is the
--- one that was live). A moment before the capture began — the market-prices
--- job started 2026-08 and a job can be older — falls back to the EARLIEST
--- version instead, reported with exact = false so the caller can say so
--- rather than present a guess as a reading.
---
--- Answered as one index lookup per probe over
--- market_price_over_time_type_history_cover_idx — (market, type_id, valid_from) —
--- the btree docs/market-prices/README.md "Storage" had measured out of the
--- table and named as the lever if /industry outgrew a sequential pass. It did
--- on its first day: the pass over seven weeks of hourly captures ran past the
--- authenticated role's 8s statement_timeout, and every job read as unpriced.
--- The lateral form below reads the latest version at or before the moment
--- with one descending probe; the LIMIT over the UNION ALL stops after that
--- branch answers, so the fallback (earliest version after the moment) is read
--- only when nothing came before. Cost is now per probe, flat as history grows.
---
--- Returns json rather than setof so PostgREST's max_rows cap (1000) never
--- truncates an answer — the same reason the snapshot functions do.
--- SECURITY INVOKER, like every other function here; safe because the table is
--- world-readable by design.
-create or replace function public.market_price_at(market_id text, probes jsonb)
-returns json
-language sql
-stable
-as $$
-  select coalesce(
-    json_agg(
-      json_build_object(
-        'type_id',  q.type_id,
-        'as_of',    q.as_of,
-        'buy_max',  p.buy_max,
-        'sell_min', p.sell_min,
-        'since',    p.valid_from,
-        'exact',    (p.valid_from <= q.as_of)
-      )
-      order by q.type_id, q.as_of
-    ),
-    '[]'::json
-  )
-  from (
-    select distinct type_id, as_of
-    from jsonb_to_recordset(probes) as x(type_id bigint, as_of timestamptz)
-  ) q
-  cross join lateral (
-    (
-      select v.buy_max, v.sell_min, v.valid_from
-      from public.market_price_over_time v
-      where v.market = market_id and v.type_id = q.type_id and v.valid_from <= q.as_of
-      order by v.valid_from desc
-      limit 1
-    )
-    union all
-    (
-      select v.buy_max, v.sell_min, v.valid_from
-      from public.market_price_over_time v
-      where v.market = market_id and v.type_id = q.type_id and v.valid_from > q.as_of
-      order by v.valid_from asc
-      limit 1
-    )
-    limit 1
-  ) p;
-$$;
-
-grant execute on function public.market_price_at(text, jsonb) to anon, authenticated, service_role;
 
 -- ── character_fitting_share: audience + widening policies ─────────────────
 -- Placed after character_directory (not beside the share table) because these
@@ -8923,8 +9182,10 @@ as $$
          end
     from (
       select buy_max, sell_min
-        from public.market_price_over_time
-       where market = 'jita' and type_id = p_type_id and valid_from <= p_at
+        from public.market_price_version
+       where market_id = (select id from public.market_price_market where name = 'jita')
+         and type_id = p_type_id and valid_from <= p_at
+         and strategy is distinct from 0
        order by valid_from desc
        limit 1
     ) m
@@ -9013,8 +9274,9 @@ begin
     v_at := case when v_live then now() else (v_day + 1)::timestamp at time zone 'utc' end;
 
     continue when not exists (
-      select 1 from public.market_price_over_time
-       where market = 'jita' and type_id = 34 and valid_from <= v_at
+      select 1 from public.market_price_version
+       where market_id = (select id from public.market_price_market where name = 'jita')
+         and type_id = 34 and valid_from <= v_at
     );
 
     -- ── The hangar ──────────────────────────────────────────────────────

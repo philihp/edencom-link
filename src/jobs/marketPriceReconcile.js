@@ -24,6 +24,13 @@ const bestPrice = (side, field) => (side && Number(side.order_count) > 0 ? round
 
 // One feed entry → the row shape we store. Entries without a usable type id
 // are dropped rather than stored under a null key.
+// The strategies that market_price_strategy_code() has a code for. The table
+// stores the code, so a name that is not here cannot be stored: it becomes
+// null, the same as in the table, or each run would see a change that is none
+// and write a version for the type each hour. Add a new name here and in the
+// SQL function together.
+export const STRATEGIES = new Set(['orders', 'orders_universe', 'ccp'])
+
 const normalizeEntry = (entry) => {
   // Number(null) and Number('') are both 0, which is finite — so a missing type
   // id would otherwise be stored as a real price row for type 0.
@@ -36,7 +43,7 @@ const normalizeEntry = (entry) => {
     type_id,
     buy_max: bestPrice(prices.buy, 'max'),
     sell_min: bestPrice(prices.sell, 'min'),
-    strategy: typeof prices.strategy === 'string' ? prices.strategy : null,
+    strategy: STRATEGIES.has(prices.strategy) ? prices.strategy : null,
   }
 }
 
@@ -109,4 +116,15 @@ export const partitionPrices = (market, current, fetched) => {
   )(current ?? [])
 
   return { touchIds, closeIds: [...closeIds, ...goneIds], inserts }
+}
+
+// The types that the feed stopped pricing: closed, and no new version opened.
+// (A type whose price moved is in closeIds too, with its new row in inserts.)
+/**
+ * @param {{ closeIds: number[], inserts: { type_id: number }[] }} changes
+ * @returns {number[]}
+ */
+export const goneIds = ({ closeIds, inserts }) => {
+  const opened = new Set(map((row) => row.type_id, inserts))
+  return filter((typeId) => !opened.has(typeId), closeIds)
 }
