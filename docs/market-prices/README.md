@@ -312,6 +312,11 @@ Retention is **keep everything**. If the rate turns out uncomfortable, a sweep
 of closed rows past some age is additive — no schema change, no effect on the
 current snapshot, and the tail of history is the cheap part to lose.
 
+The rate did turn out uncomfortable (about 0.57 GB each month, measured
+2026-12-13). [compression.md](compression.md) is the plan: stop the hourly
+touch, then keep hourly detail for a hot window and one row for each type and
+day after it.
+
 ## Pieces
 
 |                                                                       |                                                                                                                                                                                               |
