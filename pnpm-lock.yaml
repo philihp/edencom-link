@@ -207,8 +207,8 @@ importers:
         specifier: 1.12.1
         version: 1.12.1(next@16.5.1(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(ws@8.23.2)
       '@vercel/queue':
-        specifier: ^0.11.0
-        version: 0.11.1(@opentelemetry/api@1.9.1)
+        specifier: ^0.12.0
+        version: 0.12.0(@opentelemetry/api@1.9.1)
       '@vercel/speed-insights':
         specifier: 2.1.1
         version: 2.1.1(next@16.5.1(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
@@ -1450,6 +1450,15 @@ packages:
 
   '@vercel/queue@0.11.1':
     resolution: {integrity: sha512-tbHHiiOv+Pe+l5oa8WAP2+tOcM44BL1Lfh23FZrakyiLptu0rYxRySfou8EzJk0dEswISqqm1CPmlsORMkxqeg==}
+    engines: {node: '>=20.0.0'}
+    peerDependencies:
+      '@opentelemetry/api': ^1.0.0
+    peerDependenciesMeta:
+      '@opentelemetry/api':
+        optional: true
+
+  '@vercel/queue@0.12.0':
+    resolution: {integrity: sha512-zpQuXi0n7QuUj+6ZRSmHd9vEpJx+ZD5OQWnSKndVEFiylkvkags48xkI3WcvO4aTUEqYbZ7N6LzbKuD4jdeLGw==}
     engines: {node: '>=20.0.0'}
     peerDependencies:
       '@opentelemetry/api': ^1.0.0
@@ -3491,6 +3500,15 @@ snapshots:
       '@vercel/cli-exec': 1.1.0
 
   '@vercel/queue@0.11.1(@opentelemetry/api@1.9.1)':
+    dependencies:
+      '@vercel/oidc': 3.8.10
+      minimatch: 10.2.6
+      mixpart: 0.0.6
+      picocolors: 1.1.1
+    optionalDependencies:
+      '@opentelemetry/api': 1.9.1
+
+  '@vercel/queue@0.12.0(@opentelemetry/api@1.9.1)':
     dependencies:
       '@vercel/oidc': 3.8.10
       minimatch: 10.2.6
