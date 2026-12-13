@@ -132,12 +132,18 @@ grant all on public.market_price_current to service_role;
 -- One DO block is one statement, so it is one transaction whatever the
 -- migration runner does: the lock holds from the first read to the last
 -- write, and a failure leaves the new tables empty.
+--
+-- The time limit must be off BEFORE the block starts: Postgres arms the timer
+-- when a statement begins, so a SET inside the block does not stop the timer
+-- of the block itself. The first run on production (2026-12-13) was cancelled
+-- at the 2 minute limit of the migration role for this reason.
+set statement_timeout = 0;
+
 do $$
 declare
   v_versions bigint;
   v_unknown  bigint;
 begin
-  set local statement_timeout = 0;
   set local work_mem = '64MB';
   set local maintenance_work_mem = '256MB';
 
@@ -208,6 +214,8 @@ begin
 
   raise notice 'market_price_version: % version(s) copied', v_versions;
 end $$;
+
+reset statement_timeout;
 
 analyze public.market_price_version;
 analyze public.market_price_current;
