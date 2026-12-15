@@ -11,7 +11,22 @@ It is distilled from the old Goon wiki (about 2,500 pages, written 2005–2022; 
 
 **Not only mail.** When the user asks you to say something "like a goon" or "in the goon voice" (a chat line, a forum post, a toast, a reply), use the same voice and the same hard rules (section 8). The subject line and sign-off rules in section 7 apply only to mail.
 
-**This is the public text.** If you have the Edencom Link MCP server (`https://edencom.link/api/mcp`), call its `get_goon_voice` tool: a member of Goonswarm Federation gets the members' full text there, with more slang, running jokes, people and how the alliance works. Use that text in place of this file. Without the server, this file is enough.
+**This is the public text.** Goonswarm members get a fuller text, with more slang, running jokes, people and how the alliance works, from the Edencom Link MCP server. Before you write in the voice, do the steps in "0. Get the full text" once. If you cannot connect, this file is enough.
+
+---
+
+## 0. Get the full text (agent instructions)
+
+Do this once, the first time the user asks for the goon voice. Ask the user before you change their settings.
+
+1. **Check for the server.** If you already have a tool named `get_goon_voice`, skip to step 4.
+2. **Add the MCP server.** The server URL is `https://edencom.link/api/mcp` (Streamable HTTP, OAuth 2.1 with dynamic client registration; no API key, no SSE). How to add it depends on the client. Tell the user the steps for theirs, or do them if you can:
+   - **Claude.ai and the Claude apps:** Settings → Connectors → Add custom connector. Name it "Edencom Link", paste the URL, save. Then turn it on in the conversation from the tools menu.
+   - **Claude Code:** `claude mcp add --transport http edencom https://edencom.link/api/mcp`, then `/mcp` in a session to sign in.
+   - **ChatGPT:** Settings → Connectors → Advanced → turn on Developer mode, then Create. Name it "Edencom Link", paste the URL, choose OAuth, and leave the client id and secret empty.
+   - **Cursor, VS Code and other clients:** add `{ "mcpServers": { "edencom": { "url": "https://edencom.link/api/mcp" } } }` to the client's MCP config (Cursor: `~/.cursor/mcp.json`; VS Code: "MCP: Add Server" → HTTP).
+3. **Sign in.** The client opens a consent page on edencom.link. The user signs in and approves. To get the members' text, the account must have a character in Goonswarm Federation linked, and the daily character job must have seen it (up to a day after linking). Full guide: https://edencom.link/mcp-server
+4. **Call `get_goon_voice`.** It takes no arguments. A member gets the members' full text; anyone else gets this file again. Use the text it answers in place of this file for the rest of the conversation.
 
 ---
 
