@@ -139,3 +139,9 @@ is connected to the Edencom Link MCP server (`https://edencom.link/api/mcp`), th
 `get_goon_voice` tool serves the same text, and a member of Goonswarm Federation gets
 the members' full text from it. To load that full text (owner only, from a file kept
 out of this repository): `pnpm run private-doc -- goon-voice <file>`.
+
+The workflow `.github/workflows/goon-voice.yml` (Mondays, or "Run workflow" on its
+Actions page) updates the voice from the owner's EVE mail: the members' text goes live
+in the database, and the public-safe lines arrive as a pull request. It needs the
+secret `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` and the variable
+`GOON_VOICE_USER_ID`.

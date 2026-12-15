@@ -1,0 +1,98 @@
+name: Goon voice from mail
+
+# Weekly: Claude reads the mail the owner's characters received since the
+# members' goon voice last changed, updates that text in the database (live
+# for Goonswarm members through MCP get_goon_voice; never committed) and opens
+# a PR that adds only the public-safe lines to docs/goon-voice-SKILL.md.
+# Prompt: .github/goon-voice/prompt.md. Mail stays in the runner's temp
+# folder: no step prints it, since run logs of a public repository are public.
+#
+# Needs: secret ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (`claude
+# setup-token`), variable GOON_VOICE_USER_ID (the owner's account uuid), and
+# the SUPABASE_URL / SUPABASE_SERVICE_KEY the other jobs use.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '39 3 * * 1' # Mondays 03:39 UTC
+
+concurrency:
+  group: goon-voice
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      WORK: ${{ runner.temp }}/goon-voice
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26.x
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        env:
+          HUSKY: '0'
+
+      - name: Collect this week's mail
+        run: pnpm run goon-voice-mail -- "$WORK"
+        env:
+          GOON_VOICE_USER_ID: ${{ vars.GOON_VOICE_USER_ID }}
+
+      - name: Update the voice with Claude
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ ! -s "$WORK/mail.md" ]; then echo "No mail this week."; exit 0; fi
+          [ -f "$WORK/members.md" ] && sha256sum "$WORK/members.md" > "$WORK/members.sha"
+          npm install -g @anthropic-ai/claude-code
+          # Output goes nowhere: it can echo mail, and this log is public.
+          claude -p "$(sed "s#\$WORK#$WORK#g" .github/goon-voice/prompt.md)" \
+            --model claude-opus-5-5 \
+            --add-dir "$WORK" \
+            --allowedTools Read,Edit,Write \
+            --disallowedTools Bash,WebFetch,WebSearch \
+            --permission-mode acceptEdits > /dev/null 2>&1 \
+            || { echo "Claude failed (output hidden; the run log is public)."; exit 1; }
+          echo "Claude finished."
+
+      - name: Store the members' text
+        run: |
+          set -euo pipefail
+          if [ -f "$WORK/members.sha" ] && ! sha256sum --quiet -c "$WORK/members.sha"; then
+            pnpm run private-doc -- goon-voice "$WORK/members.md"
+          else
+            echo "Members' text unchanged or not loaded."
+          fi
+
+      - name: Open a PR for the public file
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- docs/goon-voice-SKILL.md || [ ! -s "$WORK/pr-body.md" ]; then
+            echo "No public lines this week."; git checkout -- docs/goon-voice-SKILL.md; exit 0
+          fi
+          git status --porcelain | grep -v ' docs/goon-voice-SKILL.md$' && { echo "Claude changed other files; refusing."; exit 1; } || true
+          node --test test/skill.test.ts > /dev/null
+          DAY=$(date -u +%Y-%m-%d)
+          BRANCH="automation/goon-voice-$DAY"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -C "$BRANCH"
+          git add docs/goon-voice-SKILL.md
+          git commit -m "docs(goon-voice): weekly update $DAY"
+          git push --force origin "$BRANCH"
+          printf '%s\n\nMade by the weekly Goon voice from mail workflow.\n' "$(cat "$WORK/pr-body.md")" > "$WORK/body.md"
+          gh pr create --base main --head "$BRANCH" --title "Goon voice: weekly update $DAY" --body-file "$WORK/body.md" --assignee philihp
