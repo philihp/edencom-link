@@ -81,6 +81,7 @@
     "connect": "node src/connect.js",
     "mail-send": "node src/mailSend.ts",
     "goonwiki-import": "node --env-file-if-exists=.env src/goonwikiImport.ts",
+    "private-doc": "node --env-file-if-exists=.env src/privateDoc.ts",
     "front-page-map": "node --env-file-if-exists=.env src/frontPageMap.ts",
     "ledger-lab-copy": "node --env-file-if-exists=.env src/ledger/labCopy.ts",
     "ledger-lab": "node src/ledger/lab.ts",
