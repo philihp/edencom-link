@@ -123,3 +123,19 @@ production these are scheduled via Vercel Cron (see `vercel.json` and
   slate matching the current schema)
 
 There is no automated test suite for this project.
+
+## The goon voice in your own agent
+
+`docs/goon-voice-SKILL.md` is a self-contained skill: how a goon of Goonswarm
+Federation writes. To use it in your own AI agent, give the agent this URL and tell it
+to follow the file:
+
+```
+https://raw.githubusercontent.com/philihp/edencom-link/main/docs/goon-voice-SKILL.md
+```
+
+Or save the file as `goon-voice/SKILL.md` in your agent's skills folder. If your agent
+is connected to the Edencom Link MCP server (`https://edencom.link/api/mcp`), the
+`get_goon_voice` tool serves the same text, and a member of Goonswarm Federation gets
+the members' full text from it. To load that full text (owner only, from a file kept
+out of this repository): `pnpm run private-doc -- goon-voice <file>`.
