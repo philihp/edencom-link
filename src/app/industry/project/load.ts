@@ -25,6 +25,7 @@ import {
   type LinkedJob,
 } from './freelance'
 import type { Recipe } from './materials'
+import { orderSlugs, type ProjectSlug } from './slugList'
 import type { ProgressPoint } from './timeline'
 
 export type ProjectStatus = 'open' | 'done'
@@ -127,6 +128,18 @@ const inListOrder = sortWith<Project>([ascend((p) => Number(p.status !== 'open')
 
 // The caller's own projects. The user_id filter is belt and braces today and
 // the line that keeps "your projects" apart from "shared with you" later.
+// Every slug of a project, for its owner (industry_project_slug, RLS: the
+// owner's projects only), in the order the page shows them (slugList.ts).
+export const loadProjectSlugs = async (supabase: SupabaseClient, projectId: string): Promise<ProjectSlug[]> => {
+  const { data, error } = await supabase
+    .from('industry_project_slug')
+    .select('slug, created_at, last_used_at')
+    .eq('project_id', projectId)
+    .returns<{ slug: string; created_at: string; last_used_at: string }[]>()
+  if (error) throw new Error(`[industry project] slugs of ${projectId} were not read: ${error.message}`)
+  return orderSlugs(map((r) => ({ slug: r.slug, createdAt: r.created_at, lastUsedAt: r.last_used_at }), data ?? []))
+}
+
 export const loadOwnProjects = async (supabase: SupabaseClient, userId: string): Promise<Project[]> => {
   const { data, error } = await supabase
     .from('industry_project')

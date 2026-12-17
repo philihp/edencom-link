@@ -15,6 +15,7 @@ import { siteOrigin } from '@/utils/siteUrl'
 import { createServiceClient } from '@/utils/supabase/service'
 
 import { projectPath } from './slug'
+import { WARM_VISIT_HEADER } from './slugList'
 
 const VISIT_LIMIT_MS = 15_000
 
@@ -35,7 +36,10 @@ const openProjects = async (corporationId: number): Promise<OpenProject[]> => {
 // same call of the function.
 // At the canonical address, so that no visit is a redirect.
 const visit = (origin: string) => (project: OpenProject) =>
-  fetch(`${origin}${projectPath(project)}`, { signal: AbortSignal.timeout(VISIT_LIMIT_MS) })
+  fetch(`${origin}${projectPath(project)}`, {
+    signal: AbortSignal.timeout(VISIT_LIMIT_MS),
+    headers: { [WARM_VISIT_HEADER]: '1' },
+  })
     .then((response) => response.arrayBuffer())
     .then(() => undefined)
     .catch((error: Error) => {

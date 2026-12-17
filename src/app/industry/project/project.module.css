@@ -752,6 +752,70 @@
   font-family: var(--mono);
 }
 
+/* The slugs of the project: SLUG_SLOTS slots, more rows when there are more.
+   An empty slot is a dashed outline; the row the next slug pushes off is
+   faint. */
+.slugBlock {
+  display: flex;
+  flex-direction: column;
+}
+
+.slugList {
+  list-style: none;
+  margin: 0;
+  padding: 0 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 560px;
+  font-size: 12px;
+}
+
+.slugRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding: 0 0 0 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 3px;
+  box-sizing: border-box;
+}
+
+.slugName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+}
+
+.slugCurrent {
+  color: var(--ink-soft);
+  font-size: 11px;
+}
+
+.slugUsed {
+  color: var(--ink-soft);
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+
+.slugRow button {
+  padding: 0 10px;
+  height: 100%;
+  border: 0;
+}
+
+.slugNext {
+  opacity: 0.55;
+}
+
+.slugEmpty {
+  border-style: dashed;
+}
+
 /* ── The large bar in slices, one for each claimant ──────────────────────
    The card below a slice shows on hover, on keyboard focus and on a tap.
    The bar does not clip (the card hangs below it), so its round ends come
