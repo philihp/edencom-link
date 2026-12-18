@@ -245,8 +245,8 @@ kind goes out.
 
 ## Open questions for the owner
 
-1. **Percentile reading** — own trade value (this design) or price against
-   the market?
+1. ~~**Percentile reading**~~ — answered 2026-12-18: own trade value, as
+   this design says. Price against the market is out of scope.
 2. **Corp rows** — default `include_corp` off. Should a corp trade or
    contract alert by default for a director?
 3. **Limits** — 5 alerts per rule per hour, then a digest. Correct number?
