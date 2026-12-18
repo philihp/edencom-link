@@ -16,7 +16,8 @@ import { oneTypeOf } from './freelance'
 import { isJobId, isProjectId, loadAltcorps, loadCorporationJob, loadOwnCharacters, loadOwnProject } from './load'
 import { thankContributors } from './sendThanks'
 import { slugTag } from './projectRef'
-import { parseSlug, projectPath } from './slug'
+import { isSlug, parseSlug, projectPath } from './slug'
+import { SLUG_SLOTS } from './slugList'
 import { parseQuantity } from './stock'
 import { visitorCopyTag } from './visitorCopy'
 
@@ -196,35 +197,58 @@ export const renameProject = async (id: string, formData: FormData): Promise<Act
   return { ok: 'Renamed.' }
 }
 
-// Set the slug of a project, its readable address (slug.ts); empty takes it
-// off. One slug names one project of all accounts (a unique index). On
-// success the owner goes to the page at its new address, since the old one
-// may name nothing now.
+// Add a slug to a project, its readable address (slug.ts), and make it the
+// canonical one. The old slugs keep naming the project (industry_project_slug);
+// on a project with SLUG_SLOTS or more, the least recently used one is pushed
+// off (industry_project_slug_add). A slug the project has already becomes
+// canonical again. One slug names one project of all accounts. On success the
+// owner goes to the page at its new address.
 const UNIQUE_VIOLATION = '23505'
+const NOT_FOUND = 'P0002'
 
 export const setProjectSlug = async (id: string, formData: FormData): Promise<ActionResult> => {
   if (!isProjectId(id)) return { error: 'No such project.' }
   const slug = parseSlug(formData.get('slug'))
-  if (slug === undefined) return { error: 'A slug needs letters or digits.' }
+  if (slug == null) return { error: 'A slug needs letters or digits.' }
+  const { supabase } = await requireUser()
+  const { data: pushed, error } = await supabase.rpc('industry_project_slug_add', {
+    p_project_id: id,
+    p_slug: slug,
+    p_slots: SLUG_SLOTS,
+  })
+  if (error) {
+    return {
+      error: match(error.code)
+        .with(UNIQUE_VIOLATION, () => 'Another project has that slug.')
+        .with(NOT_FOUND, () => 'No such project.')
+        .otherwise(() => writeError(error)),
+    }
+  }
+  if (typeof pushed === 'string') updateTag(slugTag(pushed))
+  updateTag(slugTag(slug))
+  revalidatePath(LIST)
+  changed(id)
+  redirect(projectPath({ id, slug }))
+}
+
+// Take a slug off a project: the address names nothing after. When it was the
+// canonical one, the project's newest other slug is canonical (a trigger), or
+// the id when there is none.
+export const removeProjectSlug = async (id: string, slug: string): Promise<ActionResult> => {
+  if (!isProjectId(id) || !isSlug(slug)) return { error: 'No such slug.' }
   const { supabase, userId } = await requireUser()
-  const { data: before } = await supabase
+  const { error } = await supabase.from('industry_project_slug').delete().eq('project_id', id).eq('slug', slug)
+  if (error) return { error: writeError(error) }
+  const { data: after } = await supabase
     .from('industry_project')
     .select('slug')
     .eq('id', id)
     .eq('user_id', userId)
     .maybeSingle<{ slug: string | null }>()
-  if (!before) return { error: 'No such project.' }
-  const { error } = await supabase
-    .from('industry_project')
-    .update({ slug, updated_at: new Date().toISOString() })
-    .eq('id', id)
-    .eq('user_id', userId)
-  if (error) return { error: error.code === UNIQUE_VIOLATION ? 'Another project has that slug.' : writeError(error) }
-  if (before.slug != null) updateTag(slugTag(before.slug))
-  if (slug != null) updateTag(slugTag(slug))
+  updateTag(slugTag(slug))
   revalidatePath(LIST)
   changed(id)
-  redirect(projectPath({ id, slug }))
+  redirect(projectPath({ id, slug: after?.slug ?? null }))
 }
 
 // Set the owner's markdown description of a project; empty takes it off.

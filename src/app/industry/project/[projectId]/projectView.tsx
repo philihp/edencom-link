@@ -32,6 +32,7 @@ import { ClaimBar, type BarSlice } from '../claimBar'
 import type { ProjectCall } from '../loadCalls'
 import { CallControl, type CallJob } from './callControl'
 import { claimSlices } from '../slices'
+import type { ProjectSlug } from '../slugList'
 import { SlugControl } from './slugControl'
 import { ThanksControl } from './thanksControl'
 import { ValueTimelineChart } from './valueTimelineChart'
@@ -67,6 +68,8 @@ type ProjectViewProps = {
   isOwner: boolean
   // The viewer has an account here, so the link to their own projects shows.
   signedIn: boolean
+  // Every slug of the project, for the owner's slug list; absent for others.
+  slugs?: readonly ProjectSlug[]
   // The freelance jobs that the project holds, with the need each fills.
   linked: readonly LinkedJob[]
   // Who signed up for those jobs and what each delivered.
@@ -135,6 +138,7 @@ export const ProjectView = ({
   corporationName,
   isOwner,
   signedIn,
+  slugs = [],
   linked,
   participants,
   calls,
@@ -580,7 +584,7 @@ export const ProjectView = ({
             <span className={industryStyles.panelTitle}>this project</span>
           </div>
           <ProjectControls projectId={project.id} name={project.name} status={project.status} />
-          <SlugControl projectId={project.id} name={project.name} slug={project.slug} />
+          <SlugControl projectId={project.id} name={project.name} slug={project.slug} slugs={slugs} now={now} />
           <DescriptionControl projectId={project.id} description={project.description ?? null} />
           {thanks ? (
             <ThanksControl

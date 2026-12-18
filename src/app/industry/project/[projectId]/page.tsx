@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from 'next'
+import { headers } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
+import { after } from 'next/server'
 import { chain, map, uniq } from 'ramda'
 import { Suspense, type ComponentProps } from 'react'
 
@@ -23,6 +25,7 @@ import {
   loadParticipants,
   loadProgressHistory,
   loadProjectLinks,
+  loadProjectSlugs,
   type Project,
 } from '../load'
 import { claimantMarks, ownRows } from '../claimants'
@@ -33,8 +36,9 @@ import { loadSharedProject } from '../loadShared'
 import { loadOwnStock, loadStockView, type StockView } from '../loadStock'
 import { loadThanksView } from '../loadThanks'
 import { fetchProjectShareDialogData } from '../shareData'
-import { resolveProjectId } from '../projectRef'
-import { projectPath } from '../slug'
+import { noteSlugUse, resolveProjectId } from '../projectRef'
+import { isSlug, projectPath } from '../slug'
+import { WARM_VISIT_HEADER } from '../slugList'
 import { allocatedByType } from '../stock'
 import { readVisitorCopy, type VisitorCopy } from '../visitorCopy'
 import { loadProjectCard } from './card/loadCard'
@@ -205,6 +209,9 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
   const { share: shareParam } = await searchParams
   const projectId = await resolveProjectId(ref)
   if (projectId == null) notFound()
+  // A person came in at this slug: stamp it as used, after the answer. The
+  // visits that make the stored copy again (warmCopies.ts) are no person.
+  if (isSlug(ref) && !(await headers()).has(WARM_VISIT_HEADER)) after(() => noteSlugUse(ref))
   const supabase = await createClient()
   const user = await establishedUser(supabase)
 
@@ -269,18 +276,20 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
     )
   }
 
-  const [priced, corpNames, active, closed, access, links, characters, stockRows, projects, share] = await Promise.all([
-    loadPrices(project),
-    corporationNames(supabase, corporationId == null ? [] : [corporationId]),
-    corporationId == null ? [] : loadActiveFreelanceJobs(supabase, corporationId),
-    corporationId == null ? [] : loadClosedFreelanceJobs(supabase, corporationId, typeIds),
-    loadFreelanceAccess(supabase, user.id, corporationId == null ? [] : [corporationId]),
-    loadProjectLinks(supabase, user.id, project.id),
-    loadOwnCharacters(supabase),
-    loadOwnStock(supabase),
-    loadOwnProjects(supabase, user.id),
-    fetchProjectShareDialogData(supabase, project.id),
-  ])
+  const [priced, corpNames, active, closed, access, links, characters, stockRows, projects, share, slugs] =
+    await Promise.all([
+      loadPrices(project),
+      corporationNames(supabase, corporationId == null ? [] : [corporationId]),
+      corporationId == null ? [] : loadActiveFreelanceJobs(supabase, corporationId),
+      corporationId == null ? [] : loadClosedFreelanceJobs(supabase, corporationId, typeIds),
+      loadFreelanceAccess(supabase, user.id, corporationId == null ? [] : [corporationId]),
+      loadProjectLinks(supabase, user.id, project.id),
+      loadOwnCharacters(supabase),
+      loadOwnStock(supabase),
+      loadOwnProjects(supabase, user.id),
+      fetchProjectShareDialogData(supabase, project.id),
+      loadProjectSlugs(supabase, project.id),
+    ])
   const linkedJobIds = map((l) => l.job.jobId, links.linked)
   const rows = notLinkedRows([...active, ...closed], new Set(typeIds), links.links)
   // The types the listed jobs take, so a job for a type that is not on the
@@ -323,6 +332,7 @@ const ProjectPage = async ({ params, searchParams }: ProjectParams) => {
       corporationName={corporationName}
       isOwner
       signedIn
+      slugs={slugs}
       linked={links.linked}
       participants={folded.participants}
       calls={calls}
