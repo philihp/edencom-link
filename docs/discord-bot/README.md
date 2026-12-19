@@ -71,6 +71,9 @@ Scope for making edencom.link double as a Discord application. Two goals
   delivered or completed, and on/off for the den and fuel alerts. Also
   restarts delivery: on that date the outbox had never held a row and the
   sender had no cron.
+  Amended 2026-12-19: each rule goes to a channel (bot post), to the
+  owner's Discord DMs, or both. A DM target is a `discord_channel` row with
+  `kind = 'dm'`, so the outbox and the sender stay as they are.
 
 This is a scoping document set, not an implementation spec. Each stage is
 one PR with its own milestone; do them **in order** (each builds on the
@@ -87,7 +90,7 @@ against the code as it stands then.
 | [05-notification-sender.md](05-notification-sender.md)         | small  | Cron sweep that posts pending notifications to the linked channel                                                      | End-to-end: reinforced den → message in the Discord channel                                           |
 | [06-discord-sign-in.md](06-discord-sign-in.md)                 | medium | Discord as a Supabase Auth provider: sign in / sign up with Discord, link Discord to an email account, add email later | A Discord-only account exists and works; an email account shows a linked Discord identity in settings |
 | [07-structure-fuel-alerts.md](07-structure-fuel-alerts.md)     | small  | Low-fuel detection on the `corp-structures` extract, riding the stage-04 outbox and stage-05 sender                    | A structure crossing the fuel threshold produces exactly one channel message                          |
-| [08-configurable-alerts.md](08-configurable-alerts.md)         | 4 small | User-set alert rules: large trades by percentile, expensive contracts delivered/completed, den/fuel on/off            | A trade above the user's cutoff produces exactly one channel message                                  |
+| [08-configurable-alerts.md](08-configurable-alerts.md)         | 5 small | User-set alert rules: large trades by percentile, expensive contracts delivered/completed, den/fuel on/off; each to a channel, a DM, or both | A trade above the user's cutoff produces exactly one message on each target its rule picks            |
 
 Stage 06 was written as independent of 03–05 (it wants the same Discord
 application, plus a second OAuth2 redirect for Supabase) — but it is now
