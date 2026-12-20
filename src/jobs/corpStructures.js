@@ -2,6 +2,7 @@ import { corpStructures } from '../esi.js'
 import { sudoSupabase } from '../supabase.js'
 import { cli, fetchAllPages, forEachCorporation } from './lib.js'
 import { maintainStructureShareDefault } from './structureShareDefault.js'
+import { kickDiscordSender } from './discordSenderKick.js'
 import {
   enqueueLowFuelAlerts,
   selectCorpDiscordChannels,
@@ -83,6 +84,7 @@ export const runCorpStructures = ({ registrationIds } = {}) =>
             now: new Date(now),
           })
         : 0
+    if (alerts > 0) await kickDiscordSender(TAG)
 
     // The seeded alliance default of corp_structure_share
     // (docs/sharing-layer/12-structure-share.md): seed once for a corporation
