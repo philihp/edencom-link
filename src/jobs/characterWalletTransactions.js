@@ -1,7 +1,9 @@
 import { transactions } from '../esi.js'
 import { recordEsiConditional } from '../observability.js'
 import { getEsiEtag, putEsiEtag, sudoSupabase } from '../supabase.js'
+import { kickDiscordSender } from './discordSenderKick.js'
 import { cli, forEachCharacter } from './lib.js'
+import { enqueueTradeAlerts } from './tradeAlertNotification.js'
 
 const TAG = 'character-wallet-transactions'
 const SCOPE = 'esi-wallet.read_character_wallet.v1'
@@ -32,6 +34,9 @@ export const runCharacterWalletTransactions = ({ registrationIds } = {}) =>
         console.log(`[${TAG}] ${name} ${registration_id} (${characterID}): not modified`)
         return
       }
+      // The trades this run inserted — ignoreDuplicates answers only those —
+      // are the ones a trade alert may be about.
+      let insertedIds = []
       if (txns.length > 0) {
         const rows = txns.map((t) => ({
           transaction_id: t.transaction_id,
@@ -46,10 +51,12 @@ export const runCharacterWalletTransactions = ({ registrationIds } = {}) =>
           location_id: t.location_id,
           journal_ref_id: t.journal_ref_id,
         }))
-        const { error } = await sudoSupabase
+        const { data, error } = await sudoSupabase
           .from('character_wallet_transaction')
           .upsert(rows, { onConflict: 'transaction_id', ignoreDuplicates: true })
+          .select('transaction_id')
         if (error) throw error
+        insertedIds = (data ?? []).map((row) => row.transaction_id)
       }
       // Store the ETag only after the upsert committed (see characterOrders.js).
       await putEsiEtag(cacheKey, etag)
@@ -62,7 +69,11 @@ export const runCharacterWalletTransactions = ({ registrationIds } = {}) =>
         rows: txns.length,
         durationMs,
       })
-      console.log(`[${TAG}] ${name} ${registration_id} (${characterID}): ${txns.length} fetched`)
+      const alerts = await enqueueTradeAlerts(TAG, 'character', insertedIds)
+      if (alerts > 0) await kickDiscordSender(TAG)
+      console.log(
+        `[${TAG}] ${name} ${registration_id} (${characterID}): ${txns.length} fetched${alerts > 0 ? `, ${alerts} trade alert(s)` : ''}`
+      )
     }
   )
 

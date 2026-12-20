@@ -13,7 +13,7 @@ import { filter, uniqBy } from 'ramda'
  */
 
 /** @type {(rule: Rule, channels: Channel[]) => Target[]} */
-const targetsOf = (rule, channels) =>
+export const ruleChannelTargets = (rule, channels) =>
   filter(
     (channel) =>
       channel.user_id === rule.user_id && (rule.discord_channel_id === null || rule.discord_channel_id === channel.id),
@@ -24,5 +24,5 @@ const targetsOf = (rule, channels) =>
 export const ruleTargets = (rules, channels) =>
   uniqBy(
     (target) => `${target.user_id}:${target.id}`,
-    rules.flatMap((rule) => targetsOf(rule, channels))
+    rules.flatMap((rule) => ruleChannelTargets(rule, channels))
   )

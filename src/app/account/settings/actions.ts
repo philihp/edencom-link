@@ -7,6 +7,8 @@ import { redirect } from 'next/navigation'
 
 import { createClient } from '@/utils/supabase/server'
 
+import { type TradeRuleInput, tradeRuleOf } from './alertRule'
+
 export const logoff = async () => {
   const supabase = await createClient()
 
@@ -178,6 +180,45 @@ export const updateNotificationRule = async (
   const supabase = await createClient()
 
   const { error } = await supabase.from('notification_rule').update(change).eq('id', id)
+  if (error) {
+    return { error: error.message }
+  }
+
+  revalidatePath('/account/settings')
+  return {}
+}
+
+// Add a trade alert rule from the settings form. tradeRuleOf checks the form;
+// RLS writes the row for the caller only, on their own channel only.
+export const createTradeRule = async (input: TradeRuleInput): Promise<{ error?: string }> => {
+  const checked = tradeRuleOf(input)
+  if ('error' in checked) return { error: checked.error }
+
+  const supabase = await createClient()
+  const { data, error: userError } = await supabase.auth.getUser()
+  if (userError || !data?.user) {
+    return { error: 'Not signed in' }
+  }
+
+  const { error } = await supabase.from('notification_rule').insert({ ...checked.row, user_id: data.user.id })
+  if (error) {
+    return { error: error.message }
+  }
+
+  revalidatePath('/account/settings')
+  return {}
+}
+
+// Delete an alert rule. The den and fuel rules have a switch instead; RLS
+// scopes the row to the caller.
+export const deleteNotificationRule = async (id: string): Promise<{ error?: string }> => {
+  const supabase = await createClient()
+
+  const { error } = await supabase
+    .from('notification_rule')
+    .delete()
+    .eq('id', id)
+    .not('kind', 'in', '("mercenary-den","structure-fuel")')
   if (error) {
     return { error: error.message }
   }
