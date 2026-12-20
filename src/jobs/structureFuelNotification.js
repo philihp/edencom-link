@@ -9,12 +9,14 @@ import { uniq } from 'ramda'
 import { sdeAnon } from './sdeAnon.js'
 import { sudoSupabase } from '../supabase.js'
 import { forEachSequential } from './lib.js'
+import { selectRuleTargets } from './notificationRules.js'
 import { isNewlyLowFuel, planAllFuelNotifications } from './structureFuel.js'
 
-// Who hears about a corp's structures: every account with a live linked channel
-// that has a character registered to this corporation — not just the director
-// whose token happened to pull the extract. Mirrors what the /structure page's
-// RLS implies (corp members see their corp's structures).
+// Who hears about a corp's structures: every account with a character
+// registered to this corporation — not just the director whose token happened
+// to pull the extract — whose fuel rule is on, at that rule's channel or every
+// live channel (docs/discord-bot/08-configurable-alerts.md). Mirrors what the
+// /structure page's RLS implies (corp members see their corp's structures).
 export const selectCorpDiscordChannels = async (corporationId) => {
   if (!corporationId) return []
 
@@ -25,15 +27,7 @@ export const selectCorpDiscordChannels = async (corporationId) => {
   if (regError) throw regError
 
   const userIds = uniq((registrations ?? []).map((r) => r.user_id).filter(Boolean))
-  if (userIds.length === 0) return []
-
-  const { data, error } = await sudoSupabase
-    .from('discord_channel')
-    .select('id, user_id')
-    .in('user_id', userIds)
-    .is('disabled_at', null)
-  if (error) throw error
-  return data ?? []
+  return selectRuleTargets('structure-fuel', userIds)
 }
 
 // The fuel timers as of the previous run, keyed by structure id. Must be read

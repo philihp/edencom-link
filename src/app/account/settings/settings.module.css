@@ -430,3 +430,10 @@
   font-size: 11px;
   padding: 0 14px 9px;
 }
+
+/* An alert rule's channel picker and switch, side by side. */
+.ruleControls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}

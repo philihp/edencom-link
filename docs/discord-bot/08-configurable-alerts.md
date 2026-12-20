@@ -57,7 +57,7 @@ One row = one rule of one account.
 | `user_id`            | uuid → auth.users     | cascade                                                                                   |
 | `kind`               | text                  | `trade` \| `contract` \| `mercenary-den` \| `structure-fuel`                              |
 | `enabled`            | boolean               | default true; the switch in settings                                                      |
-| `discord_channel_id` | uuid → discord_channel | null = every live channel of the account; cascade                                         |
+| `discord_channel_id` | uuid → discord_channel | null = every live channel of the account; set null when the channel goes                                         |
 | `side`               | text                  | trade: `buy` \| `sell` \| `both`                                                          |
 | `percentile`         | numeric               | trade: 50–99.9; null when `min_isk` is the only limit                                     |
 | `min_isk`            | numeric(20,2)         | trade: a floor that applies also; contract: the limit                                    |
@@ -76,7 +76,8 @@ the same user. Service role reads all rows for detection.
 The den and fuel kinds have no parameters in this stage. A migration writes
 one enabled row of each kind for each account that has a linked channel, so
 the present behaviour does not change. A new account gets the two rows when
-it links its first channel (in the `/edencom link` handler).
+it links its first channel (a trigger on `discord_channel` insert; built
+2026-12-20, migration `20261220174650`).
 
 ### `notification` (no change to the shape)
 

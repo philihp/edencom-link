@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 
 import { generateDiscordLinkCode, removeDiscordChannel, sendDiscordTestMessage } from './actions'
 import Dot from './dot'
@@ -23,7 +23,16 @@ const BOT_PERMISSIONS = 2048 + 16384
 // then the link-a-channel row (mint a code for /edencom link). Codes live 10
 // minutes; the countdown mirrors that client-side so a stale code isn't
 // copied in vain.
-const Discord = ({ appId, channels }: { appId: string | null; channels: DiscordChannel[] }) => {
+// `children` (the alert rules) go under the linked channels.
+const Discord = ({
+  appId,
+  channels,
+  children,
+}: {
+  appId: string | null
+  channels: DiscordChannel[]
+  children?: ReactNode
+}) => {
   const [code, setCode] = useState<string | null>(null)
   const [expiresAt, setExpiresAt] = useState<number | null>(null)
   const [secondsLeft, setSecondsLeft] = useState(0)
@@ -114,6 +123,7 @@ const Discord = ({ appId, channels }: { appId: string | null; channels: DiscordC
           </span>
         </div>
       ))}
+      {children}
       <div className={styles.row}>
         <span className={styles.label}>link a channel</span>
         <span className={`${styles.value} ${styles.mono}`} style={{ fontSize: '11px' }}>

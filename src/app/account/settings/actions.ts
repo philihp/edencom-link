@@ -167,3 +167,21 @@ export const setMainCharacter = async (id: string): Promise<{ error?: string }> 
   revalidatePath('/account/registrations')
   return {}
 }
+
+// Turn an alert rule on or off, or point it at one channel (null = every
+// channel). RLS scopes the row to the caller and refuses a channel that is not
+// theirs, so a foreign id matches nothing.
+export const updateNotificationRule = async (
+  id: string,
+  change: { enabled?: boolean; discord_channel_id?: string | null }
+): Promise<{ error?: string }> => {
+  const supabase = await createClient()
+
+  const { error } = await supabase.from('notification_rule').update(change).eq('id', id)
+  if (error) {
+    return { error: error.message }
+  }
+
+  revalidatePath('/account/settings')
+  return {}
+}

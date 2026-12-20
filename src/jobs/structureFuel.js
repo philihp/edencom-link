@@ -76,7 +76,7 @@ export const composeFuelPing = ({ name, systemName, structureId, fuelExpires }) 
 /**
  * @typedef {{ structure_id: number, system_id?: number | null, name?: string | null, fuel_expires?: string | null }} FuelStructure
  * @typedef {{ fuel_expires?: string | null, updated_at?: string | null }} FuelReading
- * @typedef {{ id: string, user_id: string }} FuelChannel
+ * @typedef {{ id: string, user_id: string, rule_id?: string }} FuelChannel
  */
 
 // The whole decision for one structure: [] unless it just crossed under the
@@ -112,6 +112,7 @@ export const planFuelNotifications = ({
     source,
     transport: 'discord',
     discord_channel_id: channel.id,
+    rule_id: channel.rule_id ?? null,
     subject,
     body,
     scheduled_at: now.toISOString(),
