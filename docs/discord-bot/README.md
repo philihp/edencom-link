@@ -70,7 +70,9 @@ Scope for making edencom.link double as a Discord application. Two goals
   trades above a percentile of their own trades, expensive contracts
   delivered or completed, and on/off for the den and fuel alerts. Also
   restarts delivery: on that date the outbox had never held a row and the
-  sender had no cron.
+  sender had no cron. PR 2 of its plan (the enqueue starts the sender; hourly
+  backstop cron) was built first, 2026-12-20, with PR 1 (rules, den/fuel
+  switches) and PR 3 (trade rules) in the same pull request.
 
 This is a scoping document set, not an implementation spec. Each stage is
 one PR with its own milestone; do them **in order** (each builds on the

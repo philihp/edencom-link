@@ -7,6 +7,7 @@
 import { sudoSupabase } from '../supabase.js'
 import { isNewlyReinforced, planDenNotifications } from './denReinforcement.js'
 import { forEachSequential } from './lib.js'
+import { selectRuleTargets } from './notificationRules.js'
 import { sdeAnon } from './sdeAnon.js'
 
 // The public-read sde_planet view. Missing env or a failed lookup degrades to
@@ -23,19 +24,12 @@ const selectPlanet = async (planetId) => {
   return error ? null : data
 }
 
-// The user's linked Discord channels still in good standing — detection
-// consults this before writing anything, so a character with no linked
-// channels produces no outbox rows (and skips the per-den history select).
-export const selectUserDiscordChannels = async (userId) => {
-  if (!userId) return []
-  const { data, error } = await sudoSupabase
-    .from('discord_channel')
-    .select('id')
-    .eq('user_id', userId)
-    .is('disabled_at', null)
-  if (error) throw error
-  return data ?? []
-}
+// The channels that hear this user's den alerts: their enabled den rule's
+// channel, or every live channel (docs/discord-bot/08-configurable-alerts.md).
+// Detection consults this before writing anything, so a character with no
+// listening channel produces no outbox rows (and skips the per-den history
+// select).
+export const selectUserDiscordChannels = async (userId) => (userId ? selectRuleTargets('mercenary-den', [userId]) : [])
 
 // Compare the previous and fresh observations and enqueue one pending
 // notification per channel if the den just entered reinforcement. Returns the

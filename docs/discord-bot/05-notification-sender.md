@@ -9,14 +9,12 @@ their linked channels via the Discord REST API. After this stage the
 end-to-end loop is closed: den reinforced → extract detects → message
 appears in the corp channel.
 
-> **Status: unscheduled.** The `/api/cron/discord-notification-send` entry
-> is out of `vercel.json` until the bot ships — a 5-minute sweep over an
-> almost-always-empty outbox cost 288 workflow runs a day. The route,
-> workflow and job module stay, `CRON_SECRET`-triggerable. When the bot
-> ships, `enqueueDenReinforcement` and the structure-fuel enqueue should
-> `start()` the sender themselves (with a `sleep` until `scheduled_at`), and
-> the cron returns only as a slow retry backstop: the outbox should not be
-> polled.
+> **Status (2026-12-20): started by the enqueue.** The extract that
+> enqueues an alert `start()`s the sender at once
+> (`src/jobs/discordSenderKick.js`); the cron is back only as an hourly retry
+> backstop at :47, and it starts no workflow when no row is due. From
+> 2026-08 to 2026-12 the sweep had no cron at all (a 5-minute sweep over an
+> almost-always-empty outbox cost 288 workflow runs a day).
 
 ## The job — `discord-notification-send`
 

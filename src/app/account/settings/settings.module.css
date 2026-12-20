@@ -430,3 +430,22 @@
   font-size: 11px;
   padding: 0 14px 9px;
 }
+
+/* An alert rule's channel picker and switch, side by side. */
+.ruleControls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* The new trade rule form: its fields wrap at narrow widths. */
+.ruleForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.ruleNumber {
+  width: 5em;
+}

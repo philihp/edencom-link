@@ -1,6 +1,7 @@
 import { characterMercenaryDen, characterMercenaryDens } from '../esi.js'
 import { sudoSupabase } from '../supabase.js'
 import { cli, forEachCharacter, forEachSequential } from './lib.js'
+import { kickDiscordSender } from './discordSenderKick.js'
 import { enqueueDenReinforcement, selectUserDiscordChannels } from './mercenaryDenNotification.js'
 
 const TAG = 'character-mercenary-dens'
@@ -47,6 +48,7 @@ export const syncCharacterMercenaryDens = async ({ access_token, characterID, re
   // only matters when someone is listening — no linked channels means no
   // previous-observation selects and no outbox writes.
   const channels = await selectUserDiscordChannels(userId)
+  let alerts = 0
 
   await forEachSequential(listed, async (den) => {
     const detail = await characterMercenaryDen(access_token, characterID, den.id)
@@ -116,7 +118,7 @@ export const syncCharacterMercenaryDens = async ({ access_token, characterID, re
     if (statusError) throw statusError
 
     if (channels.length > 0) {
-      await enqueueDenReinforcement({
+      alerts += await enqueueDenReinforcement({
         userId,
         denId: den.id,
         planetId: den.planet_id,
@@ -127,6 +129,7 @@ export const syncCharacterMercenaryDens = async ({ access_token, characterID, re
       })
     }
   })
+  if (alerts > 0) await kickDiscordSender(TAG)
 
   // Dens still open but not listed this run have been unanchored/transferred —
   // close their open row (SCD keeps the history).
