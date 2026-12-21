@@ -1,0 +1,154 @@
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0 1.5rem;
+}
+
+.tile {
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+  padding: 0.6rem 0.8rem;
+}
+
+.tileLabel {
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+.tileValue {
+  font-family: var(--mono);
+  font-size: 1.5rem;
+  line-height: 1.3;
+}
+
+.tileSub {
+  color: var(--ink-faint);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 1rem 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.grid {
+  stroke: var(--line-soft);
+  stroke-width: 1;
+}
+
+.axis {
+  fill: var(--ink-faint);
+  font-family: var(--mono);
+  font-size: 16px;
+}
+
+.bar {
+  fill: var(--accent);
+}
+
+.bar:hover {
+  fill: var(--accent-strong);
+}
+
+.line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.area {
+  fill: var(--accent-tint);
+}
+
+.hit {
+  fill: transparent;
+}
+
+.hit:hover + .dot {
+  opacity: 1;
+}
+
+.dot {
+  fill: var(--accent-strong);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rows {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.rows th,
+.rows td {
+  padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.rows th.num,
+.rows td.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.rows td.num {
+  font-family: var(--mono);
+}
+
+.meter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 6rem;
+}
+
+.track {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--line-soft);
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+.meterValue {
+  font-family: var(--mono);
+  text-align: right;
+}
+
+.tag {
+  margin-left: 0.4rem;
+  padding: 0 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+}
+
+.scope {
+  display: block;
+  color: var(--ink-faint);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}

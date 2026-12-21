@@ -101,6 +101,11 @@ const ChancellorPage = async () => {
         schedule, can grant or revoke Chancellor on other accounts, and can set any account&rsquo;s feature flags.
       </p>
 
+      <h2>Growth</h2>
+      <p>
+        <Link href="/account/settings/chancellor/growth">Accounts, characters and grants</Link>
+      </p>
+
       <h2>Current chancellors</h2>
       <ul>
         {ids.map((id) => (
