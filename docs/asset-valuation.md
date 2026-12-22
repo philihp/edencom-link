@@ -73,6 +73,18 @@ For one owner (a registration, or a corporation) and one UTC day:
     cancelled or reverted, out (EVE returns neither materials nor fee). A
     job is out from its `completed_date`, so a past day before the cancel
     still counts it as running.
+  - **Which jobs: the ones of the hangar's snapshot**, not of the moment
+    (migration `20261222074324`). The hangar of a day is the owner's last
+    asset pull before the moment, and the jobs are pulled more often, so a
+    job installed after that pull would count twice (its inputs still in
+    the hangar). The snapshot is the start of the owner's last
+    `character-assets` / `corp-assets` run at or before the moment
+    (`asset_value_snapshot_at()`; not a failed run or a role-denied skip;
+    the moment when no run is on record). A job counts when installed by
+    the snapshot; a delivery is out from the snapshot (its output comes
+    with the next pull), a cancel or revert from the moment. Progress and
+    prices stay at the moment. ESI caches the asset listing up to an hour,
+    so the listing can be older than the pull; that gap remains.
   - Copying, invention and research: 0 from install to delivery.
   - A job both extracts list counts once, for the corporation. A job whose
     product or a material has no price is left out and counted
@@ -110,8 +122,9 @@ Service role only. Recompute, never increment: a re-run replaces the day.
   contracts and wallet parts), which leaves the earlier rows at zero for
   those parts, again after `20261127091204` (a moved item counted for
   the owner that gave it), again after `20261130071545` (the price
-  guard against one listing), and again after `20261130080258` (jobs
-  with their fee and real inputs).
+  guard against one listing), again after `20261130080258` (jobs
+  with their fee and real inputs), and again after `20261222074324` (jobs
+  at the hangar's snapshot).
 
 ## The page
 
