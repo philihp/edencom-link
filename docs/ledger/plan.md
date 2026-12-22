@@ -538,7 +538,8 @@ Steps 1 to 3 change nothing in production.
 | 4 PR, migration | ✅ PR #1379 merged 2026-12-02; the migration is applied |
 | Rule version 2 | 2026-12-03 (the owner: gifts, except the capital ships paid in advance; 90 days; the same character or corporation): customer deposits `2200`, advance sales, gifts, a new migration `ledger_deposits`. Lab: [measurements.md](measurements.md) "Stage 5, rule version 2": 1 advance sale (5.6 B), 14 gifts (44.4 B), all checks pass. 8 of the 10 capital contracts have no payment in the record |
 | Rule version 3 | 2026-12-08 (the owner: capital ships built to order, deals of 6+ months, payment from the same character): 365-day window for a capital hull (by SDE group), deposits of 500,000,000 ISK held 365 days, "payment not found". No migration. Lab: [measurements.md](measurements.md) "Stage 5, rule version 3": 5 capital contracts, 1 paid (5.6 B), 4 payment not found (19.7 B), no other payment route found |
-| 6 Dry run, 7 Live | not started: `pnpm run ledger-build -- --user <uuid> --dry-run`, then a build with the budget (1,167 rows) |
+| 6 Dry run | ✅ 2026-12-22 19:45 UTC, the owner's group (9 characters, 1 corporation): 17 zero-price contracts (1 advance sale 5.6 B, 12 gifts 26.0 B, 4 payment not found 19.7 B), 167 deposits (157 released, 9 open, 2.9 B), 975 rows of the 1,167 budget, I-4, I-12 and the Deposit check pass, 48 s |
+| 7 Live | ✅ 2026-12-22 20:37 UTC, the owner's go: run 1, the same 975 rows and checksum `2ac41d12…f666` as the dry run; every database check passes; I-1: the five wallet tables have the same row counts before and after. Run 1 activated (no run retired). No page reads `ledger_books` yet |
 | 8 Soak, 9 Gate 5 | not started |
 
 ### Other readers of the ledger
