@@ -27,7 +27,7 @@ import { LinkButton } from './linkButton'
 import { DescriptionControl } from './descriptionControl'
 import { ProjectControls } from './projectControls'
 import { ProjectDescription } from './projectDescription'
-import { callShares, needCallState, needCallsOf, overallCallShares, type CallShare } from '../calls'
+import { callShares, needCallState, needCallsOf, notAccepted, overallCallShares, type CallShare } from '../calls'
 import { ClaimBar, type BarSlice } from '../claimBar'
 import type { ProjectCall } from '../loadCalls'
 import { CallControl, type CallJob } from './callControl'
@@ -211,12 +211,12 @@ export const ProjectView = ({
               quantity: ownCall?.quantity ?? 0,
               inBuild: ownCall?.locked ?? 0,
               max: ownDelivered(need.typeId) + (ownCall?.locked ?? 0) + callState.open,
-              signedUp: activeJobs.some((l) => ownJobIds.has(l.job.jobId)),
               jobs: map(
                 (l): CallJob => ({
                   name: l.job.name,
                   signedUp: signedUpByJob[l.job.jobId] ?? 0,
                   limit: l.job.participantLimit ?? null,
+                  accepted: ownJobIds.has(l.job.jobId),
                 }),
                 activeJobs
               ),
@@ -522,6 +522,14 @@ export const ProjectView = ({
                       <span className={styles.linkedAction}>
                         <LinkButton projectId={project.id} jobId={l.job.jobId} verb="unlink" />
                       </span>
+                    ) : null}
+                    {canCall && isActive(l.job) && !ownJobIds.has(l.job.jobId) ? (
+                      <div role="status" className={styles.jobNotice}>
+                        {notAccepted({
+                          signedUp: signedUpByJob[l.job.jobId] ?? 0,
+                          limit: l.job.participantLimit ?? null,
+                        })}
+                      </div>
                     ) : null}
                   </div>
                 ))}

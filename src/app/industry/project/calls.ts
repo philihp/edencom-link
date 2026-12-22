@@ -202,3 +202,10 @@ export const parseCallQuantity = (raw: unknown): number | null => {
   const n = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d{1,12}$/.test(raw.trim()) ? Number(raw) : NaN
   return Number.isSafeInteger(n) && n > 0 ? n : null
 }
+
+// The notice under a job that no character of the viewer accepted in game. It
+// does not stop a call.
+export const notAccepted = (j: { signedUp: number; limit: number | null }): string =>
+  j.limit != null && j.signedUp >= j.limit
+    ? 'None of your characters accepted this job, and it is full in game.'
+    : 'None of your characters accepted this job. Accept it in game.'

@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, useTransition, type MouseEvent } from 'rea
 import { createPortal } from 'react-dom'
 
 import { saveCall, withdrawCall } from '../callActions'
+import { notAccepted } from '../calls'
 import { formatUnits } from '../format'
 import styles from '../project.module.css'
 
@@ -17,6 +18,8 @@ export type CallJob = {
   // no limit known).
   signedUp: number
   limit: number | null
+  // A character of the viewer accepted the job in game.
+  accepted: boolean
 }
 
 type CallControlProps = {
@@ -29,8 +32,6 @@ type CallControlProps = {
   max: number
   // Units of the viewer's call that a build stands behind.
   inBuild: number
-  // A character of the viewer signed up for a job of this component.
-  signedUp: boolean
   jobs: readonly CallJob[]
 }
 
@@ -39,7 +40,7 @@ const jobLine = (j: CallJob): string =>
     ? `${formatUnits(j.signedUp)} signed up`
     : `${formatUnits(j.signedUp)} of ${formatUnits(j.limit)} signed up`
 
-export const CallControl = ({ projectId, typeId, name, quantity, max, inBuild, signedUp, jobs }: CallControlProps) => {
+export const CallControl = ({ projectId, typeId, name, quantity, max, inBuild, jobs }: CallControlProps) => {
   const dialog = useRef<HTMLDialogElement>(null)
   const [value, setValue] = useState(String(quantity > 0 ? quantity : Math.max(1, max)))
   const [error, setError] = useState<string | null>(null)
@@ -65,8 +66,6 @@ export const CallControl = ({ projectId, typeId, name, quantity, max, inBuild, s
       else dialog.current?.close()
     })
 
-  const full = !signedUp && jobs.every((j) => j.limit != null && j.signedUp >= j.limit)
-
   return (
     <>
       <button type="button" className={`quiet ${styles.callButton}`} onClick={open}>
@@ -87,17 +86,15 @@ export const CallControl = ({ projectId, typeId, name, quantity, max, inBuild, s
                 <h2 className={styles.callTitle}>{name}</h2>
                 <div className={styles.callJobs}>
                   {jobs.map((j) => (
-                    <div key={j.name} className={styles.callJob}>
-                      <span className={styles.componentName}>{j.name}</span>
-                      <span className={styles.num}>{jobLine(j)}</span>
+                    <div key={j.name}>
+                      <div className={styles.callJob}>
+                        <span className={styles.componentName}>{j.name}</span>
+                        <span className={styles.num}>{jobLine(j)}</span>
+                      </div>
+                      {j.accepted ? null : <div className={styles.callNotice}>{notAccepted(j)}</div>}
                     </div>
                   ))}
                 </div>
-                {signedUp ? null : (
-                  <div role="status" className={styles.callNotice}>
-                    {full ? 'This job is full in game.' : 'Sign up for this job in game first.'}
-                  </div>
-                )}
                 <label className={styles.callField}>
                   <span>units</span>
                   <input
@@ -107,7 +104,7 @@ export const CallControl = ({ projectId, typeId, name, quantity, max, inBuild, s
                     max={Math.max(1, max)}
                     step={1}
                     value={value}
-                    disabled={!signedUp || pending}
+                    disabled={pending}
                     onChange={(event) => setValue(event.target.value)}
                   />
                   <span className={styles.num}>of {formatUnits(Math.max(0, max))}</span>
@@ -124,7 +121,7 @@ export const CallControl = ({ projectId, typeId, name, quantity, max, inBuild, s
                   </div>
                 ) : null}
                 <div className={styles.callButtons}>
-                  <button type="submit" className="primary" disabled={!signedUp || pending || max <= 0}>
+                  <button type="submit" className="primary" disabled={pending || max <= 0}>
                     {pending ? '…' : quantity > 0 ? 'change' : 'call'}
                   </button>
                   {quantity > 0 ? (
