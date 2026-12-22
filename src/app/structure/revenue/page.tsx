@@ -3,7 +3,9 @@ import { redirect } from 'next/navigation'
 
 import { createClient } from '@/utils/supabase/server'
 
+import { ledgerEnabled } from '../../../ledger/flag'
 import { establishedUser } from '../../account/lib/establishedUser'
+import { isChancellor } from '../../account/settings/chancellor/chancellor'
 import { DateTime } from '../../DateTime'
 import { formatIskValue } from '../../isk'
 import { Name } from '../../names'
@@ -11,6 +13,7 @@ import { fetchTypeNames } from '../../typeNames'
 import retro from '../../retro.module.css'
 import structureStyles from '../structures.module.css'
 import styles from './revenue.module.css'
+import { daySplit, groupParties, type GroupRow } from './split'
 
 const PAGE_SIZE = 1000
 
@@ -55,6 +58,19 @@ type JobRow = {
 const utcDay = (iso: string) => new Date(iso).toISOString().slice(0, 10)
 const nextUtcDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
 
+// The reader's group from the ledger (ledger_group(): own characters and the
+// corporations the reader directs), behind the `ledger` flag and the
+// Chancellor gate of /ledger. undefined: the gate is shut or the read failed,
+// and the page shows the day as it does without the ledger.
+const loadGroupParties = async (
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string
+): Promise<Set<string> | undefined> => {
+  if (!(await ledgerEnabled()) || !(await isChancellor(userId))) return undefined
+  const { data, error } = await supabase.rpc('ledger_group')
+  return error ? undefined : groupParties((data ?? []) as GroupRow[])
+}
+
 type RevenueParams = {
   searchParams: Promise<{ day?: string }>
 }
@@ -67,6 +83,7 @@ const RevenuePage = async ({ searchParams }: RevenueParams) => {
   if (!user) {
     redirect('/')
   }
+  const groupParties = loadGroupParties(supabase, user.id)
 
   // The distinct days that have tax events, newest first, drive the pager.
   // Only the date column is pulled, paged past the PostgREST row cap.
@@ -238,8 +255,9 @@ const RevenuePage = async ({ searchParams }: RevenueParams) => {
   // side). Summing them together reported a corp that runs everything under corp ownership as
   // having NEGATIVE tax revenue; see src/app/structure/measureRollup.ts, which is what turns those
   // outgoing rows into the /structure cost-avoidance figure.
-  const dayRevenue = entries.reduce((sum, e) => sum + Math.max(0, Number(e.amount ?? 0)), 0)
-  const dayPaid = entries.reduce((sum, e) => sum + Math.min(0, Number(e.amount ?? 0)), 0)
+  // With the ledger, tax that the reader's own group paid is a transfer inside
+  // the group and is split off the revenue (src/app/structure/revenue/split.ts).
+  const split = daySplit(entries, await groupParties)
 
   const pager = day && (
     <nav className={styles.pager}>
@@ -314,17 +332,26 @@ const RevenuePage = async ({ searchParams }: RevenueParams) => {
               </tbody>
               <tfoot>
                 <tr>
-                  <th>Received</th>
+                  <th>{split.fromGroup === undefined ? 'Received' : 'Received from others'}</th>
                   <th />
-                  <th className={retro.num}>{formatIskValue(dayRevenue)}</th>
+                  <th className={retro.num}>{formatIskValue(split.fromOthers)}</th>
                   <th />
                   <th />
                 </tr>
-                {dayPaid < 0 && (
+                {split.fromGroup !== undefined && split.fromGroup > 0 && (
+                  <tr>
+                    <th>Received from our group</th>
+                    <th />
+                    <th className={retro.num}>{formatIskValue(split.fromGroup)}</th>
+                    <th />
+                    <th />
+                  </tr>
+                )}
+                {split.paidToSelf < 0 && (
                   <tr>
                     <th>Paid to self</th>
                     <th />
-                    <th className={retro.num}>{formatIskValue(dayPaid)}</th>
+                    <th className={retro.num}>{formatIskValue(split.paidToSelf)}</th>
                     <th />
                     <th />
                   </tr>
