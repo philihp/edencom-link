@@ -459,7 +459,7 @@ Design note: [stage-1.md](stage-1.md). Shipped in #1312, #1313 and #1318.
 | 6 Dry run in production | ✅ 2026-11-20, 192 wallets |
 | 7 Live, with a budget | ✅ 2026-11-21, 1,020 rows of a 3,000 budget |
 | 8 Soak | 🔧 14 days from the cron merge (2026-11-21 19:03 UTC), to 2026-12-05 |
-| 9 Gate 1 | waits for the soak |
+| 9 Gate 1 | ✅ passed 2026-12-22 (the owner: "ok these gates are good") |
 
 Soak log (from the job's log line; counts only):
 
@@ -496,7 +496,7 @@ Design note: [stage-2.md](stage-2.md), written 2026-11-22. Lab and tests done
 | 6 Check in production | ✅ 2026-11-29 about 05:35 UTC, the owner's group, read in the owner's browser. 3-month window: less than one second, no error. 12-month window: about 3 seconds for the full page load, no error. Suspense 0.00% of 6,662 billion ISK moved in 12 months (lab: 0%). 2026-05 to 2026-11 proven with 0 unpaired transfers; 2025-12 to 2026-04 not proven, 3,480 unpaired `industry_job_tax` rows, all before the corporation journal starts (the lab result). P&L plus the other lines equals the cash change in each window. The read time is below the 8 s limit, so no rollup is necessary now |
 | 7 Live | does not apply (no stored rows) |
 | 8 Soak | 🔧 14 days from 2026-11-29, to 2026-12-13 |
-| 9 Gate 2 | waits |
+| 9 Gate 2 | ✅ passed 2026-12-22 |
 
 ### Stage 3 — status
 
@@ -510,7 +510,7 @@ soaks. The owner merged both PRs on 2026-11-29, before gate 2.
 | 4 PR, migration | ✅ #1358 and #1360 merged 2026-11-29 by the owner's decision, before gate 2 |
 | 6 Production check | ✅ 2026-11-30: `/market` with the flag on shows the fees, no error |
 | 8 Soak | 🔧 2026-11-30 → 2026-12-07 |
-| 9 Gate 3 | waits: the owner accepts the fee rule; judge the unallocated broker fee below zero |
+| 9 Gate 3 | ✅ passed 2026-12-22: the owner accepts the fee rule (about 88% of broker fee ISK on a trade, the rest paid at order placement) |
 
 ### Stage 4 — status
 
@@ -540,3 +540,13 @@ Steps 1 to 3 change nothing in production.
 | Rule version 3 | 2026-12-08 (the owner: capital ships built to order, deals of 6+ months, payment from the same character): 365-day window for a capital hull (by SDE group), deposits of 500,000,000 ISK held 365 days, "payment not found". No migration. Lab: [measurements.md](measurements.md) "Stage 5, rule version 3": 5 capital contracts, 1 paid (5.6 B), 4 payment not found (19.7 B), no other payment route found |
 | 6 Dry run, 7 Live | not started: `pnpm run ledger-build -- --user <uuid> --dry-run`, then a build with the budget (1,167 rows) |
 | 8 Soak, 9 Gate 5 | not started |
+
+### Other readers of the ledger
+
+Behind the `ledger` flag and the Chancellor gate, as `/ledger` and `/market`,
+until stage 7. With the gate shut, each reads as it did before.
+
+| Reader | What it reads | What changes |
+| :----- | :------------ | :----------- |
+| MCP `wallet_summary` | `ledger_cash_statement()`, group scope, over the tool's window of days (`src/ledger/walletSummary.ts`) | The activity is by ledger account, with transfers inside the group left out, the Suspense ISK and the months that are not proven, in place of the raw corporation journal by `ref_type` |
+| `/structure/revenue` | `ledger_group()` and the `transfer` flag of `industry_job_tax` (`src/app/structure/revenue/split.ts`) | The day total splits tax that a character or corporation of the reader's own group paid ("Received from our group") from the revenue ("Received from others"). The rows still come from the journal, since `ledger_cash_line` has no `description` (the old job id fallback) |

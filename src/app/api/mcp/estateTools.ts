@@ -28,6 +28,17 @@ import { searchSdeSystems } from '@/sdeSystems'
 import { getSdeTypeNames } from '@/sdeTypes'
 import { AT_PARAM_ERROR, parseAtParam } from '@/utils/atParam'
 import { createBearerClient } from '@/utils/supabase/bearer'
+import { isChancellor } from '@/app/account/settings/chancellor/chancellor'
+import { ACCOUNTS } from '@/ledger/chart'
+import { ledgerEnabled } from '@/ledger/flag'
+import { parseStatement } from '@/ledger/statement'
+import {
+  dayWindow,
+  type DivisionBalanceRow,
+  type LedgerWalletSummary,
+  ledgerWalletSummary,
+  newestPerDivision,
+} from '@/ledger/walletSummary'
 
 import {
   dataFreshness,
@@ -53,6 +64,62 @@ type SupabaseClient = ReturnType<typeof createBearerClient>
 // verified token rides under 'http.authInfo' rather than 1.x's flat 'extra'.
 const clientFor = (ctx: { http?: { authInfo?: AuthInfo } }): SupabaseClient | null =>
   ctx.http?.authInfo?.token ? createBearerClient(ctx.http.authInfo.token) : null
+
+// The seven wallet divisions of a corporation.
+const CORP_DIVISIONS = [1, 2, 3, 4, 5, 6, 7] as const
+
+// The ledger read gives up after this long, so a slow statement never holds
+// the tool (as on /market, docs/ledger/stage-3.md).
+const LEDGER_TIMEOUT_MS = 4000
+
+// wallet_summary's activity from the ledger: only with the `ledger` flag on
+// and for a Chancellor, as /ledger (stage 7 opens it to all). undefined: the
+// gate is shut, or the read failed or was slow.
+const loadLedgerSummary = async (
+  supabase: SupabaseClient,
+  userId: unknown,
+  days: number
+): Promise<LedgerWalletSummary | undefined> => {
+  if (typeof userId !== 'string' || !(await ledgerEnabled()) || !(await isChancellor(userId))) return undefined
+  try {
+    const window = dayWindow(new Date(), days)
+    const { data, error } = await supabase
+      .rpc('ledger_cash_statement', { p_from: window.from, p_to: window.to, p_scope: 'group' })
+      .abortSignal(AbortSignal.timeout(LEDGER_TIMEOUT_MS))
+    const statement = error ? null : parseStatement(data)
+    return statement ? ledgerWalletSummary(statement, ACCOUNTS) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// wallet_summary's activity without the ledger: every visible corporation
+// journal row in the window, summed by ref_type.
+const corporationMovements = async (supabase: SupabaseClient, since: string) => {
+  const journal = await fetchAllRows<{ ref_type: string; amount: number | string | null }>((from, to) =>
+    supabase
+      .from('corp_wallet_journal')
+      .select('ref_type, amount')
+      .gte('date', since)
+      .order('date', { ascending: false })
+      .range(from, to)
+  )
+  const byRefType = new Map<string, { entries: number; total: number }>()
+  journal.forEach((r) => {
+    const entry = byRefType.get(r.ref_type) ?? { entries: 0, total: 0 }
+    entry.entries += 1
+    entry.total += Number(r.amount ?? 0)
+    byRefType.set(r.ref_type, entry)
+  })
+  const movements = [...byRefType]
+    .map(([ref_type, v]) => ({ ref_type, ...v }))
+    .sort((a, b) => Math.abs(b.total) - Math.abs(a.total))
+  return {
+    corporation_movements_by_type: movements,
+    corporation_net_over_window: movements.reduce((sum, m) => sum + m.total, 0),
+    note: 'Corporation division balances come from the newest wallet-journal entry of each division, so a division with no recent entries may be stale.',
+  }
+}
 
 const capNote = (total: number, shown: number, what: string): string | undefined =>
   total > shown ? `Showing the first ${shown} of ${total} ${what}; counts and totals cover everything.` : undefined
@@ -573,67 +640,57 @@ export const registerEstateTools = (server: McpServer): void => {
 
       // Corp division balances: each journal entry carries the running balance
       // after it, so the newest entry per (corporation, division) is current.
-      const { data: recentJournal } = await supabase
-        .from('corp_wallet_journal')
-        .select('corporation_id, division, balance, date')
-        .order('date', { ascending: false })
-        .limit(500)
-      const divisionBalances = new Map<
-        string,
-        { corporation: string; division: number; balance: number; as_of: string }
-      >()
-      ;(
-        (recentJournal ?? []) as Array<{
-          corporation_id: number | string
-          division: number
-          balance: number | string | null
-          date: string
-        }>
-      ).forEach((r) => {
-        const key = `${r.corporation_id}:${r.division}`
-        if (divisionBalances.has(key) || r.balance == null) return
-        divisionBalances.set(key, {
-          corporation: owners.nameById.get(String(r.corporation_id)) ?? String(r.corporation_id),
-          division: r.division,
-          balance: Number(r.balance),
-          as_of: r.date,
-        })
-      })
-
-      // Where the corp wallet moved over the window, by entry type.
-      const journal = await fetchAllRows<{ ref_type: string; amount: number | string | null }>((from, to) =>
-        supabase
-          .from('corp_wallet_journal')
-          .select('ref_type, amount')
-          .gte('date', since)
-          .order('date', { ascending: false })
-          .range(from, to)
+      // One indexed read per division: the newest 500 rows over every
+      // corporation, read before, left out a division with no row among them.
+      const divisionRows = await Promise.all(
+        owners.corporationIds.flatMap((corporationId) =>
+          CORP_DIVISIONS.map(async (division) => {
+            const { data } = await supabase
+              .from('corp_wallet_journal')
+              .select('corporation_id, division, balance, date')
+              .eq('corporation_id', corporationId)
+              .eq('division', division)
+              .not('balance', 'is', null)
+              .order('date', { ascending: false })
+              .limit(1)
+              .maybeSingle()
+            return (data ?? null) as DivisionBalanceRow | null
+          })
+        )
       )
-      const byRefType = new Map<string, { entries: number; total: number }>()
-      journal.forEach((r) => {
-        const entry = byRefType.get(r.ref_type) ?? { entries: 0, total: 0 }
-        entry.entries += 1
-        entry.total += Number(r.amount ?? 0)
-        byRefType.set(r.ref_type, entry)
-      })
-      const movements = [...byRefType]
-        .map(([ref_type, v]) => ({ ref_type, ...v }))
-        .sort((a, b) => Math.abs(b.total) - Math.abs(a.total))
+      const divisionBalances = new Map(
+        newestPerDivision(divisionRows).map((r) => [
+          `${r.corporation_id}:${r.division}`,
+          {
+            corporation: owners.nameById.get(String(r.corporation_id)) ?? String(r.corporation_id),
+            division: Number(r.division),
+            balance: Number(r.balance),
+            as_of: r.date,
+          },
+        ])
+      )
 
-      const characterTotal = balances.reduce((sum, b) => sum + (b.balance ?? 0), 0)
-      const corpTotal = [...divisionBalances.values()].reduce((sum, d) => sum + d.balance, 0)
+      // Behind the `ledger` flag and the Chancellor gate of /ledger, the
+      // activity comes from the group's cash statement, not from the raw
+      // corporation journal (docs/ledger/plan.md). undefined: the gate is
+      // shut, or the read failed; the raw breakdown is then given.
+      const ledger = await loadLedgerSummary(supabase, ctx.http?.authInfo?.extra?.userId, windowDays)
+      const activity = ledger
+        ? {
+            ledger,
+            note: 'Activity is the ledger of your group: your characters and the corporations you direct, with transfers between them left out. net_isk is the cash effect: income positive, spending negative. A month is proven when every wallet balance chain holds. Corporation division balances come from the newest wallet-journal entry of each division.',
+          }
+        : await corporationMovements(supabase, since)
 
       return textResult({
         characters: balances.sort((a, b) => (b.balance ?? 0) - (a.balance ?? 0)),
-        total_character_isk: characterTotal,
+        total_character_isk: balances.reduce((sum, b) => sum + (b.balance ?? 0), 0),
         corporation_divisions: [...divisionBalances.values()].sort(
           (a, b) => a.corporation.localeCompare(b.corporation) || a.division - b.division
         ),
-        total_corporation_isk: corpTotal,
+        total_corporation_isk: [...divisionBalances.values()].reduce((sum, d) => sum + d.balance, 0),
         window_days: windowDays,
-        corporation_movements_by_type: movements,
-        corporation_net_over_window: movements.reduce((sum, m) => sum + m.total, 0),
-        note: 'Corporation division balances come from the newest wallet-journal entry per division, so a division with no recent entries may be stale.',
+        ...activity,
         data_refreshed: await dataFreshness(supabase, ['character-status', 'corp-wallet-journal']),
       })
     }
