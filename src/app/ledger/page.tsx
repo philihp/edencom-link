@@ -8,11 +8,13 @@
 // or when it answers anything that is not the contract's JSON, the page fails
 // closed: it says the statement is not available and draws no figure. The
 // fold is the pure src/ledger/statement.ts.
+import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { uniq } from 'ramda'
 
 import { createClient } from '@/utils/supabase/server'
 
+import { type BookRow, type Books, booksOf } from '../../ledger/books'
 import { ledgerEnabled } from '../../ledger/flag'
 import { formatCents } from '../../ledger/money'
 import {
@@ -33,6 +35,7 @@ import {
 import { establishedUser } from '../account/lib/establishedUser'
 import { isChancellor } from '../account/settings/chancellor/chancellor'
 import { formatIskValue } from '../isk'
+import { Name } from '../names'
 import retro from '../retro.module.css'
 import { LedgerControls, type WalletOption } from './controls'
 
@@ -196,6 +199,98 @@ const SuspenseList = ({ view }: { view: LedgerView }) => (
   </>
 )
 
+const PAGE_ROWS = 1000
+
+// The run rows of ledger_books that the page shows: customer deposits and
+// contract sales of the active run, paged past the row cap.
+const readBooks = async (
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  from = 0,
+  acc: BookRow[] = []
+): Promise<BookRow[] | null> => {
+  const { data, error } = await supabase
+    .from('ledger_books')
+    .select('run_id, account_code, amount, date, kind, source_id, counterparty_id')
+    .eq('source', 'run')
+    .in('account_code', ['2200', '4100'])
+    .order('date')
+    .order('source_id')
+    .range(from, from + PAGE_ROWS - 1)
+  if (error) return null
+  const rows = (data ?? []) as BookRow[]
+  acc.push(...rows)
+  return rows.length < PAGE_ROWS ? acc : readBooks(supabase, from + PAGE_ROWS, acc)
+}
+
+const StoredRun = ({ books, names }: { books: Books; names: Map<string, string> }) => (
+  <>
+    <h2>Customer deposits</h2>
+    {books.held.length === 0 ? (
+      <p>None held.</p>
+    ) : (
+      <table className={retro.retro}>
+        <thead>
+          <tr>
+            <th>Counterparty</th>
+            <th className={retro.num}>Payments</th>
+            <th>Last payment</th>
+            <th className={retro.num}>Held ISK</th>
+          </tr>
+        </thead>
+        <tbody>
+          {books.held.map((d) => (
+            <tr key={d.counterpartyId}>
+              <td>
+                <Name name={names.get(d.counterpartyId)} id={d.counterpartyId} />
+              </td>
+              <td className={retro.num}>{d.payments}</td>
+              <td>{d.lastPaid.slice(0, 10)}</td>
+              <td className={retro.num}>{isk(d.heldCents)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th>Total</th>
+            <th />
+            <th />
+            <th className={retro.num}>{isk(books.heldCents)}</th>
+          </tr>
+        </tfoot>
+      </table>
+    )}
+    <h2>Advance sales</h2>
+    {books.advanceSales.length === 0 ? (
+      <p>None.</p>
+    ) : (
+      <table className={retro.retro}>
+        <thead>
+          <tr>
+            <th>Completed</th>
+            <th>Contract</th>
+            <th>Counterparty</th>
+            <th className={retro.num}>Revenue ISK</th>
+          </tr>
+        </thead>
+        <tbody>
+          {books.advanceSales.map((a) => (
+            <tr key={a.contractId}>
+              <td>{a.date.slice(0, 10)}</td>
+              <td>
+                <Link href={`/contract/${a.contractId}`}>{a.contractId}</Link>
+              </td>
+              <td>
+                {a.counterpartyId === null ? '—' : <Name name={names.get(a.counterpartyId)} id={a.counterpartyId} />}
+              </td>
+              <td className={retro.num}>{isk(a.revenueCents)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )}
+  </>
+)
+
 const NotAvailable = () => (
   <p>
     The ledger statement is not available. The database does not have the cash ledger yet, or it gave an answer this
@@ -214,7 +309,7 @@ const LedgerPage = async ({ searchParams }: LedgerParams) => {
   const months = windowMonths(params.months)
   const window = monthWindow(new Date(), months)
 
-  const [group, segments, accounts, registrations] = await Promise.all([
+  const [group, segments, accounts, registrations, bookRows] = await Promise.all([
     supabase.rpc('ledger_group'),
     supabase
       .from('ledger_wallet_segment')
@@ -223,7 +318,17 @@ const LedgerPage = async ({ searchParams }: LedgerParams) => {
       .limit(5000),
     supabase.from('ledger_account').select('code, name, kind'),
     supabase.from('registration').select('id, name'),
+    readBooks(supabase),
   ])
+  // The active stored run (stage 5). null: the read failed; no row: no run.
+  const books = bookRows === null || bookRows.length === 0 ? null : booksOf(bookRows)
+  const counterpartyIds = books
+    ? uniq([...books.held.map((d) => d.counterpartyId), ...books.advanceSales.flatMap((a) => a.counterpartyId ?? [])])
+    : []
+  const { data: counterpartyRows } = counterpartyIds.length
+    ? await supabase.from('universe_name').select('id, name').in('id', counterpartyIds)
+    : { data: [] }
+  const counterpartyNames = new Map((counterpartyRows ?? []).map((r) => [String(r.id), String(r.name)]))
   const wallets =
     group.error || segments.error
       ? []
@@ -283,6 +388,7 @@ const LedgerPage = async ({ searchParams }: LedgerParams) => {
             cash change.
           </p>
           <OtherLines view={view} />
+          {books !== null && <StoredRun books={books} names={counterpartyNames} />}
           {statement !== null && statement.unpaired.length > 0 && (
             <>
               <h2>Unpaired internal transfers</h2>
