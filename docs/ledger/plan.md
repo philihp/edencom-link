@@ -540,7 +540,10 @@ Steps 1 to 3 change nothing in production.
 | Rule version 3 | 2026-12-08 (the owner: capital ships built to order, deals of 6+ months, payment from the same character): 365-day window for a capital hull (by SDE group), deposits of 500,000,000 ISK held 365 days, "payment not found". No migration. Lab: [measurements.md](measurements.md) "Stage 5, rule version 3": 5 capital contracts, 1 paid (5.6 B), 4 payment not found (19.7 B), no other payment route found |
 | 6 Dry run | ✅ 2026-12-22 19:45 UTC, the owner's group (9 characters, 1 corporation): 17 zero-price contracts (1 advance sale 5.6 B, 12 gifts 26.0 B, 4 payment not found 19.7 B), 167 deposits (157 released, 9 open, 2.9 B), 975 rows of the 1,167 budget, I-4, I-12 and the Deposit check pass, 48 s |
 | 7 Live | ✅ 2026-12-22 20:37 UTC, the owner's go: run 1, the same 975 rows and checksum `2ac41d12…f666` as the dry run; every database check passes; I-1: the five wallet tables have the same row counts before and after. Run 1 activated (no run retired). No page reads `ledger_books` yet |
-| 8 Soak, 9 Gate 5 | not started |
+| Gate 5 evidence | ✅ 2026-12-22 20:57 UTC: run 2, a second build from the same sources (`as_of` 12:19:24 UTC), gave the same checksum `2ac41d12…f666` and passed every check. The pointer change and the change back: run 2 activated (run 1 retired), then run 1 activated again (run 2 retired) |
+| Page | `/ledger` shows the active run: the customer deposits still held, by counterparty, and the advance sales (`src/ledger/books.ts`) |
+| 8 Soak | 🔧 14 days from 2026-12-22, with the parallel run of `payments.ts` |
+| 9 Gate 5 | waits for the soak |
 
 ### Other readers of the ledger
 
