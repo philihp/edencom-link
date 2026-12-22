@@ -336,7 +336,12 @@ export const dispatchJobForCharacters = async (
 // representative character's corporation — the same grouping dispatchRefresh
 // sends — so forEachCorporation can fall back through them if the
 // representative lacks the in-game role the corp endpoint requires.
-export const dispatchSingleJob = async (userId: string, job: string, character: Character | null): Promise<void> => {
+// Answers 'covered' when a recent run of the same work stood in for it.
+export const dispatchSingleJob = async (
+  userId: string,
+  job: string,
+  character: Character | null
+): Promise<'started' | 'covered'> => {
   // Imported lazily for the same build-time reason as dispatchRefresh above.
   const { sudoSupabase, groupRegistrationIdsByCorporation } = await import('@/supabase.js')
 
@@ -367,7 +372,7 @@ export const dispatchSingleJob = async (userId: string, job: string, character: 
   const { kept } = coalesce([{ key }], await loadRecentTasks(sudoSupabase, userId, corporationById, now), now)
   if (kept.length === 0) {
     console.log(`[dispatchSingleJob] ${job} for ${character?.name ?? 'account'} already covered by a recent run`)
-    return
+    return 'covered'
   }
 
   const { data: inserted, error } = await sudoSupabase
@@ -387,6 +392,7 @@ export const dispatchSingleJob = async (userId: string, job: string, character: 
   console.log(
     `[dispatchSingleJob] started ${job} for ${character?.name ?? 'account'} taskId=${inserted.id} run=${run.runId}`
   )
+  return 'started'
 }
 
 // The refresh button of an industry project page, and of the freelance cell
