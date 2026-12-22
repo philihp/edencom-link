@@ -67,7 +67,7 @@ One row = one rule of one account.
 | `kind`               | text                  | `trade` \| `contract` \| `mercenary-den` \| `structure-fuel`                              |
 | `enabled`            | boolean               | default true; the switch in settings                                                      |
 | `to_channel`         | boolean               | default true; post in the account's server channels                                      |
-| `discord_channel_id` | uuid → discord_channel | with `to_channel`: one channel (`kind = 'channel'`); null = every live channel; cascade   |
+| `discord_channel_id` | uuid → discord_channel | with `to_channel`: one channel (`kind = 'channel'`); null = every live channel; set null when the channel goes |
 | `to_dm`              | boolean               | default false; send a DM to the account's DM target (see "Delivery targets")             |
 | `side`               | text                  | trade: `buy` \| `sell` \| `both`                                                          |
 | `percentile`         | numeric               | trade: 50–99.9; null when `min_isk` is the only limit                                     |
@@ -96,7 +96,9 @@ The den and fuel kinds have no parameters in this stage. A migration writes
 one enabled row of each kind for each account that has a linked channel,
 with `to_channel = true` and `to_dm = false`, so the present behaviour does
 not change. A new account gets the two rows when it links its first target
-of either kind, with the switch of that kind on.
+of either kind, with the switch of that kind on. (Built for channels
+2026-12-20: a trigger on `discord_channel` insert, migration
+`20261220174650`; the DM stage extends it to a `kind = 'dm'` row.)
 
 ### `discord_channel` gets a `kind` (delivery targets)
 

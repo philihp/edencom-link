@@ -86,7 +86,7 @@ export const composeDenPing = ({ planet, planetId, reinforcementEnd }) => {
  *   planet: { system_name?: string | null, celestial_index?: number | null } | null,
  *   prevObservation: { reinforcement_end?: string | null } | null,
  *   newObservation: { reinforcement_end?: string | null },
- *   channels: { id: string }[],
+ *   channels: { id: string, rule_id?: string }[],
  *   now?: Date,
  * }} params
  */
@@ -110,6 +110,7 @@ export const planDenNotifications = ({
       source,
       transport: 'discord',
       discord_channel_id: channel.id,
+      rule_id: channel.rule_id ?? null,
       subject,
       body,
       scheduled_at: now.toISOString(),

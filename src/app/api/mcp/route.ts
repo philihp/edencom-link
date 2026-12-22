@@ -9,7 +9,9 @@
 // remember_ship writes the next version of a held ship's memory (all four
 // write only rows the caller owns or holds; none calls ESI or changes the
 // game). languageTools.ts's remember_language appends one observation to the
-// members-public language ledger, from a mail in the caller's own copy. wikiTools.ts is admin-only: search_wiki and read_wiki_page answer a
+// members-public language ledger, from a mail in the caller's own copy.
+// refreshTools.ts's refresh_job starts the on-demand extract run of one
+// refresh button of /account/registrations, with its guards. wikiTools.ts is admin-only: search_wiki and read_wiki_page answer a
 // Chancellor and say "not found" to everyone else.
 import { createMcpHandler, withMcpAuth } from 'mcp-handler'
 
@@ -23,6 +25,7 @@ import { registerLinkTools } from './linkTools'
 import { registerMailTools } from './mailTools'
 import { registerMemoryTools } from './memoryTools'
 import { registerPublicContractTools } from './publicContractTools'
+import { registerRefreshTools } from './refreshTools'
 import { registerShippingTools } from './shippingTools'
 import { registerSkillTools } from './skillTools'
 import { registerTools } from './tools'
@@ -52,6 +55,7 @@ const handler = createMcpHandler(
     registerMemoryTools(server)
     registerLanguageTools(server)
     registerWikiTools(server)
+    registerRefreshTools(server)
   },
   {
     serverInfo: { name: 'edencom-link', version: '1.0.0' },

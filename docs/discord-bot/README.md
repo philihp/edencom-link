@@ -70,7 +70,9 @@ Scope for making edencom.link double as a Discord application. Two goals
   trades above a percentile of their own trades, expensive contracts
   delivered or completed, and on/off for the den and fuel alerts. Also
   restarts delivery: on that date the outbox had never held a row and the
-  sender had no cron.
+  sender had no cron. PR 2 of its plan (the enqueue starts the sender; hourly
+  backstop cron) was built first, 2026-12-20, with PR 1 (rules, den/fuel
+  switches) and PR 3 (trade rules) in the same pull request.
   Amended 2026-12-19: each rule goes to a channel (bot post), to the
   owner's Discord DMs, or both. A DM target is a `discord_channel` row with
   `kind = 'dm'`, so the outbox and the sender stay as they are.

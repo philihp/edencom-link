@@ -1004,6 +1004,18 @@
   color: var(--warn);
 }
 
+.callJob + .callNotice {
+  margin-top: 2px;
+}
+
+/* Under a job row: no character of the viewer accepted the job in game. */
+.jobNotice {
+  grid-column: 1 / -1;
+  padding-top: 2px;
+  font-size: 12px;
+  color: var(--warn);
+}
+
 .callField {
   display: flex;
   align-items: center;

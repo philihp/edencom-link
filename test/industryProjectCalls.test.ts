@@ -8,6 +8,7 @@ import {
   callShares,
   maxCall,
   needCallState,
+  notAccepted,
   overallCallShares,
   parseCallQuantity,
   type CallFact,
@@ -136,4 +137,16 @@ test('a quantity is a whole number above zero', () => {
   assert.equal(parseCallQuantity('-3'), null)
   assert.equal(parseCallQuantity('2.5'), null)
   assert.equal(parseCallQuantity(undefined), null)
+})
+
+test('the notice under a job no character of the viewer accepted: full only at the limit', () => {
+  assert.equal(
+    notAccepted({ signedUp: 3, limit: null }),
+    'None of your characters accepted this job. Accept it in game.'
+  )
+  assert.equal(notAccepted({ signedUp: 4, limit: 5 }), 'None of your characters accepted this job. Accept it in game.')
+  assert.equal(
+    notAccepted({ signedUp: 5, limit: 5 }),
+    'None of your characters accepted this job, and it is full in game.'
+  )
 })

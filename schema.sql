@@ -266,6 +266,8 @@ drop table if exists public.bpo_share            cascade;
 drop table if exists public.corp_bpo_share       cascade;
 drop table if exists public.discord_link_code    cascade;
 drop table if exists public.notification         cascade;
+drop table if exists public.notification_rule    cascade;
+drop function if exists public.notification_trade_matches(text, bigint[], timestamptz);
 drop table if exists public.discord_channel      cascade;
 drop table if exists public.gice_account         cascade;
 drop table if exists public.heartbeat            cascade;
@@ -13176,6 +13178,136 @@ create policy "Users remove own linked channels"
 grant select, delete on public.discord_channel to authenticated;
 grant all            on public.discord_channel to service_role;
 
+-- ── notification_rule ─────────────────────────────────────────────────────
+-- Alert rules that each user sets (docs/discord-bot/08-configurable-alerts.md).
+-- One row = one rule of one account: kind, on/off, the channel (null = every
+-- live channel of the account), and the parameters of the kind. The den and
+-- fuel kinds have no parameters and one row per account, made on the first
+-- linked channel by the trigger on discord_channel below.
+create table public.notification_rule (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  kind text not null
+    check (kind in ('trade', 'contract', 'mercenary-den', 'structure-fuel')),
+  enabled boolean not null default true,
+  -- null = every live channel of the account; removing the channel puts the
+  -- rule back on every channel rather than losing it
+  discord_channel_id uuid references public.discord_channel(id) on delete set null,
+  side text check (side in ('buy', 'sell', 'both')),
+  percentile numeric(4, 1) check (percentile >= 50 and percentile < 100),
+  min_isk numeric(20, 2) check (min_isk >= 0),
+  contract_events text[]
+    check (contract_events <@ array['delivered', 'completed', 'failed']::text[]),
+  include_corp boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint notification_rule_params check (
+    case kind
+      when 'trade' then
+        side is not null
+        and (percentile is not null or min_isk is not null)
+        and contract_events is null
+      when 'contract' then
+        min_isk is not null
+        and coalesce(cardinality(contract_events), 0) > 0
+        and side is null
+        and percentile is null
+      else
+        side is null
+        and percentile is null
+        and min_isk is null
+        and contract_events is null
+        and not include_corp
+    end
+  )
+);
+
+create index notification_rule_user_id_idx on public.notification_rule (user_id);
+create index notification_rule_discord_channel_id_idx on public.notification_rule (discord_channel_id);
+-- One den rule and one fuel rule per account: they have no parameters.
+create unique index notification_rule_singleton_idx
+  on public.notification_rule (user_id, kind)
+  where kind in ('mercenary-den', 'structure-fuel');
+
+create or replace function public.notification_rule_touch()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+create trigger notification_rule_touch
+  before update on public.notification_rule
+  for each row execute function public.notification_rule_touch();
+
+alter table public.notification_rule enable row level security;
+create policy "Users read own notification rules"
+  on public.notification_rule
+  for select
+  to authenticated
+  using (user_id = (select auth.uid()));
+create policy "Users write own notification rules"
+  on public.notification_rule
+  for insert
+  to authenticated
+  with check (
+    user_id = (select auth.uid())
+    and (
+      discord_channel_id is null
+      or exists (
+        select 1 from public.discord_channel c
+        where c.id = discord_channel_id and c.user_id = (select auth.uid())
+      )
+    )
+  );
+create policy "Users change own notification rules"
+  on public.notification_rule
+  for update
+  to authenticated
+  using (user_id = (select auth.uid()))
+  with check (
+    user_id = (select auth.uid())
+    and (
+      discord_channel_id is null
+      or exists (
+        select 1 from public.discord_channel c
+        where c.id = discord_channel_id and c.user_id = (select auth.uid())
+      )
+    )
+  );
+create policy "Users remove own notification rules"
+  on public.notification_rule
+  for delete
+  to authenticated
+  using (user_id = (select auth.uid()));
+
+grant select, insert, update, delete on public.notification_rule to authenticated;
+grant all                            on public.notification_rule to service_role;
+
+-- An account that links its first channel gets the den and fuel rules, on, so
+-- the alerts it got before the rules still come. A row that exists (turned
+-- off, say) is kept. Invoker rights: the interactions route writes channels
+-- on the service role.
+create or replace function public.notification_rule_defaults()
+returns trigger
+language plpgsql
+as $$
+begin
+  insert into public.notification_rule (user_id, kind)
+  values (new.user_id, 'mercenary-den'), (new.user_id, 'structure-fuel')
+  on conflict (user_id, kind) where kind in ('mercenary-den', 'structure-fuel') do nothing;
+  return new;
+end;
+$$;
+
+create trigger discord_channel_rule_defaults
+  after insert on public.discord_channel
+  for each row execute function public.notification_rule_defaults();
+
+
 -- ── notification ──────────────────────────────────────────────────────────
 -- Notification outbox (Discord stage 04,
 -- docs/discord-bot/04-reinforcement-detection.md). The generic shape from
@@ -13203,6 +13335,7 @@ create table public.notification (
   scheduled_at timestamptz not null,    -- when it should go out; now() for immediate pings
   sent_at timestamptz,                  -- when it actually went out; null = pending
   attempts int not null default 0,      -- failed delivery tries (sender gives up past a cap)
+  rule_id uuid references public.notification_rule(id) on delete set null, -- the rule that made it; null before rules
   created_at timestamptz not null default now()
 );
 
@@ -13221,6 +13354,8 @@ create index notification_due_idx
 create index notification_discord_channel_id_idx
   on public.notification (discord_channel_id);
 
+create index notification_rule_id_idx on public.notification (rule_id);
+
 alter table public.notification enable row level security;
 create policy "Users manage own notifications"
   on public.notification
@@ -13231,6 +13366,117 @@ create policy "Users manage own notifications"
 
 grant select, insert, update, delete on public.notification to authenticated;
 grant all                            on public.notification to service_role;
+
+-- Trade alerts (docs/discord-bot/08-configurable-alerts.md "Trades"): which of
+-- some just-inserted wallet transactions an enabled trade rule of their account
+-- matches. The extract composes the messages and writes the outbox rows
+-- (src/jobs/tradeAlertNotification.js).
+--
+-- A trade's value is quantity × unit price. A rule with a percentile compares
+-- it with the account's own trades of the same scope and side in the 90 days
+-- before the trade, and matches only with at least 30 of them; min_isk is a
+-- floor that applies also. No match for a trade before the rule existed or
+-- more than a day old, so a first pull or an import never alerts.
+--
+-- p_scope: 'character' (character_wallet_transaction, every trade rule) or
+-- 'corp' (corp_wallet_transaction, rules with include_corp; the account is the
+-- one whose token scanned the row, as RLS has it).
+--
+-- top_share: the part of the window worth as much or more, for "top 2 %".
+-- recent_alerts: trade alerts the rule made in the last hour, for the rate limit.
+--
+-- Service role only.
+create or replace function public.notification_trade_matches(
+  p_scope text,
+  p_transaction_ids bigint[],
+  p_now timestamptz default now()
+)
+returns table (
+  transaction_id bigint,
+  rule_id uuid,
+  user_id uuid,
+  registration_id uuid,
+  type_id bigint,
+  quantity bigint,
+  value numeric,
+  is_buy boolean,
+  location_id bigint,
+  corporation_id bigint,
+  top_share numeric,
+  recent_alerts int
+)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  with trades as (
+    select t.transaction_id, t.registration_id, t.date, t.type_id, t.quantity,
+           t.quantity * t.unit_price as value, t.is_buy, t.location_id,
+           null::bigint as corporation_id
+    from character_wallet_transaction t
+    where p_scope = 'character' and t.transaction_id = any (p_transaction_ids)
+    union all
+    select t.transaction_id, t.registration_id, t.date, t.type_id, t.quantity,
+           t.quantity * t.unit_price, t.is_buy, t.location_id, t.corporation_id
+    from corp_wallet_transaction t
+    where p_scope = 'corp' and t.transaction_id = any (p_transaction_ids)
+  ),
+  candidates as (
+    select t.*, r.user_id, n.id as rule_id, n.percentile, n.min_isk
+    from trades t
+    join registration r on r.id = t.registration_id
+    join notification_rule n
+      on n.user_id = r.user_id
+     and n.kind = 'trade'
+     and n.enabled
+     and (n.side = 'both' or (n.side = 'buy') = t.is_buy)
+     and (p_scope = 'character' or n.include_corp)
+    where t.date >= n.created_at
+      and t.date >= p_now - interval '1 day'
+      and t.value >= coalesce(n.min_isk, 0)
+  ),
+  ranked as (
+    select c.*, w.n, w.at_or_above, w.cutoff
+    from candidates c
+    cross join lateral (
+      select count(*) as n,
+             count(*) filter (where x.value >= c.value) as at_or_above,
+             percentile_cont(coalesce(c.percentile, 0) / 100) within group (order by x.value) as cutoff
+      from (
+        select h.quantity * h.unit_price as value
+        from character_wallet_transaction h
+        where p_scope = 'character'
+          and h.registration_id in (select id from registration where user_id = c.user_id)
+          and h.is_buy = c.is_buy
+          and h.date > c.date - interval '90 days'
+          and h.date <= c.date
+        union all
+        select h.quantity * h.unit_price
+        from corp_wallet_transaction h
+        where p_scope = 'corp'
+          and h.registration_id in (select id from registration where user_id = c.user_id)
+          and h.is_buy = c.is_buy
+          and h.date > c.date - interval '90 days'
+          and h.date <= c.date
+      ) x
+    ) w
+  )
+  select k.transaction_id, k.rule_id, k.user_id, k.registration_id, k.type_id, k.quantity,
+         k.value, k.is_buy, k.location_id, k.corporation_id,
+         case when k.n > 0 then k.at_or_above::numeric / k.n end as top_share,
+         (select count(distinct s.source)::int
+            from notification s
+           where s.rule_id = k.rule_id
+             and s.source like 'trade:%'
+             and s.created_at > p_now - interval '1 hour') as recent_alerts
+  from ranked k
+  where k.percentile is null or (k.n >= 30 and k.value > k.cutoff)
+  order by k.rule_id, k.value desc
+$$;
+
+revoke execute on function public.notification_trade_matches(text, bigint[], timestamptz) from public, anon, authenticated;
+grant execute on function public.notification_trade_matches(text, bigint[], timestamptz) to service_role;
 
 -- ── gice_account ──────────────────────────────────────────────────────────
 -- GICE (Goonfleet SSO) as an auth method (docs/gice-auth.md): one row links a
@@ -13291,6 +13537,70 @@ $$;
 
 revoke execute on function public.sweepable_anonymous_users(interval, integer) from public, anon, authenticated;
 grant   execute on function public.sweepable_anonymous_users(interval, integer) to service_role;
+
+-- ── growth metrics ───────────────────────────────────────────────────────
+-- Growth metrics for the Chancellor page (/account/settings/chancellor/growth):
+-- one row per established account (its sign-up day, last sign-in day, how it
+-- signs in and how many characters it links), plus how many characters and
+-- accounts hold each ESI scope. No user id, email or character leaves it.
+--
+-- An established account is the is_established_account() rule from the
+-- outside: not anonymous, or owning a character. An anonymous account mid
+-- character-add is not a member yet, and anon-sweep deletes it.
+--
+-- SECURITY DEFINER because auth.users and auth.identities aren't reachable
+-- from PostgREST (the sweepable_anonymous_users() shape); service-role-only,
+-- and the revoke is load-bearing.
+create or replace function public.growth_metrics()
+returns json
+language sql
+stable
+security definer
+set search_path = public, auth, pg_temp
+as $$
+  with characters as (
+    select r.user_id, count(*)::int as n
+    from public.registration r
+    group by r.user_id
+  ),
+  accounts as (
+    select
+      (u.created_at at time zone 'utc')::date as created,
+      (u.last_sign_in_at at time zone 'utc')::date as last_sign_in,
+      coalesce(c.n, 0) as characters,
+      case
+        when exists (select 1 from public.gice_account g where g.user_id = u.id) then 'gice'
+        when exists (select 1 from auth.identities i where i.user_id = u.id and i.provider = 'discord') then 'discord'
+        when u.is_anonymous or u.email like 'eve-%@sso.edencom.link' then 'eve'
+        else 'email'
+      end as via
+    from auth.users u
+    left join characters c on c.user_id = u.id
+    where not u.is_anonymous or c.n is not null
+  ),
+  scopes as (
+    select s.scope, count(*)::int as characters, count(distinct t.user_id)::int as accounts
+    from public.token t
+    cross join lateral unnest(t.scope) as s(scope)
+    group by s.scope
+  )
+  select json_build_object(
+    'accounts', coalesce((select json_agg(a order by a.created) from accounts a), '[]'::json),
+    'characters', coalesce((
+      select json_agg(json_build_object('day', d.day, 'n', d.n) order by d.day)
+      from (
+        select (r.created_at at time zone 'utc')::date as day, count(*)::int as n
+        from public.registration r
+        group by 1
+      ) d
+    ), '[]'::json),
+    'tokens', (select count(*)::int from public.token),
+    'scopes', coalesce((select json_agg(s order by s.characters desc) from scopes s), '[]'::json)
+  );
+$$;
+
+revoke execute on function public.growth_metrics() from public, anon, authenticated;
+grant   execute on function public.growth_metrics() to service_role;
 
 -- ── Ledger stage 1 (docs/ledger/stage-1.md) ────────────────────────────────
 -- Same DDL as migration 20261119091512_ledger_check.sql: corp_wallet (the

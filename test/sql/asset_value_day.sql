@@ -265,6 +265,18 @@ create table public.user_settings (
   industry_tax_rate_public numeric(6, 5) not null default 0.01
 );
 
+-- The asset runs: when each owner's hangar was read (migration
+-- 20261222074324).
+create table public.heartbeat (
+  job text not null,
+  registration_id uuid,
+  corporation_id bigint,
+  ok boolean,
+  skipped_reason text,
+  started_at timestamptz,
+  ended_at timestamptz
+);
+
 \i supabase/migrations/20261126193342_asset_value_day.sql
 \i supabase/migrations/20261126202934_asset_value_day_parts.sql
 \i supabase/migrations/20261127091204_asset_value_day_owner_scope.sql
@@ -286,6 +298,11 @@ begin
 end $$;
 create trigger market_price_mirror after insert on public.market_price_over_time
   for each row execute function pg_temp.market_price_mirror();
+
+-- The jobs term at the hangar's snapshot. No heartbeat is on record until
+-- the block that tests it, so every block before it values the jobs at the
+-- moment, as before.
+\i supabase/migrations/20261222074324_asset_value_job_snapshot.sql
 
 insert into public.registration values
   ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-0000000000aa', 98000001, 9001001),
@@ -666,6 +683,83 @@ begin
   end if;
 
   raise notice 'asset_value_jobs: all assertions passed';
+end $$;
+
+-- ── Jobs at the hangar's snapshot (migration 20261222074324) ──────────
+-- The third character's hangar was last read at 20:00 on the 21st. Later
+-- runs that do not count: a failed run, a role-denied skip, another
+-- character's run and a corporation's run.
+insert into public.heartbeat (job, registration_id, corporation_id, ok, skipped_reason, started_at, ended_at) values
+  ('character-assets', '00000000-0000-0000-0000-000000000003', null, true, null, '2026-09-21T14:00:00Z', '2026-09-21T14:01:00Z'),
+  ('character-assets', '00000000-0000-0000-0000-000000000003', null, true, null, '2026-09-21T20:00:00Z', '2026-09-21T20:01:00Z'),
+  ('character-assets', '00000000-0000-0000-0000-000000000003', null, false, null, '2026-09-21T23:00:00Z', '2026-09-21T23:01:00Z'),
+  ('character-assets', '00000000-0000-0000-0000-000000000003', null, true, 'not allowed', '2026-09-21T23:30:00Z', '2026-09-21T23:30:01Z'),
+  ('character-assets', '00000000-0000-0000-0000-000000000001', null, true, null, '2026-09-21T23:50:00Z', '2026-09-21T23:51:00Z'),
+  ('corp-assets', '00000000-0000-0000-0000-000000000003', 98000003, true, null, '2026-09-21T23:55:00Z', '2026-09-21T23:56:00Z'),
+  -- A run still open: today's value is computed inside it.
+  ('character-assets', '00000000-0000-0000-0000-000000000003', null, null, null, '2026-09-22T10:00:00Z', null);
+
+insert into public.character_industry_job_over_time
+  (job_id, registration_id, facility_id, activity_id, blueprint_id, blueprint_type_id, runs, cost, status,
+   start_date, end_date, pause_date, completed_date, is_current, valid_from, valid_until) values
+  -- Installed at 22:00 on the 21st, after the hangar was read: its inputs
+  -- are still in that hangar.
+  (7106, '00000000-0000-0000-0000-000000000003', 60000002, 1, 9602, 600, 1, 50, 'active',
+   '2026-09-21T22:00:00Z', '2026-09-25T00:00:00Z', null, null, true, '2026-09-21T22:00:00Z', '2026-09-21T22:00:00Z'),
+  -- 15th → 16th, delivered at 21:00 on the 21st, after the hangar was read:
+  -- its output is not in that hangar yet.
+  (7107, '00000000-0000-0000-0000-000000000003', 60000002, 1, 9602, 600, 1, 50, 'delivered',
+   '2026-09-15T00:00:00Z', '2026-09-16T00:00:00Z', null, '2026-09-21T21:00:00Z', true, '2026-09-21T21:00:00Z', '2026-09-21T21:00:00Z'),
+  -- 15th → 25th, cancelled at 21:00 on the 21st: nothing comes back, so it
+  -- is gone at once.
+  (7108, '00000000-0000-0000-0000-000000000003', 60000002, 1, 9602, 600, 1, 50, 'cancelled',
+   '2026-09-15T00:00:00Z', '2026-09-25T00:00:00Z', null, '2026-09-21T21:00:00Z', true, '2026-09-21T21:00:00Z', '2026-09-21T21:00:00Z');
+
+do $$
+declare
+  reg constant uuid := '00000000-0000-0000-0000-000000000003';
+  r record;
+begin
+  if public.asset_value_snapshot_at(reg, null, '2026-09-22T00:00:00Z') <> '2026-09-21T20:00:00Z' then
+    raise exception 'snapshot: the last good asset run of the character, got %',
+      public.asset_value_snapshot_at(reg, null, '2026-09-22T00:00:00Z');
+  end if;
+  if public.asset_value_snapshot_at(null, 98000003, '2026-09-22T00:00:00Z') <> '2026-09-21T23:55:00Z' then
+    raise exception 'snapshot: the corporation''s own corp-assets run';
+  end if;
+  if public.asset_value_snapshot_at(reg, null, '2026-09-23T00:00:00Z') <> '2026-09-22T10:00:00Z' then
+    raise exception 'snapshot: a run still open counts';
+  end if;
+  if public.asset_value_snapshot_at(null, 98000001, '2026-09-22T00:00:00Z') is not null then
+    raise exception 'snapshot: no run on record is null';
+  end if;
+
+  -- With no snapshot given, the jobs are taken at the moment, as before.
+  if not exists (select 1 from public.asset_value_jobs(reg, null, '2026-09-22T00:00:00Z') where job_id = 7106)
+     or exists (select 1 from public.asset_value_jobs(reg, null, '2026-09-22T00:00:00Z') where job_id = 7107) then
+    raise exception 'no snapshot: jobs at the moment';
+  end if;
+
+  -- End of the 21st, hangar read at 20:00. 7101 at p = 0.7 (0.3 × 939.5 +
+  -- 0.7 × 2000 = 1681.85), 7102 paused (1240), 7107 delivered after the read,
+  -- so still its output (2000). 7106 is not in the term: its inputs are in
+  -- the hangar. 7108 cancelled, 7104 delivered before the read: nothing.
+  perform public.asset_value_day_compute(reg, null, '2026-09-21', '2026-09-21');
+  select * into r from public.asset_value_day where registration_id = reg and utc_day = '2026-09-21';
+  if r.job_value <> 4921.85 or r.jobs <> 3 or r.unpriced_jobs <> 0 then
+    raise exception '21 Sep jobs at the 20:00 read: expected 4921.85 over three jobs, got %', row_to_json(r);
+  end if;
+
+  -- End of the 22nd, hangar read at 10:00 that day: 7106 is in (p = 26 / 74,
+  -- 48 / 74 × 1050 + 26 / 74 × 2000 = 1383.78), 7107 delivered before the
+  -- read is out. 7101 at p = 0.8 (1787.90), 7102 paused (1240).
+  perform public.asset_value_day_compute(reg, null, '2026-09-22', '2026-09-22');
+  select * into r from public.asset_value_day where registration_id = reg and utc_day = '2026-09-22';
+  if r.job_value <> 4411.68 or r.jobs <> 3 then
+    raise exception '22 Sep jobs at the 10:00 read: expected 4411.68 over three jobs, got %', row_to_json(r);
+  end if;
+
+  raise notice 'asset_value_jobs at the snapshot: all assertions passed';
 end $$;
 
 -- ── The price guard (migration 20261130071545) ─────────────────────────

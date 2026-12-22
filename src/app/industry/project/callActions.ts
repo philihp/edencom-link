@@ -2,10 +2,12 @@
 // The writes of a call (docs/industry-project/design.md section 7): a
 // signed-in pilot says how many units of a component they will deliver, or
 // takes that back. A call is stored by the service role only, after these
-// checks: the caller can open the project, the project is open, a character
-// of the account signed up in game for an active freelance job of the need,
-// and the quantity is not more than what is open to the caller. A call
-// reserves nothing; the check keeps a call from showing more than the need.
+// checks: the caller can open the project, the project is open, an active
+// freelance job takes the need, and the quantity is not more than what is
+// open to the caller. A call needs no sign-up to the job in game (the owner's
+// rule, 2026-12-22): the page shows a notice under a job that no character of
+// the account accepted. A call reserves nothing; the check keeps a call from
+// showing more than the need.
 import { revalidatePath, updateTag } from 'next/cache'
 import { filter, map } from 'ramda'
 
@@ -20,7 +22,7 @@ import { contributorRows } from './contributors'
 import { deliveredByType, isActive, type LinkedJob } from './freelance'
 import { isProjectId, loadAltcorps, loadLinkedJobs, loadOwnCharacters, loadParticipants } from './load'
 import { loadProjectCalls } from './loadCalls'
-import { foldParticipants, loadOwnParticipants, mainsOf } from './loadClaimants'
+import { foldParticipants, mainsOf } from './loadClaimants'
 import { loadAllocated } from './loadShared'
 import { inHand } from './stock'
 import { visitorCopyTag } from './visitorCopy'
@@ -88,17 +90,6 @@ export const saveCall = async (projectId: string, typeId: number, rawQuantity: s
   if (!main) return { error: 'Add a character to your account first.' }
   const jobs = filter((l: LinkedJob) => l.typeId === typeId && isActive(l.job), linked)
   if (jobs.length === 0) return { error: 'No active freelance job takes this item now.' }
-
-  const ownIds = map((c) => c.characterId, characters)
-  const signedUp = await loadOwnParticipants(
-    map((l) => l.job.jobId, jobs),
-    ownIds
-  )
-  if (signedUp.length === 0) {
-    return {
-      error: `Sign up in game first for the freelance job "${jobs[0].job.name}". The sign-up shows here in about 5 minutes.`,
-    }
-  }
 
   // The same state as the page shows: every delivery under its claimant.
   const { participants } = await foldParticipants(

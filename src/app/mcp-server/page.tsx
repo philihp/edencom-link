@@ -53,6 +53,10 @@ const TOOL_GROUPS: { title: string; tools: string[] }[] = [
     title: 'Queries and Data Links',
     tools: ['link_schema', 'run_query', 'list_links', 'create_link', 'update_link', 'edit_watched_systems'],
   },
+  {
+    title: 'Fresh data',
+    tools: ['refresh_job', 'refresh_status'],
+  },
 ]
 
 const SECTIONS: Section[] = [
@@ -225,7 +229,9 @@ const SECTIONS: Section[] = [
           mail. It puts one in the outbox on this site, as one of your characters and only from a character you gave the
           opt-in <a href="/settings/grants">Send in-game mail</a> grant, where a person sends it by hand later. There is
           no set time for that, and nothing sends it on its own. Every mail in the outbox is logged under your account
-          in full. Nothing here can delete a fitting or change anything else in your EVE account.
+          in full. <code>refresh_job</code> pulls one job for one character from ESI now, as one refresh button on{' '}
+          <a href="/account/registrations">your registrations</a> page do, with the same limits. Nothing here can delete
+          a fitting or change anything else in your EVE account.
         </p>
         <dl className={styles.tools}>
           {map(

@@ -45,8 +45,11 @@ Three additions, the same day:
    is left. A call with no build behind it locks nothing: any number of
    pilots can call the same open quantity. The first pilot who starts a
    build pushes the others out.
-9. A pilot must sign up for the freelance job in game before the page lets
-   the pilot call.
+9. ~~A pilot must sign up for the freelance job in game before the page
+   lets the pilot call.~~ **Replaced (the owner's rule, 2026-12-22):** to
+   accept the freelance job in game is not needed to call. Under each
+   active job that no character of the pilot accepted, the page shows a
+   notice that says so and to accept it in game.
 
 Six more, after the first mock-ups:
 
@@ -789,13 +792,16 @@ not built:
 
 - **Writes.** Only the service role inserts or updates a call
   (`callActions.ts`), after the checks; an account reads and deletes its own
-  rows under RLS. No database function tests the sign-up: the action does,
-  with the same pure rules as the page (`calls.ts`). A direct write by an
+  rows under RLS. The action does not test a sign-up to the job (addition
+  9, as replaced); it uses the same pure rules as the page (`calls.ts`). A direct write by an
   account would put a call on the page of any project, so there is none.
 - **The dialog** shows, for each active job of the component, how many
   pilots signed up and the job's limit in game (`participant_limit`, ESI's
-  `max_committed_participants`; the owner's note, 2026-12-10). A full job
-  that the pilot is not in says "This job is full in game."
+  `max_committed_participants`; the owner's note, 2026-12-10). Under a job
+  that no character of the pilot accepted: "None of your characters
+  accepted this job. Accept it in game." (or "…, and it is full in game."
+  at the limit). The same notice is under the job row on the page, for a
+  signed-in pilot. It does not stop the call.
 - **Builds** come from `industry_project_call_builds()` (service role only;
   `test/sql/industry_project_call.sql`); which call a job counts for is
   `buildUnitsByCall` in `calls.ts`.
@@ -818,7 +824,7 @@ and that pilot gets the credit, on the board too (the owner's rule,
 lock as "in build", never as a promise.
 
 **To take a freelance job in game claims nothing.** A sign-up (a Committed
-participant) only makes a call possible and shows as "signed up". Units
+participant) shows as "signed up"; a call does not need it (2026-12-22). Units
 are held only by a build that ESI shows.
 
 ```sql
@@ -834,8 +840,9 @@ industry_project_call (
 
 ### Who can call
 
-An established account with one character that is a **Committed
-participant** of a job bound to this need (addition 9). The call is shown
+An established account with a character, for a need with an active bound
+job. Before 2026-12-22 a character also had to be a **Committed
+participant** of the job (addition 9, replaced). The call is shown
 under the account's **main** character, the claimant of section 6 (the
 owner's rule, 2026-12-09; before, under the signed-up character). So a
 need with no bound job takes no calls.
@@ -1110,8 +1117,9 @@ the `/industry` header strip and `industry.module.css`.
   (name, state, reward per unit), a four-part bar (delivered, in build,
   called, open), the counts, and the viewer's own part. A row opens to
   show the calls and deliveries of that component. Owner: a need with no
-  job shows "link a job". Pilot: "call" where the pilot is signed up, else
-  "sign up in game first", with the job name and the delivery place.
+  job shows "link a job". Pilot: "call" where an active job takes the
+  component; under a job that no character of the pilot accepted, a notice
+  to accept it in game.
 - **Not linked** (owner): the corporation's active freelance jobs with no
   project, each with the reason (no matching need, item group, held).
 - **Contributors**: portrait, character, corporation, units, value, share
