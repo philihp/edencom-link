@@ -39,9 +39,12 @@ mirrors the EVE Static Data Export (SDE): item types, blueprints, solar
 systems, planets, stargates.
 
 Each tool result carries `data_refreshed` timestamps. If a timestamp is old,
-tell the user. The user can refresh a character or a job on the
-`/account/registrations` page of the site. A job that completed in the last 5
-minutes does not run again.
+tell the user, and offer to pull the data again with `refresh_jobs` (or the
+user can press a refresh button on the `/account/registrations` page of the
+site). A run of the same work that is going, or that ended in the last 10
+minutes, stands in for a new one, and a job that completed in the last 5
+minutes does not run again. The runs take seconds to minutes: read their
+state with `refresh_status`, then read the data again.
 
 Row-level security scopes every read to the caller's own characters and
 corporations, and to what other players shared with the caller (see "What the
@@ -1086,6 +1089,11 @@ mail"). The other six change only rows on this site:
 - `create_link` saves a Data Link, and can share it.
 - `update_link` changes a Data Link. Its audience sees the change the next
   time they open it.
+- `refresh_jobs` starts the extract jobs that pull a job's data from ESI now,
+  for named characters or all of them: a character job once for each
+  character, a corporation job once for each corporation. It changes nothing
+  in game. Ask for it only when the user wants fresher data than
+  `data_refreshed` shows. `refresh_status` reads how the runs went.
 - `edit_watched_systems` changes the list of systems on the `/indexes` page,
   which is what `industry_cost_indices` reports with no system named. Its
   commands: `SELECT` reads the list, `INSERT` adds a system at an index,
