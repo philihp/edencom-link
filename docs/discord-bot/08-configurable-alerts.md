@@ -1,6 +1,6 @@
 # Stage 08 — Alerts the user configures: large trades, expensive contracts
 
-**PR size:** four small PRs · **Depends on:** 03 + 05 · **Status:** design (2026-12-18)
+**PR size:** five small PRs · **Depends on:** 03 + 05 · **Status:** design (2026-12-18; direct messages added 2026-12-19)
 
 ## Goal
 
@@ -19,6 +19,15 @@ kinds come from philihp's ask (2026-12-18):
 
 The den and fuel alerts become two more rule kinds, so that the user can
 also turn them off.
+
+Each rule has **two delivery ways**, and the user turns each one on or off
+(philihp's ask, 2026-12-19):
+
+- **Channel** — the bot posts in a server channel that the user linked
+  (what stage 05 does today).
+- **Direct message** — the bot sends the alert to the user in a Discord DM.
+
+A rule can use one of the two or both. See "Delivery targets".
 
 ## What the database shows today (2026-12-18, production)
 
@@ -57,7 +66,9 @@ One row = one rule of one account.
 | `user_id`            | uuid → auth.users     | cascade                                                                                   |
 | `kind`               | text                  | `trade` \| `contract` \| `mercenary-den` \| `structure-fuel`                              |
 | `enabled`            | boolean               | default true; the switch in settings                                                      |
-| `discord_channel_id` | uuid → discord_channel | null = every live channel of the account; set null when the channel goes                                         |
+| `to_channel`         | boolean               | default true; post in the account's server channels                                      |
+| `discord_channel_id` | uuid → discord_channel | with `to_channel`: one channel (`kind = 'channel'`); null = every live channel; set null when the channel goes |
+| `to_dm`              | boolean               | default false; send a DM to the account's DM target (see "Delivery targets")             |
 | `side`               | text                  | trade: `buy` \| `sell` \| `both`                                                          |
 | `percentile`         | numeric               | trade: 50–99.9; null when `min_isk` is the only limit                                     |
 | `min_isk`            | numeric(20,2)         | trade: a floor that applies also; contract: the limit                                    |
@@ -68,20 +79,95 @@ One row = one rule of one account.
 
 Typed columns, not a jsonb `params`: a check constraint per kind keeps a
 rule valid in the database, the same way as the other tables of this repo.
+One more check for every kind: `to_channel or to_dm` (a rule that goes
+nowhere is the `enabled = false` switch, not a third state). And
+`discord_channel_id is null or to_channel`.
+
+Two booleans, not a `delivery` enum (`channel` | `dm` | `both`): the
+settings row shows two switches, and a third way later (ntfy, a webhook) is
+one more column, not a rewrite of every value.
 
 RLS: the owner selects, inserts, updates and deletes their own rows. The
 `with check` makes sure that `discord_channel_id` is null or a channel of
-the same user. Service role reads all rows for detection.
+the same user with `kind = 'channel'`. Service role reads all rows for
+detection.
 
 The den and fuel kinds have no parameters in this stage. A migration writes
-one enabled row of each kind for each account that has a linked channel, so
-the present behaviour does not change. A new account gets the two rows when
-it links its first channel (a trigger on `discord_channel` insert; built
-2026-12-20, migration `20261220174650`).
+one enabled row of each kind for each account that has a linked channel,
+with `to_channel = true` and `to_dm = false`, so the present behaviour does
+not change. A new account gets the two rows when it links its first target
+of either kind, with the switch of that kind on. (Built for channels
+2026-12-20: a trigger on `discord_channel` insert, migration
+`20261220174650`; the DM stage extends it to a `kind = 'dm'` row.)
+
+### `discord_channel` gets a `kind` (delivery targets)
+
+One table keeps every Discord place the bot can write to. A DM is a channel
+to Discord too: `POST /users/@me/channels` with `{ recipient_id }` gives back
+a DM channel id, and the bot posts to it with the same
+`POST /channels/{id}/messages` call that stage 05 uses. So a DM target is one
+more row in `discord_channel`, and the outbox, the fan-out and the sender do
+not get a second code path.
+
+| column                 | change                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------ |
+| `kind`                 | **new**, text not null default `'channel'`, check `in ('channel', 'dm')`                   |
+| `guild_id`             | becomes nullable; check: not null when `kind = 'channel'`, null when `kind = 'dm'`         |
+| `channel_id`           | for a DM: the DM channel id that `POST /users/@me/channels` returned                       |
+| `recipient_discord_user_id` | **new**, text; the Discord user who gets the DMs; not null when `kind = 'dm'`, else null |
+| `linked_by_discord_user_id` | unchanged; for a DM it is the same user as the recipient                              |
+
+Plus a partial unique index: **one DM target per account**
+(`unique (user_id) where kind = 'dm'`). The existing
+`unique (user_id, channel_id)` stays.
+
+Not a new `discord_dm` table: `notification.discord_channel_id`, its cascade,
+the pending unique index and the `disabled_at` handling all work for a DM row
+as they are. A rename of the table to `discord_target` is cleaner in name
+but touches every query of stages 03–07 for no behaviour; not in this stage.
+
+**Where the recipient's Discord id comes from.** Only from a proof that the
+account owner is that Discord user:
+
+1. **The account's Discord identity** (`auth.identities`, `provider =
+   'discord'`, `provider_id` = the Discord user id). Discord sign-in and
+   "link Discord" in settings already write it (`src/app/account/discord/`).
+   This is the main way.
+2. **`/edencom link <code>` run in a DM with the bot.** The interaction has
+   no `guild_id` and has `user.id`; the signed interaction proves the
+   invoker, and the link code proves the account. The handler writes a
+   `kind = 'dm'` row for the invoker. Today the handler refuses this
+   ("Run this in a server channel"); it changes to branch on the context.
+   For this, the registration script adds `contexts: [0, 1, 2]` (guild, bot
+   DM, private channel) and `integration_types: [0, 1]` (guild install, user
+   install) to the `/edencom` command.
+
+Owners keep `select` and `delete` on `discord_channel` only. The settings
+switch is a server action that reads the Discord identity on the cookie
+session (`auth.getUser()`), never from the form, and then writes the row on
+the service role, the same as the interactions route writes channel rows.
+
+Never from `linked_by_discord_user_id` of a server channel: whoever ran
+`/edencom link` there may be a corp mate who used the owner's code.
+
+**When Discord allows the DM.** A bot can DM a user who shares a server with
+it, when that user allows DMs from members of that server. Whether a user
+install of the app alone is enough is not clear in Discord's docs; the
+implementing PR checks it with a real test DM. Either way the user gets a
+clear answer at once, because turning DMs on **sends a test DM before it
+saves the row**:
+
+- 2xx → save the row (with the DM channel id), show "on".
+- 403 with JSON code `50007` ("Cannot send messages to this user") → save
+  nothing, show "Discord refused the DM: share a server with the Edencom.link
+  bot and allow DMs from its members". No row, no silent failure later.
 
 ### `notification` (no change to the shape)
 
-New `source` keys, one pending row per user, source and channel, as before:
+New `source` keys, one pending row per user, source and target, as before.
+A rule with both switches on makes two rows per event, one for each target;
+the pending unique index `(user_id, source, discord_channel_id)` keeps one of
+each:
 
 - `trade:<transaction_id>`
 - `contract:<contract_id>:<event>`
@@ -121,7 +207,8 @@ In one statement it:
    trades must not get an alert on each).
 4. Keeps trades with `value > cutoff` and `value >= coalesce(min_isk, 0)`,
    and `date >= rule.created_at` and `date >= now() - interval '1 day'`.
-5. Inserts one row per (trade, channel) with `on conflict do nothing`.
+5. Inserts one row per (trade, target) with `on conflict do nothing`; the
+   targets of a rule are the ones "Fan-out to targets" below picks.
 
 The cutoff in SQL, not in JS: the window can have thousands of rows per
 account, and the database already has the index
@@ -170,6 +257,32 @@ A contract between two of the user's own characters is seen by both
 registrations. The source key has no registration in it, so the account
 gets one alert, not two.
 
+### Fan-out to targets
+
+Every kind, den and fuel included, picks the targets of a rule the same way.
+A pure seam `src/jobs/alertTargets.js` (tested) does it:
+
+```
+ruleTargets(rule, targets) → target ids
+```
+
+- `targets` = the account's `discord_channel` rows with `disabled_at` null.
+- From `kind = 'channel'` rows: none when `to_channel` is off; only
+  `discord_channel_id` when it is set; else all of them.
+- From the `kind = 'dm'` row (at most one): it when `to_dm` is on.
+- Empty result → no outbox row, the same as an account with no channel
+  today.
+
+`selectUserDiscordChannels` (den) and `selectCorpDiscordChannels` (fuel)
+select `kind` and `user_id` as well, and the two enqueue functions call
+`ruleTargets` with each account's rule. Without this seam, a DM row would
+get every den and fuel alert the day it is written, because both selects
+take every live row of the account.
+
+A corp-wide alert (fuel, corp trades and contracts) goes to the DM of each
+account that has a rule with `to_dm`, not to the DMs of other members: a DM
+only ever goes to the account owner's own Discord user.
+
 ### Backfill
 
 A rule never alerts for an event before its `created_at`, and never for an
@@ -197,7 +310,7 @@ the bot ships:
 - The cron comes back as a slow backstop for retries: hourly at :47.
 
 The message is plain text, `allowed_mentions: { parse: [] }`, as in stage
-05. Examples:
+05. The same body goes to a channel and to a DM. Examples:
 
 ```
 Sold 3 × Revelation in Jita IV - Moon 4 for 4.12 b ISK — top 2 % of your sells (90 days) · Pilot Name
@@ -214,17 +327,41 @@ makes it faster for one character. A faster pull is a different decision
 **Privacy.** A channel can be a corp server where other people read. The
 message names the character and the ISK. This is the user's choice when
 they make the rule; the settings page shows the channel name beside each
-rule.
+rule. A DM is the private way: only the account owner reads it.
+
+**The sender and DMs.** `discordNotificationSend.js` needs no second path:
+the embedded select already gives `channel_id`, and a DM row's `channel_id`
+is the DM channel. Two changes:
+
+- On a 403, read the JSON `code` of the answer and put it in the log line
+  and the `discord.send` metric. `50007` on a DM row means the user closed
+  DMs or left the last shared server. `classifyDeliveryStatus` stays as it
+  is: 403 is `disabled`, so the DM row gets `disabled_at`, and the settings
+  row shows "Discord refused the DM". Turning the switch on again sends a
+  new test DM and clears `disabled_at` when it goes through.
+- If Discord ever answers 404 for a stored DM channel id, the sender does
+  not open a new DM channel by itself; the row is `disabled`, and the
+  switch in settings opens a new one. One place opens DM channels, and it
+  is the place where the user is looking.
 
 ## Settings UI
 
-In the Discord panel of `/account/settings`, under the linked channels, a
-list of rules. One row per rule:
+In the Discord panel of `/account/settings`:
 
-- kind (trade / contract / den / fuel), the parameters as short labels
-  ("sells · 95th pct · ≥ 100 m"), the channel (or "all channels"), the date
-  of the last alert, a slider switch (`src/app/switch.tsx`) and a delete
-  button.
+- **Targets.** The linked channels, as today, then one row "Direct
+  messages · @discord-name" with a switch. The switch shows only when the
+  account has a Discord identity; else the row shows "Link Discord" (the
+  existing `linkIdentity` action) and the `/edencom link` hint for a DM. On
+  turns the DM target on with the test DM (see "When Discord allows the
+  DM"); off deletes the `kind = 'dm'` row. A disabled DM row shows "Discord
+  refused the DM".
+- **Rules.** One row per rule: kind (trade / contract / den / fuel), the
+  parameters as short labels ("sells · 95th pct · ≥ 100 m"), two switches
+  **Channel** (with the channel name, or "all channels") and **DM**, the
+  date of the last alert, an on/off slider switch (`src/app/switch.tsx`) and
+  a delete button. The DM switch is greyed out while the account has no live
+  DM target. Turning off the last of Channel and DM is refused (the check
+  constraint); the on/off switch is the way to silence a rule.
 - An "add rule" button opens a small form: kind, then the fields of that
   kind. Number fields for percentile and ISK (ISK accepts `100m`, `2.5b`).
 
@@ -236,13 +373,19 @@ session (`src/app/account/settings/actions.ts`); RLS enforces the owner.
 
 | PR | What                                                                                                                          | Done when                                                                              |
 | -- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| 1  | `notification_rule` + `notification.rule_id` (schema + migration, seed den/fuel rows), den and fuel detection read the rule, settings list with switches | Turning off the fuel rule stops the fuel alert; `test/sql/notification_rule.sql` passes |
-| 2  | Enqueue sites `start()` the sender; hourly cron backstop                                                                      | A queued row goes out within a minute of the extract, without the cron                 |
-| 3  | Trade rules: `notification_trade_enqueue()`, `tradeAlert.js`, the two transaction extracts, the add-rule form for trades      | Test SQL: a trade above the cutoff makes one row, a backfilled trade makes none, the 6th in an hour makes a digest |
-| 4  | Contract rules: sync functions return moves, `contractAlert.js`, the two contract extracts, the form for contracts            | A courier that goes `in_progress` → `finished` makes one row per channel               |
+| PR | What                                                                                                                          | Done when                                                                              |
+| -- | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| 1  | Enqueue sites `start()` the sender; hourly cron backstop                                                                      | A queued row goes out within a minute of the extract, without the cron                 |
+| 2  | `notification_rule` (with `to_channel`/`to_dm`) + `notification.rule_id` (schema + migration, seed den/fuel rows), `alertTargets.js`, den and fuel detection read the rule, settings list with switches | Turning off the fuel rule stops the fuel alert; `test/sql/notification_rule.sql` passes; `alertTargets` tests pass |
+| 3  | DM targets: `discord_channel.kind` + `recipient_discord_user_id` (schema + migration), the settings DM switch with the test DM, `/edencom link` in a bot DM, `contexts`/`integration_types` on the command, the 403 code in the sender's log | Turning DMs on delivers a test DM; a fuel rule with DM on and Channel off sends the alert only as a DM |
+| 4  | Trade rules: `notification_trade_enqueue()`, `tradeAlert.js`, the two transaction extracts, the add-rule form for trades      | Test SQL: a trade above the cutoff makes one row per target, a backfilled trade makes none, the 6th in an hour makes a digest |
+| 5  | Contract rules: sync functions return moves, `contractAlert.js`, the two contract extracts, the form for contracts            | A courier that goes `in_progress` → `finished` makes one row per target                |
 
-PR 2 can go before PR 1. It is the smallest, and without it no alert of any
-kind goes out.
+Renumbered on 2026-12-19, when direct messages came in: the sender PR moved
+first (it is the smallest, and without it no alert of any kind goes out),
+and DM targets come after the rules, so that `alertTargets.js` exists
+before the first `kind = 'dm'` row. In the other order, the den and fuel
+selects would send every alert to a new DM at once.
 
 ## Open questions for the owner
 
@@ -251,6 +394,10 @@ kind goes out.
 2. **Corp rows** — default `include_corp` off. Should a corp trade or
    contract alert by default for a director?
 3. **Limits** — 5 alerts per rule per hour, then a digest. Correct number?
+4. **Default way for a new trade or contract rule** — the message names
+   characters and ISK. The design proposes: DM on and Channel off when the
+   account has a DM target, else Channel on. Den and fuel stay Channel on,
+   because corp mates act on them.
 
 ## Out of scope
 
@@ -260,3 +407,6 @@ kind goes out.
   transactions already show each fill; "outbid" needs the order book of
   each order's type, which nothing pulls.
 - Role mentions, ntfy transport, MCP tools to edit rules.
+- More than one channel per rule (today: one channel or all of them).
+- A DM to a corp mate or to a role. A DM goes only to the account owner.
+- Rename of `discord_channel` to `discord_target`.
