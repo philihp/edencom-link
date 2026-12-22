@@ -3,7 +3,6 @@ import { test } from 'node:test'
 
 import {
   type CatalogEntry,
-  MAX_RUNS,
   planRefresh,
   type RefreshContext,
   refreshableJobs,
@@ -31,10 +30,16 @@ const ctx = (over: Partial<RefreshContext> = {}): RefreshContext => ({
   ...over,
 })
 
-const plan = (args: { jobs: string[]; characters?: string[] }, over?: Partial<RefreshContext>) => {
+const refused = (args: { job: string; character?: string }, over?: Partial<RefreshContext>): string => {
+  const result = planRefresh(args, ctx(over))
+  assert.equal(result.ok, false)
+  return result.ok ? '' : result.message
+}
+
+const run = (args: { job: string; character?: string }, over?: Partial<RefreshContext>) => {
   const result = planRefresh(args, ctx(over))
   assert.ok(result.ok, result.ok ? '' : result.message)
-  return result
+  return result.run
 }
 
 test('a caller can name every job with a button, never a cron-only one', () => {
@@ -47,78 +52,44 @@ test('a caller can name every job with a button, never a cron-only one', () => {
   ])
 })
 
-test('a character job runs once for each character, all of them by default', () => {
-  const { runs } = plan({ jobs: ['character-industry-jobs'] })
-  assert.deepEqual(
-    runs.map((r) => r.registrationId),
-    ['a', 'b', 'c', 'd']
-  )
+test('a character job runs for the one named character, matched by exact name with case ignored', () => {
+  const r = run({ job: 'character-industry-jobs', character: ' charlie ' })
+  assert.deepEqual([r.registrationId, r.characterName], ['c', 'Charlie'])
 })
 
-test('named characters match by exact name, case ignored', () => {
-  const { runs } = plan({ jobs: ['character-assets'], characters: ['charlie', ' ALPHA '] })
-  assert.deepEqual(
-    runs.map((r) => r.characterName),
-    ['Alpha', 'Charlie']
-  )
+test('a character or corporation job with no character is refused, and lists the characters', () => {
+  assert.match(refused({ job: 'character-assets' }), /Name the one character.*Alpha, Bravo, Charlie, Delta/)
+  assert.match(refused({ job: 'corp-industry-jobs', character: '  ' }), /Name the one character/)
 })
 
-test('a name that is not one of the caller characters refuses the call', () => {
-  const result = planRefresh({ jobs: ['character-assets'], characters: ['Zulu'] }, ctx())
-  assert.equal(result.ok, false)
-  assert.match(result.ok ? '' : result.message, /Not a character of yours: Zulu/)
+test('a name that is not one of the caller characters is refused', () => {
+  assert.match(refused({ job: 'character-assets', character: 'Zulu' }), /Not a character of yours: Zulu/)
 })
 
-test('a corporation job runs once for each corporation, named by its first character', () => {
-  const { runs, refused } = plan({ jobs: ['corp-industry-jobs'] })
-  assert.deepEqual(
-    runs.map((r) => [r.characterName, r.corporationId]),
-    [
-      ['Alpha', 100],
-      ['Charlie', 200],
-    ]
-  )
-  assert.deepEqual(
-    refused.map((r) => r.character),
-    ['Delta']
-  )
+test('a corporation job runs for the corporation of the named character', () => {
+  const r = run({ job: 'corp-industry-jobs', character: 'Bravo' })
+  assert.deepEqual([r.registrationId, r.corporationId], ['b', 100])
+  assert.match(refused({ job: 'corp-industry-jobs', character: 'Delta' }), /not known yet/)
 })
 
 test('the freelance jobs run only for a corporation with an open project', () => {
-  const { runs, refused } = plan({ jobs: ['corp-freelance-jobs'] })
-  assert.deepEqual(
-    runs.map((r) => r.corporationId),
-    [200]
-  )
-  assert.ok(refused.some((r) => r.character === 'Alpha' && /open industry project/.test(r.reason)))
+  assert.equal(run({ job: 'corp-freelance-jobs', character: 'Charlie' }).corporationId, 200)
+  assert.match(refused({ job: 'corp-freelance-jobs', character: 'Alpha' }), /open industry project/)
 })
 
-test('a shared job runs once for an admin and is refused for everyone else', () => {
-  assert.deepEqual(plan({ jobs: ['industry-systems'] }).runs, [])
-  assert.equal(plan({ jobs: ['industry-systems'] }).refused.length, 1)
-  const { runs } = plan({ jobs: ['industry-systems'] }, { chancellor: true })
-  assert.deepEqual(runs, [
-    { job: 'industry-systems', section: 'universe', registrationId: null, characterName: null, corporationId: null },
-  ])
+test('a shared job takes no character and runs only for an admin', () => {
+  assert.match(refused({ job: 'industry-systems' }), /only an admin/)
+  assert.match(refused({ job: 'industry-systems', character: 'Alpha' }, { chancellor: true }), /name no character/)
+  assert.deepEqual(run({ job: 'industry-systems' }, { chancellor: true }), {
+    job: 'industry-systems',
+    section: 'universe',
+    registrationId: null,
+    characterName: null,
+    corporationId: null,
+  })
 })
 
-test('a cron-only job is refused, and an unknown job refuses the call', () => {
-  assert.equal(plan({ jobs: ['corp-blueprints'] }).refused[0].reason, 'runs only on its schedule')
-  const result = planRefresh({ jobs: ['corp-nope'] }, ctx())
-  assert.equal(result.ok, false)
-})
-
-test('a job named twice runs once', () => {
-  assert.equal(plan({ jobs: ['character-assets', 'character-assets'] }).runs.length, 4)
-})
-
-test('a call over the cap starts nothing', () => {
-  const registrations = Array.from({ length: MAX_RUNS }, (_, i) => ({
-    id: `r${i}`,
-    name: `Pilot ${i}`,
-    corporationId: 1,
-  }))
-  const result = planRefresh({ jobs: ['character-assets', 'character-industry-jobs'] }, ctx({ registrations }))
-  assert.equal(result.ok, false)
-  assert.match(result.ok ? '' : result.message, /at most/)
+test('a cron-only job and an unknown job are refused', () => {
+  assert.match(refused({ job: 'corp-blueprints', character: 'Alpha' }), /cannot be refreshed on demand/)
+  assert.match(refused({ job: 'corp-nope', character: 'Alpha' }), /cannot be refreshed on demand/)
 })

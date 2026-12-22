@@ -10,8 +10,8 @@
 // write only rows the caller owns or holds; none calls ESI or changes the
 // game). languageTools.ts's remember_language appends one observation to the
 // members-public language ledger, from a mail in the caller's own copy.
-// refreshTools.ts's refresh_jobs starts the on-demand extract runs of the
-// refresh buttons of /account/registrations, with their guards. wikiTools.ts is admin-only: search_wiki and read_wiki_page answer a
+// refreshTools.ts's refresh_job starts the on-demand extract run of one
+// refresh button of /account/registrations, with its guards. wikiTools.ts is admin-only: search_wiki and read_wiki_page answer a
 // Chancellor and say "not found" to everyone else.
 import { createMcpHandler, withMcpAuth } from 'mcp-handler'
 
