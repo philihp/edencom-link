@@ -2,6 +2,8 @@ import { map, splitEvery } from 'ramda'
 
 import { corpContractItems, corpContracts } from '../esi.js'
 import { sudoSupabase } from '../supabase.js'
+import { enqueueContractAlerts } from './contractAlertNotification.js'
+import { kickDiscordSender } from './discordSenderKick.js'
 import { cli, fetchAllPages, forEachCorporation, forEachSequential } from './lib.js'
 import { contractFields, contractItemFields, contractStatus, ITEMISED_TYPES } from './contractFields.js'
 
@@ -35,7 +37,7 @@ const syncStatuses = async (corporation_id, fetched, seenAt) => {
     p_statuses: map((c) => contractStatus(c, seenAt), fetched),
   })
   if (error) throw error
-  return data ?? { changed: 0, opened: 0 }
+  return data ?? { changed: 0, opened: 0, moved: [] }
 }
 
 // Pull the item list of every corp contract that doesn't have one yet, up to
@@ -105,6 +107,8 @@ export const runCorpContracts = ({ registrationIds } = {}) =>
       const seenAt = new Date().toISOString()
       await upsertContracts(corporation_id, registration_id, fetched, seenAt)
       const statuses = await syncStatuses(corporation_id, fetched, seenAt)
+      const alerts = await enqueueContractAlerts(TAG, 'corp', corporation_id, statuses.moved ?? [])
+      if (alerts > 0) await kickDiscordSender(TAG)
       const { itemised, unreadable, failures, pending } = await syncContractItems({
         access_token,
         corporation_id,

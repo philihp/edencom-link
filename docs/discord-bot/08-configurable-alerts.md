@@ -221,6 +221,8 @@ place for the insert is fine; the implementing PR picks one.)
 
 ### Contracts — `character-contracts`, `corp-contracts`
 
+**Built 2026-12-24** (migration `20261224030248`, `src/jobs/contractAlert.js`, `src/jobs/contractAlertNotification.js`, the contract form in settings). Direct messages (`to_dm`) are not built yet, so a contract rule posts to channels like the other kinds.
+
 `*_contract_status_sync()` already writes a new status row only when the
 status moved. Extend its return value from `{ changed, opened }` to also
 give the moved contracts: `[{ contract_id, from_status, to_status }]`. A

@@ -7,7 +7,7 @@ import { redirect } from 'next/navigation'
 
 import { createClient } from '@/utils/supabase/server'
 
-import { type TradeRuleInput, tradeRuleOf } from './alertRule'
+import { type ContractRuleInput, contractRuleOf, type TradeRuleInput, tradeRuleOf } from './alertRule'
 
 export const logoff = async () => {
   const supabase = await createClient()
@@ -192,6 +192,27 @@ export const updateNotificationRule = async (
 // RLS writes the row for the caller only, on their own channel only.
 export const createTradeRule = async (input: TradeRuleInput): Promise<{ error?: string }> => {
   const checked = tradeRuleOf(input)
+  if ('error' in checked) return { error: checked.error }
+
+  const supabase = await createClient()
+  const { data, error: userError } = await supabase.auth.getUser()
+  if (userError || !data?.user) {
+    return { error: 'Not signed in' }
+  }
+
+  const { error } = await supabase.from('notification_rule').insert({ ...checked.row, user_id: data.user.id })
+  if (error) {
+    return { error: error.message }
+  }
+
+  revalidatePath('/account/settings')
+  return {}
+}
+
+// Add a contract alert rule from the settings form. contractRuleOf checks the
+// form; RLS writes the row for the caller only, on their own channel only.
+export const createContractRule = async (input: ContractRuleInput): Promise<{ error?: string }> => {
+  const checked = contractRuleOf(input)
   if ('error' in checked) return { error: checked.error }
 
   const supabase = await createClient()

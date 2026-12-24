@@ -85,7 +85,7 @@ const SettingsPage = async ({ searchParams }: { searchParams: Promise<{ gice?: s
       .order('created_at', { ascending: true }),
     supabase
       .from('notification_rule')
-      .select('id, kind, enabled, discord_channel_id, side, percentile, min_isk, include_corp')
+      .select('id, kind, enabled, discord_channel_id, side, percentile, min_isk, include_corp, contract_events')
       .order('created_at', { ascending: true }),
     getEnabledScopes(supabase, user.id),
     fetchTaxRates(supabase, user.id),
