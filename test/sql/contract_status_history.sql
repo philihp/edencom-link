@@ -127,6 +127,7 @@ insert into public.corp_contract (corporation_id, contract_id, registration_id, 
   (98000002, 30, '00000000-0000-0000-0000-0000000000b1', 'outstanding', '2026-10-05T00:00:00Z', null, '2026-10-08T00:00:00Z');
 
 \i supabase/migrations/20261009051339_contract_status_history.sql
+\i supabase/migrations/20261224030248_contract_status_moves.sql
 
 -- The backfill: one current row per contract, dated by ESI where it can be.
 do $$
@@ -181,6 +182,10 @@ begin
     -- opened counts contract 2's new row; 99 has no facts and gets nothing.
     raise exception 'expected one change and one new row: %', answer;
   end if;
+  -- The move is answered for the contract alerts; a first sighting is not one.
+  if answer -> 'moved' <> '[{"contract_id": 2, "from_status": "in_progress", "to_status": "finished", "at": "2026-10-05T00:00:00+00:00"}]'::jsonb then
+    raise exception 'expected contract 2 in_progress -> finished as the one move: %', answer -> 'moved';
+  end if;
 
   select * into s from public.character_contract_status_over_time
    where contract_id = 2 and status = 'in_progress';
@@ -209,6 +214,9 @@ begin
   ]'::jsonb);
   if (answer ->> 'changed')::int <> 0 or (answer ->> 'opened')::int <> 0 then
     raise exception 'a repeated scan must write nothing: %', answer;
+  end if;
+  if answer -> 'moved' <> '[]'::jsonb then
+    raise exception 'a repeated scan must move nothing: %', answer -> 'moved';
   end if;
 
   -- A change dated before the row it ends (an undated state stamped by a scan
@@ -256,6 +264,9 @@ begin
   if (answer ->> 'changed')::int <> 1
      or (select status from public.corp_contract_status where contract_id = 30) <> 'in_progress' then
     raise exception 'the corp twin should record a change: %', answer;
+  end if;
+  if answer #>> '{moved,0,from_status}' <> 'outstanding' or answer #>> '{moved,0,to_status}' <> 'in_progress' then
+    raise exception 'the corp twin should answer its move: %', answer -> 'moved';
   end if;
   -- A corporation's sync never touches another corporation's contract.
   answer := public.corp_contract_status_sync(98000001, '[

@@ -4,8 +4,8 @@ import { useState } from 'react'
 
 import { Switch } from '@/app/switch'
 
-import { createTradeRule, deleteNotificationRule, updateNotificationRule } from './actions'
-import { ruleLabel } from './alertRule'
+import { createContractRule, createTradeRule, deleteNotificationRule, updateNotificationRule } from './actions'
+import { CONTRACT_EVENTS, ruleLabel } from './alertRule'
 import type { DiscordChannel } from './discord'
 import Dot from './dot'
 import styles from './settings.module.css'
@@ -19,6 +19,7 @@ export type NotificationRule = {
   percentile: number | string | null
   min_isk: number | string | null
   include_corp: boolean
+  contract_events: string[] | null
 }
 
 const ALL = ''
@@ -110,6 +111,56 @@ const AddTradeRule = ({ channels, onError }: { channels: DiscordChannel[]; onErr
   )
 }
 
+// The form for a new contract rule: events, ISK limit, corp contracts, channel.
+const AddContractRule = ({ channels, onError }: { channels: DiscordChannel[]; onError: (error: string) => void }) => {
+  const [events, setEvents] = useState<string[]>(['delivered'])
+  const [minIsk, setMinIsk] = useState('')
+  const [includeCorp, setIncludeCorp] = useState(false)
+  const [channelId, setChannelId] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const toggle = (event: string) =>
+    setEvents((current) => (current.includes(event) ? current.filter((e) => e !== event) : [...current, event]))
+
+  const add = async () => {
+    setBusy(true)
+    onError('')
+    const result = await createContractRule({ events, minIsk, includeCorp, channelId })
+    setBusy(false)
+    if (result.error) onError(result.error)
+  }
+
+  return (
+    <div className={`${styles.row} ${styles.rowWide}`}>
+      <span className={styles.ruleForm}>
+        <span className={styles.label}>contract</span>
+        {CONTRACT_EVENTS.map((event) => (
+          <label key={event}>
+            <input type="checkbox" checked={events.includes(event)} onChange={() => toggle(event)} /> {event}
+          </label>
+        ))}
+        <label>
+          ≥ ISK{' '}
+          <input
+            className={styles.ruleNumber}
+            placeholder="any"
+            value={minIsk}
+            onChange={(event) => setMinIsk(event.target.value)}
+          />
+        </label>
+        <label>
+          <input type="checkbox" checked={includeCorp} onChange={(event) => setIncludeCorp(event.target.checked)} />{' '}
+          corp
+        </label>
+        <ChannelSelect value={channelId} channels={channels} onChange={setChannelId} />
+        <button type="button" disabled={busy} onClick={add}>
+          add
+        </button>
+      </span>
+    </div>
+  )
+}
+
 // The alert rules in the Discord panel (docs/discord-bot/08-configurable-alerts.md):
 // one row per rule with its channel and a switch, then the form for a trade rule.
 const AlertRules = ({ rules, channels }: { rules: NotificationRule[]; channels: DiscordChannel[] }) => {
@@ -146,7 +197,7 @@ const AlertRules = ({ rules, channels }: { rules: NotificationRule[]; channels: 
               pending={pending === rule.id}
               onToggle={() => run(rule.id, () => updateNotificationRule(rule.id, { enabled: !rule.enabled }))}
             />
-            {rule.kind === 'trade' && (
+            {(rule.kind === 'trade' || rule.kind === 'contract') && (
               <button
                 type="button"
                 className={`${styles.actButton} ${styles.dangerAct}`}
@@ -160,6 +211,7 @@ const AlertRules = ({ rules, channels }: { rules: NotificationRule[]; channels: 
         </div>
       ))}
       <AddTradeRule channels={live} onError={setError} />
+      <AddContractRule channels={live} onError={setError} />
       {error && (
         <div className={styles.feedback}>
           <Dot color="var(--danger)" response={error} />

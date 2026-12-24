@@ -6793,21 +6793,32 @@ as $$
 declare
   changed integer;
   opened integer;
+  moved jsonb;
 begin
+  -- The UPDATE does not touch `status`, so RETURNING s.status is the status
+  -- the row held before: the "from" of the move.
   with incoming as (
     select distinct on ((e ->> 'contract_id')::bigint)
            (e ->> 'contract_id')::bigint as contract_id, e ->> 'status' as status, (e ->> 'since')::timestamptz as since
       from jsonb_array_elements(p_statuses) as e
+  ),
+  closed as (
+    update public.character_contract_status_over_time s
+       set is_current = false,
+           valid_until = greatest(i.since, s.valid_from)
+      from incoming i
+     where s.registration_id = p_registration_id
+       and s.contract_id = i.contract_id
+       and s.is_current
+       and s.status <> i.status
+    returning s.contract_id, s.status as from_status, i.status as to_status, s.valid_until as at
   )
-  update public.character_contract_status_over_time s
-     set is_current = false,
-         valid_until = greatest(i.since, s.valid_from)
-    from incoming i
-   where s.registration_id = p_registration_id
-     and s.contract_id = i.contract_id
-     and s.is_current
-     and s.status <> i.status;
-  get diagnostics changed = row_count;
+  select count(*)::integer,
+         coalesce(jsonb_agg(jsonb_build_object(
+           'contract_id', contract_id, 'from_status', from_status, 'to_status', to_status, 'at', at
+         )), '[]'::jsonb)
+    into changed, moved
+    from closed;
 
   with incoming as (
     select distinct on ((e ->> 'contract_id')::bigint)
@@ -6829,7 +6840,7 @@ begin
    );
   get diagnostics opened = row_count;
 
-  return jsonb_build_object('changed', changed, 'opened', opened);
+  return jsonb_build_object('changed', changed, 'opened', opened, 'moved', moved);
 end;
 $$;
 
@@ -6842,21 +6853,32 @@ as $$
 declare
   changed integer;
   opened integer;
+  moved jsonb;
 begin
+  -- The UPDATE does not touch `status`, so RETURNING s.status is the status
+  -- the row held before: the "from" of the move.
   with incoming as (
     select distinct on ((e ->> 'contract_id')::bigint)
            (e ->> 'contract_id')::bigint as contract_id, e ->> 'status' as status, (e ->> 'since')::timestamptz as since
       from jsonb_array_elements(p_statuses) as e
+  ),
+  closed as (
+    update public.corp_contract_status_over_time s
+       set is_current = false,
+           valid_until = greatest(i.since, s.valid_from)
+      from incoming i
+     where s.corporation_id = p_corporation_id
+       and s.contract_id = i.contract_id
+       and s.is_current
+       and s.status <> i.status
+    returning s.contract_id, s.status as from_status, i.status as to_status, s.valid_until as at
   )
-  update public.corp_contract_status_over_time s
-     set is_current = false,
-         valid_until = greatest(i.since, s.valid_from)
-    from incoming i
-   where s.corporation_id = p_corporation_id
-     and s.contract_id = i.contract_id
-     and s.is_current
-     and s.status <> i.status;
-  get diagnostics changed = row_count;
+  select count(*)::integer,
+         coalesce(jsonb_agg(jsonb_build_object(
+           'contract_id', contract_id, 'from_status', from_status, 'to_status', to_status, 'at', at
+         )), '[]'::jsonb)
+    into changed, moved
+    from closed;
 
   with incoming as (
     select distinct on ((e ->> 'contract_id')::bigint)
@@ -6878,7 +6900,7 @@ begin
    );
   get diagnostics opened = row_count;
 
-  return jsonb_build_object('changed', changed, 'opened', opened);
+  return jsonb_build_object('changed', changed, 'opened', opened, 'moved', moved);
 end;
 $$;
 

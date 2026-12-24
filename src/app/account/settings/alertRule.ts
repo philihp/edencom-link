@@ -10,6 +10,7 @@ export type RuleParams = {
   percentile: number | string | null
   min_isk: number | string | null
   include_corp: boolean
+  contract_events?: string[] | null
 }
 
 const UNITS: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9, t: 1e12 }
@@ -38,6 +39,15 @@ const KIND_LABEL: Record<string, string> = {
 
 // "sells · 95th pct · ≥ 100 m · corp"
 export const ruleLabel = (rule: RuleParams): string => {
+  if (rule.kind === 'contract') {
+    return [
+      `contracts ${(rule.contract_events ?? []).join(', ')}`,
+      Number(rule.min_isk ?? 0) > 0 ? `≥ ${compact(Number(rule.min_isk))}` : null,
+      rule.include_corp ? 'corp' : null,
+    ]
+      .filter((part) => part !== null)
+      .join(' · ')
+  }
   if (rule.kind !== 'trade') return KIND_LABEL[rule.kind] ?? rule.kind
   return [
     SIDE_LABEL[rule.side ?? ''] ?? rule.side,
@@ -83,6 +93,41 @@ export const tradeRuleOf = (input: TradeRuleInput): { row: TradeRuleRow } | { er
       side: input.side,
       percentile: percentile === null ? null : Math.round(percentile * 10) / 10,
       min_isk: minIsk,
+      include_corp: input.includeCorp,
+      discord_channel_id: input.channelId,
+    },
+  }
+}
+
+export const CONTRACT_EVENTS = ['delivered', 'completed', 'failed'] as const
+
+export type ContractRuleInput = {
+  events: string[]
+  minIsk: string
+  includeCorp: boolean
+  channelId: string | null
+}
+
+export type ContractRuleRow = {
+  kind: 'contract'
+  contract_events: string[]
+  min_isk: number
+  include_corp: boolean
+  discord_channel_id: string | null
+}
+
+// A new contract rule from the form, or the reason it is refused. No ISK limit
+// means every contract (0).
+export const contractRuleOf = (input: ContractRuleInput): { row: ContractRuleRow } | { error: string } => {
+  const events = CONTRACT_EVENTS.filter((event) => input.events.includes(event))
+  if (events.length === 0) return { error: 'Pick delivered, completed or failed' }
+  const minIsk = parseIsk(input.minIsk)
+  if (minIsk !== null && !(minIsk >= 0)) return { error: 'ISK must be a number such as 100m or 2.5b' }
+  return {
+    row: {
+      kind: 'contract',
+      contract_events: events,
+      min_isk: minIsk ?? 0,
       include_corp: input.includeCorp,
       discord_channel_id: input.channelId,
     },
