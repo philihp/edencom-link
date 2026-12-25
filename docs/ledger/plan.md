@@ -543,7 +543,7 @@ Steps 1 to 3 change nothing in production.
 | Gate 5 evidence | ✅ 2026-12-22 20:57 UTC: run 2, a second build from the same sources (`as_of` 12:19:24 UTC), gave the same checksum `2ac41d12…f666` and passed every check. The pointer change and the change back: run 2 activated (run 1 retired), then run 1 activated again (run 2 retired) |
 | Page | `/ledger` shows the active run: the customer deposits still held, by counterparty, and the advance sales (`src/ledger/books.ts`) |
 | 8 Soak | 🔧 14 days from 2026-12-22, with the parallel run of `payments.ts` |
-| 9 Gate 5 | waits for the soak |
+| 9 Gate 5 | waits for the soak (to 2027-01-05); then a dry run prints the parallel report, and the owner decides |
 
 ### Other readers of the ledger
 

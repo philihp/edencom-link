@@ -228,6 +228,19 @@ matched by one rule only, or matched to a different payment. The report
 gives counts and ISK totals only. `payments.ts` stays until the owner
 removes it.
 
+The build job gives the report: `pnpm run ledger-build -- --user <uuid>
+--dry-run` prints it as `parallel` (`src/ledger/parallelReport.ts`, tested).
+`totals` has one row for each outcome (`same`, `different`, `rule_only`,
+`payments_only`, `none`); `disagreements` lists each contract that is not
+`same`, with the journal row each rule took. A dry run writes nothing.
+
+First read, 2026-12-25 (as of 00:54 UTC; checksum unchanged from run 1):
+one `rule_only` contract (the advance sale of 5.6 B ISK, paid more than 24
+hours before acceptance, so `payments.ts` cannot see it), 18 `none`
+(gifts and payment not found, 45.7 B ISK at the estimate), no `different`
+and no `payments_only`. The one difference is the case the deposit rule was
+made for.
+
 ## Checks
 
 | ID | Check | Where |
