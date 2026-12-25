@@ -1,11 +1,12 @@
 // Route-resolution seam for the shipping_quote MCP tool. Like planetQuery.ts
 // this pulls in no I/O — callers
-// fetch the KumGo route list and hand it here — so the fuzzy origin/
-// destination matching, the tier arithmetic and the wording of a refusal are
-// unit-testable without the network (see test/shippingQuery.test.ts).
+// fetch each shipper's route list (KumGo, HiveLift) and hand it here — so the
+// fuzzy origin/destination matching, the tier arithmetic and the wording of a
+// refusal are unit-testable without the network (see
+// test/shippingQuery.test.ts).
 //
-// Types are declared structurally rather than imported from src/kumgo so the
-// seam stays free of that module's fetch plumbing.
+// Types are declared structurally rather than imported from src/kumgo and
+// src/hivelift so the seam stays free of those modules' fetch plumbing.
 
 // A route's pricing for one load-size class. Rates live here, never on the
 // route: a route enables the tiers it will haul, each with its own pricing.
@@ -80,7 +81,10 @@ export const describeTier = (tier: ShippingTierLike): string =>
     ? `${(tier.flatRateIsk ?? 0).toLocaleString('en-US')} ISK flat`
     : `${(tier.ratePerM3 ?? 0).toLocaleString('en-US')} ISK/m³`
 
-export type RouteMatch<R extends ShippingRouteLike> = { ok: true; route: R } | { ok: false; message: string }
+// The least a lane needs to be found by name: every shipper's route has these.
+export type LaneLike = { id: number; originName: string; destinationName: string }
+
+export type RouteMatch<R extends LaneLike> = { ok: true; route: R } | { ok: false; message: string }
 
 // A route as a single line, for a refusal or a menu. The rate comes from the
 // route's enabled tiers — reading a rate off the route itself is what used to
@@ -97,31 +101,28 @@ export const describeRoute = (r: ShippingRouteLike, classes: TierClassLike[] = [
   return `#${r.id} ${r.originName} → ${r.destinationName} (${parts.join(', ')})`
 }
 
-const routeList = (routes: ShippingRouteLike[], classes: TierClassLike[] = []): string =>
-  routes.map((r) => describeRoute(r, classes)).join('; ')
+type LaneQuery = { routeId?: number; origin?: string; destination?: string }
 
 // Resolve which route to quote: an explicit id wins, otherwise origin and
 // destination are matched as case-insensitive substrings of the endpoint
 // names ("jita" → Jita, "c-j6" → C-J6MT). Exactly one route must survive —
 // ambiguity or a miss refuses with the full route list, which is short enough
-// (a handful of lanes) to show whole.
-export const resolveShippingRoute = <R extends ShippingRouteLike>(
+// (a handful of lanes) to show whole. `describe` words one route in that
+// list; matching itself ignores rates, so every shipper shares this.
+export const resolveLane = <R extends LaneLike>(
   routes: R[],
-  {
-    routeId,
-    origin,
-    destination,
-    // Only used to word a refusal's route list; matching itself ignores rates.
-    classes = [],
-  }: { routeId?: number; origin?: string; destination?: string; classes?: TierClassLike[] }
+  { routeId, origin, destination }: LaneQuery,
+  describe: (route: R) => string
 ): RouteMatch<R> => {
+  const routeList = (rs: R[]): string => rs.map(describe).join('; ')
+
   if (routes.length === 0) return { ok: false, message: 'The shipping service lists no active routes.' }
 
   if (routeId != null) {
     const route = routes.find((r) => r.id === routeId)
     return route
       ? { ok: true, route }
-      : { ok: false, message: `No active route has id ${routeId}. Routes: ${routeList(routes, classes)}.` }
+      : { ok: false, message: `No active route has id ${routeId}. Routes: ${routeList(routes)}.` }
   }
 
   const from = (origin ?? '').trim().toLowerCase()
@@ -129,7 +130,7 @@ export const resolveShippingRoute = <R extends ShippingRouteLike>(
   if (from === '' && to === '') {
     return {
       ok: false,
-      message: `Name an origin and destination (or a route_id). Routes: ${routeList(routes, classes)}.`,
+      message: `Name an origin and destination (or a route_id). Routes: ${routeList(routes)}.`,
     }
   }
 
@@ -144,9 +145,85 @@ export const resolveShippingRoute = <R extends ShippingRouteLike>(
     ok: false,
     message:
       matches.length === 0
-        ? `No route runs ${asked}. Routes: ${routeList(routes, classes)}.`
-        : `${matches.length} routes match ${asked}: ${routeList(matches, classes)}. Name both endpoints (or a route_id).`,
+        ? `No route runs ${asked}. Routes: ${routeList(routes)}.`
+        : `${matches.length} routes match ${asked}: ${routeList(matches)}. Name both endpoints (or a route_id).`,
   }
+}
+
+// The KumGo flavour: `classes` is only used to word a refusal's route list.
+export const resolveShippingRoute = <R extends ShippingRouteLike>(
+  routes: R[],
+  { classes = [], ...query }: LaneQuery & { classes?: TierClassLike[] }
+): RouteMatch<R> => resolveLane(routes, query, (route) => describeRoute(route, classes))
+
+// ── Shippers ──────────────────────────────────────────────────────────────
+
+// The freight services the tool can ask, in the order it answers.
+export const SHIPPERS = ['hivelift', 'kumgo'] as const
+export type Shipper = (typeof SHIPPERS)[number]
+
+export const SHIPPER_NAMES: Record<Shipper, string> = { hivelift: 'HiveLift Logistics', kumgo: 'KumGo' }
+
+// A route id means something to one shipper only, so an id with no shipper
+// named is refused instead of sent to both.
+export const shippersToAsk = (
+  shipper: Shipper | undefined,
+  routeId: number | undefined
+): { ok: true; shippers: readonly Shipper[] } | { ok: false; message: string } =>
+  shipper != null
+    ? { ok: true, shippers: [shipper] }
+    : routeId != null
+      ? {
+          ok: false,
+          message: `A route_id belongs to one shipper. Pass shipper (${SHIPPERS.join(' or ')}) with it, or name the origin and destination.`,
+        }
+      : { ok: true, shippers: SHIPPERS }
+
+// ── HiveLift ──────────────────────────────────────────────────────────────
+
+// A HiveLift route has one rate and its own ceiling: no load-size tiers.
+export type HiveliftRouteLike = LaneLike & {
+  destinationSystemId: number | null
+  maxVolumeM3: number | null
+  isFlatRate: boolean
+  pricePerM3Isk: number | null
+  fullLoadPriceIsk: number | null
+  collateralFeePercent: number
+  closed: boolean
+}
+
+const isk = (n: number): string => n.toLocaleString('en-US')
+
+// A HiveLift route as a single line, in describeRoute's shape.
+export const describeHiveliftRoute = (r: HiveliftRouteLike): string => {
+  const parts = [
+    r.isFlatRate ? `${isk(r.fullLoadPriceIsk ?? 0)} ISK flat` : `${isk(r.pricePerM3Isk ?? 0)} ISK/m³`,
+    ...(r.maxVolumeM3 != null ? [`up to ${isk(r.maxVolumeM3)} m³`] : []),
+    ...(r.collateralFeePercent > 0 ? [`${r.collateralFeePercent}% collateral fee`] : []),
+    ...(r.closed ? ['closed'] : []),
+  ]
+  return `#${r.id} ${r.originName} → ${r.destinationName} (${parts.join(', ')})`
+}
+
+export const resolveHiveliftRoute = <R extends HiveliftRouteLike>(routes: R[], query: LaneQuery): RouteMatch<R> =>
+  resolveLane(routes, query, describeHiveliftRoute)
+
+export const JITA_SYSTEM_ID = 30000142
+// HiveLift's own rule for a delivery to Jita: one contract carries at most
+// this collateral. Its calculator refuses above it; its quote endpoint does
+// not, so the check is here.
+export const HIVELIFT_JITA_MAX_COLLATERAL_ISK = 100_000_000_000
+
+// Why HiveLift will not take this load on this route, or null when it will.
+// The checks its calculator page makes before it asks for a price.
+export const hiveliftRefusal = (route: HiveliftRouteLike, volumeM3: number, collateralIsk: number): string | null => {
+  const lane = `${route.originName} → ${route.destinationName}`
+  if (route.closed) return `HiveLift has closed ${lane} for now.`
+  if (route.maxVolumeM3 != null && volumeM3 > route.maxVolumeM3)
+    return `${isk(volumeM3)} m³ is past the largest load HiveLift takes on ${lane} (${isk(route.maxVolumeM3)} m³). Split the shipment.`
+  if (route.destinationSystemId === JITA_SYSTEM_ID && collateralIsk > HIVELIFT_JITA_MAX_COLLATERAL_ISK)
+    return `${isk(collateralIsk)} ISK is past the most collateral one HiveLift contract to Jita carries (${isk(HIVELIFT_JITA_MAX_COLLATERAL_ISK)} ISK). Split the shipment into more contracts.`
+  return null
 }
 
 // ── Collateral basis ──────────────────────────────────────────────────────

@@ -327,7 +327,8 @@ gas in C-J6MT, ready to react. There are four sources for each gas:
   10 m³ a unit, a Mykoserocin or Cytoserocin 10 m³, and the compressed form a
   tenth of that. Do not use these numbers from memory: the tools give them.
 - `rate × m³` is the freight for one unit. `shipping_quote` with no arguments
-  lists the Jita → C-J6MT lane and its tiers.
+  lists the Jita → C-J6MT lane of each shipper (HiveLift and KumGo) and its
+  rate. A HiveLift lane has one rate. A KumGo lane has a rate for each tier.
 
 **Market depth.** The user buys large quantities. A large purchase walks up
 the sell orders, so each next unit costs more than the last. `sell_price`
@@ -340,9 +341,11 @@ sell book of both forms and does this split.
 
 The procedure:
 
-1. Call `shipping_quote` with no arguments to get the Jita → C-J6MT tiers.
-   Make an estimate of the haul volume and take the rate of its tier (ISK for
-   each m³ of the whole load; 0 for a load in the free tier).
+1. Call `shipping_quote` with no arguments to get the Jita → C-J6MT rates of
+   each shipper. Make an estimate of the haul volume and take the rate for
+   that volume (ISK for each m³ of the whole load; at KumGo, the rate of its
+   tier, and 0 for a load in the free tier). If a shipper gives an error and
+   no routes, use the other shipper.
 2. Call `gas_purchase_plan` with every gas, the usable quantity of each, and
    that rate as `freight_isk_per_m3`. For each gas it gives:
    - `buy`: the units of each form to buy in Jita. A gas can need both forms.
@@ -366,7 +369,8 @@ The procedure:
    C-J6MT come from the top of the Jita plan (the most expensive legs), so
    the haul shrinks.
 5. Call `shipping_quote` (origin `Jita`, destination `C-J6MT`) with the
-   volume and Jita sell value of the whole quantity bought in Jita.
+   volume and Jita sell value of the whole quantity bought in Jita. Each
+   shipper that has the lane gives a quote. Show each quote to the user.
 
 `gas_purchase_plan` reads a snapshot of the Jita book that a job takes each
 hour (`book_captured_at`). If the tool says the book is old or missing, tell
