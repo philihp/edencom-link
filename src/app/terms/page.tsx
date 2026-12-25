@@ -387,8 +387,8 @@ const SECTIONS: Section[] = [
           <li>Supabase and Vercel, which store the data and host the site.</li>
           <li>Discord, for sign-in and alerts.</li>
           <li>
-            innomin.at for appraisals, appraise.gnf.lt for market prices and KumGo for shipping quotes. An appraisal or
-            quote sends only item names and quantities, or route and cargo figures, to that service.
+            innomin.at for appraisals, appraise.gnf.lt for market prices, and HiveLift and KumGo for shipping quotes. An
+            appraisal or quote sends only item names and quantities, or route and cargo figures, to that service.
           </li>
           <li>GitHub, where the source code and the issue tracker live.</li>
         </ul>

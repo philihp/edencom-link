@@ -10,10 +10,17 @@ import {
   basisValue,
   COLLATERAL_BASES,
   DEFAULT_COLLATERAL_BASIS,
+  describeHiveliftRoute,
   describeRoute,
   describeTier,
+  HIVELIFT_JITA_MAX_COLLATERAL_ISK,
+  hiveliftRefusal,
+  JITA_SYSTEM_ID,
   maxQuotableVolumeM3,
+  resolveHiveliftRoute,
   resolveShippingRoute,
+  SHIPPERS,
+  shippersToAsk,
   tierForVolume,
 } from '../src/app/api/mcp/shippingQuery.ts'
 
@@ -175,4 +182,103 @@ test('a flat-rate tier describes its flat fee, not a per-m³ rate', () => {
 
 test('rates are never abbreviated', () => {
   assert.equal(describeTier(tier(3, true, 1_250)), '1,250 ISK/m³')
+})
+
+// ── Shippers ──────────────────────────────────────────────────────────────
+
+test('with no shipper named, both are asked, HiveLift first', () => {
+  const asked = shippersToAsk(undefined, undefined)
+  assert.ok(asked.ok)
+  assert.deepEqual(asked.shippers, ['hivelift', 'kumgo'])
+  assert.deepEqual(asked.shippers, SHIPPERS)
+})
+
+test('a named shipper is the only one asked', () => {
+  const asked = shippersToAsk('kumgo', 2)
+  assert.ok(asked.ok)
+  assert.deepEqual(asked.shippers, ['kumgo'])
+})
+
+// Route 17 is one lane at HiveLift and a different lane at KumGo, so an id
+// alone must never go to both.
+test('a route id with no shipper is refused', () => {
+  const asked = shippersToAsk(undefined, 17)
+  assert.ok(!asked.ok)
+  assert.match(asked.message, /belongs to one shipper/)
+  assert.match(asked.message, /hivelift or kumgo/)
+})
+
+// ── HiveLift ──────────────────────────────────────────────────────────────
+//
+// The real routes as of writing: full station names, one rate per route, a
+// 350,000 m³ ceiling, and a collateral fee only on the way to highsec.
+
+const JITA = 'Jita IV - Moon 4 - Caldari Navy Assembly Plant'
+const CJ6 = 'C-J6MT - 1st Taj Mahgoon'
+
+const hive = (id: number, originName: string, destinationName: string, rate: number, collateralFeePercent = 0) => ({
+  id,
+  originName,
+  destinationName,
+  destinationSystemId: destinationName === JITA ? JITA_SYSTEM_ID : 30000772,
+  maxVolumeM3: 350_000,
+  isFlatRate: false,
+  pricePerM3Isk: rate,
+  fullLoadPriceIsk: rate * 350_000,
+  collateralFeePercent,
+  closed: false,
+})
+
+const HIVE = [
+  hive(17, JITA, CJ6, 700),
+  hive(18, CJ6, JITA, 700, 0.5),
+  hive(19, JITA, 'UALX-3 - Mothership Bellicose', 700),
+]
+
+test('a HiveLift route describes its one rate, ceiling and fee', () => {
+  assert.equal(describeHiveliftRoute(HIVE[0]), `#17 ${JITA} → ${CJ6} (700 ISK/m³, up to 350,000 m³)`)
+  assert.match(describeHiveliftRoute(HIVE[1]), /700 ISK\/m³, up to 350,000 m³, 0\.5% collateral fee\)$/)
+})
+
+test('a flat or closed HiveLift route says so', () => {
+  const flat = { ...HIVE[0], isFlatRate: true, fullLoadPriceIsk: 140_000_000 }
+  assert.match(describeHiveliftRoute(flat), /\(140,000,000 ISK flat, up to 350,000 m³\)$/)
+  assert.match(describeHiveliftRoute({ ...HIVE[0], closed: true }), /, closed\)$/)
+})
+
+test('system names match the full HiveLift station names', () => {
+  const match = resolveHiveliftRoute(HIVE, { origin: 'jita', destination: 'c-j6' })
+  assert.ok(match.ok)
+  assert.equal(match.route.id, 17)
+
+  const byId = resolveHiveliftRoute(HIVE, { routeId: 18 })
+  assert.ok(byId.ok)
+  assert.equal(byId.route.originName, CJ6)
+
+  // "from Jita" is routes 17 and 19 — refused, listing just those two.
+  const ambiguous = resolveHiveliftRoute(HIVE, { origin: 'Jita' })
+  assert.ok(!ambiguous.ok)
+  assert.match(ambiguous.message, /2 routes match from "Jita"/)
+  assert.match(ambiguous.message, /#17 /)
+  assert.match(ambiguous.message, /#19 /)
+
+  const miss = resolveHiveliftRoute(HIVE, { origin: 'Amarr', destination: 'Jita' })
+  assert.ok(!miss.ok)
+  assert.match(miss.message, /No route runs from "Amarr" to "Jita"/)
+})
+
+test('HiveLift takes a load inside the route limits', () => {
+  assert.equal(hiveliftRefusal(HIVE[0], 350_000, 500_000_000_000), null)
+  assert.equal(hiveliftRefusal(HIVE[1], 1, HIVELIFT_JITA_MAX_COLLATERAL_ISK), null)
+  // No ceiling stated is no ceiling.
+  assert.equal(hiveliftRefusal({ ...HIVE[0], maxVolumeM3: null }, 9_000_000, 0), null)
+})
+
+test('HiveLift refuses a closed route, an oversize load, and too much collateral to Jita', () => {
+  assert.match(hiveliftRefusal({ ...HIVE[0], closed: true }, 1, 0) ?? '', /closed/)
+  assert.match(hiveliftRefusal(HIVE[0], 350_001, 0) ?? '', /350,001 m³ is past the largest load .*\(350,000 m³\)/)
+  assert.match(
+    hiveliftRefusal(HIVE[1], 1, HIVELIFT_JITA_MAX_COLLATERAL_ISK + 1) ?? '',
+    /past the most collateral one HiveLift contract to Jita carries \(100,000,000,000 ISK\)/
+  )
 })

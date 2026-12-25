@@ -246,9 +246,9 @@ const SECTIONS: Section[] = [
         </dl>
         <p>
           Three tools leave the site to price things: the two appraisal tools and <code>shipping_quote</code> send item
-          names and quantities, or route and cargo figures, to <a href="https://innomin.at">innomin.at</a> or KumGo.
-          Nothing from your account goes with them. <code>send_mail</code> does not leave the site: a mail in the outbox
-          waits here until a person sends it. No other tool leaves the site.
+          names and quantities, or route and cargo figures, to <a href="https://innomin.at">innomin.at</a>, HiveLift or
+          KumGo. Nothing from your account goes with them. <code>send_mail</code> does not leave the site: a mail in the
+          outbox waits here until a person sends it. No other tool leaves the site.
         </p>
       </>
     ),
