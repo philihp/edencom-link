@@ -23,7 +23,7 @@ export type RequestTiming = {
   served: 'live' | 'historical'
 }
 
-export type TimedSurface = 'legacy_csv' | 'link_csv' | 'link_view' | 'graphql' | 'public_csv'
+export type TimedSurface = 'legacy_csv' | 'link_csv' | 'link_view' | 'graphql' | 'public_csv' | 'api_json'
 
 type TimingMeta = {
   // The static route template — never an interpolated id, so the metric's
