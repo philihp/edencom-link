@@ -140,11 +140,8 @@ test('a quantity is a whole number above zero', () => {
 })
 
 test('the notice under a job no character of the viewer accepted: full only at the limit', () => {
-  assert.equal(
-    notAccepted({ signedUp: 3, limit: null }),
-    'None of your characters accepted this job. Accept it in game.'
-  )
-  assert.equal(notAccepted({ signedUp: 4, limit: 5 }), 'None of your characters accepted this job. Accept it in game.')
+  assert.equal(notAccepted({ signedUp: 3, limit: null }), 'Accept the in-game Freelance Job in order to deliver goods')
+  assert.equal(notAccepted({ signedUp: 4, limit: 5 }), 'Accept the in-game Freelance Job in order to deliver goods')
   assert.equal(
     notAccepted({ signedUp: 5, limit: 5 }),
     'None of your characters accepted this job, and it is full in game.'

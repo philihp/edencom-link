@@ -208,4 +208,4 @@ export const parseCallQuantity = (raw: unknown): number | null => {
 export const notAccepted = (j: { signedUp: number; limit: number | null }): string =>
   j.limit != null && j.signedUp >= j.limit
     ? 'None of your characters accepted this job, and it is full in game.'
-    : 'None of your characters accepted this job. Accept it in game.'
+    : 'Accept the in-game Freelance Job in order to deliver goods'
