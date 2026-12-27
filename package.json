@@ -121,6 +121,6 @@
     "oxlint": "1.99.0",
     "prettier": "3.10.3",
     "supabase": "3.8.0",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }
