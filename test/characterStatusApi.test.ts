@@ -6,6 +6,7 @@ import test from 'node:test'
 import {
   DEFAULT_SKILL_IDS,
   buildResponse,
+  corsHeaders,
   lookupIds,
   nextCloneJumpAt,
   parseSkillsParam,
@@ -199,4 +200,24 @@ test('lookupIds: every system, type and place named once', () => {
     { id: '1040000000001', type: 'structure' },
     { id: '60003760', type: 'station' },
   ])
+})
+
+test('corsHeaders: the Mission Control site may read with its session cookie', () => {
+  const h = corsHeaders('https://mc2.edencom.link')
+  assert.equal(h['Access-Control-Allow-Origin'], 'https://mc2.edencom.link')
+  assert.equal(h['Access-Control-Allow-Credentials'], 'true')
+  assert.equal(h.Vary, 'Origin')
+})
+
+test('corsHeaders: every other origin gets * and no credentials', () => {
+  for (const origin of [
+    null,
+    'https://evil.example',
+    'https://mc2.edencom.link.evil.example',
+    'http://mc2.edencom.link',
+  ]) {
+    const h = corsHeaders(origin)
+    assert.equal(h['Access-Control-Allow-Origin'], '*')
+    assert.equal(h['Access-Control-Allow-Credentials'], undefined)
+  }
 })

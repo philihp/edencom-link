@@ -52,6 +52,25 @@ export const tokenOf = (authorization: string | null, queryToken: string | null)
   return bearer ?? (queryToken?.trim() || undefined)
 }
 
+// Origins that may read the answer with the caller's edencom.link session
+// cookie (`credentials: 'include'`). A fetch from mc2.edencom.link to
+// edencom.link is same-site, so the host-only SameSite=Lax session cookie
+// rides along with no change to the cookie itself; the browser only lets the
+// page read the answer when it names that origin and allows credentials.
+// Every other origin gets `*`, which the browser never pairs with cookies, so
+// they can still read the answer only with a token.
+export const CREDENTIALED_ORIGINS: readonly string[] = ['https://mc2.edencom.link']
+
+export const corsHeaders = (origin: string | null): Record<string, string> => ({
+  ...(origin !== null && CREDENTIALED_ORIGINS.includes(origin)
+    ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true' }
+    : { 'Access-Control-Allow-Origin': '*' }),
+  'Access-Control-Allow-Methods': 'GET, OPTIONS',
+  'Access-Control-Allow-Headers': 'Authorization',
+  'Access-Control-Max-Age': '86400',
+  Vary: 'Origin',
+})
+
 // The cooldown is 24 h less one hour per level of Infomorph Synchronizing.
 // With no skill row the full 24 h is the safe answer.
 export const nextCloneJumpAt = (lastJump: string | null, synchronizingLevel: number | null): string | null => {

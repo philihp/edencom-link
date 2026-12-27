@@ -27,13 +27,21 @@ export const resolvePlayer = async (token: string | undefined): Promise<Resolved
     return { ok: false, status: 401, error: 'Invalid api token' }
   }
 
+  return playerOf(supabase, settings.user_id)
+}
+
+// The same answer for a user id already proved some other way (a verified
+// session cookie). Service role, scoped by that user_id.
+export const resolvePlayerByUserId = (userId: string): Promise<Resolved> => playerOf(createServiceClient(), userId)
+
+const playerOf = async (supabase: ReturnType<typeof createServiceClient>, userId: string): Promise<Resolved> => {
   const { data: characters, error: charactersError } = await supabase
     .from('registration')
     .select('id')
-    .eq('user_id', settings.user_id)
+    .eq('user_id', userId)
   if (charactersError) {
     return { ok: false, status: 500, error: 'Lookup failed' }
   }
 
-  return { ok: true, supabase, userId: settings.user_id, registrationIds: (characters ?? []).map((c) => c.id) }
+  return { ok: true, supabase, userId, registrationIds: (characters ?? []).map((c) => c.id) }
 }
