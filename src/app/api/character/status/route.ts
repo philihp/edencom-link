@@ -63,7 +63,7 @@ const handler = async (request: NextRequest, _context: unknown, timing: RequestT
   const { supabase, userId, registrationIds: ids } = player
   // Service role: every read is scoped to the token owner's registrations.
   const [registrations, locations, clones, cloneStates, ships, skillRows, skillsPulled] = await Promise.all([
-    supabase.from('registration').select('id, character_id, name').eq('user_id', userId).order('name'),
+    supabase.from('registration').select('id, character_id, name, corporation_id').eq('user_id', userId).order('name'),
     supabase
       .from('character_location')
       .select('registration_id, solar_system_id, station_id, structure_id, recorded_at')
