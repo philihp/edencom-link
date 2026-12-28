@@ -276,6 +276,7 @@ drop table if exists public.innominate_throttle  cascade;
 drop table if exists public.innominate_appraisal cascade;
 drop table if exists public.esf_data             cascade;
 drop table if exists public.sheet_csv            cascade;
+drop table if exists public.blueprint_bom        cascade;
 drop table if exists public.impersonation_log    cascade;
 drop table if exists public.token                cascade;
 drop table if exists public.registration         cascade;
@@ -540,6 +541,25 @@ alter table public.sheet_csv enable row level security;
 create policy "Everyone reads sheet csv" on public.sheet_csv for select to anon, authenticated using (true);
 grant select on public.sheet_csv to anon, authenticated;
 grant all    on public.sheet_csv to service_role;
+
+-- The raw-material BOMs of every Tech II ship blueprint, one JSON blob per
+-- blueprint holding every rig and ME choice (src/blueprintBom.ts has the shape
+-- and the reader, bomFor). Written by the sde-mirror workflow's encodeBoms step
+-- (src/jobs/blueprintBoms.js) after each SDE build; rows of a blueprint gone
+-- from the build are swept. Public read (SDE-derived, no player data); writes
+-- are service-role only (the workflow).
+create table public.blueprint_bom (
+  blueprint_type_id bigint primary key,
+  product_type_id bigint not null,
+  data jsonb not null,
+  sde_build bigint not null,
+  updated_at timestamptz not null default now()
+);
+create index blueprint_bom_product_idx on public.blueprint_bom (product_type_id);
+alter table public.blueprint_bom enable row level security;
+create policy "Everyone reads blueprint boms" on public.blueprint_bom for select to anon, authenticated using (true);
+grant select on public.blueprint_bom to anon, authenticated;
+grant all    on public.blueprint_bom to service_role;
 
 -- Trigram indexes backing the ILIKE '%…%' in sde_search_type/sde_search_system.
 create index sde_types_name_trgm on public.sde_types

@@ -140,6 +140,16 @@ async function encodeSheets(build: number): Promise<void> {
   await runSheetCsv({ build, force: true })
 }
 
+// Precompute the raw-material BOMs of every Tech II ship blueprint for every
+// rig and ME choice into blueprint_bom (src/jobs/blueprintBoms.js). Last of the
+// tail steps; it reads the raw sde_blueprints table, so it does not wait for
+// the view refresh in finalize.
+async function encodeBoms(build: number): Promise<void> {
+  'use step'
+  const { runBlueprintBoms } = await import('@/jobs/blueprintBoms.js')
+  await runBlueprintBoms({ build })
+}
+
 // How many per-file ingest RUNS are in flight at once. This is the only knob
 // that sets the mirror's peak disk IO, so it is deliberately below the six
 // lanes whose concurrent upsert streams exhausted the IO budget on 2026-09-10.
@@ -261,6 +271,7 @@ export async function sdeMirrorWorkflow() {
     await stationNames()
     await encodeEsf(plan.build)
     await encodeSheets(plan.build)
+    await encodeBoms(plan.build)
 
     // Last: refresh the derived views, stamp the build completed with this
     // run's commit, and close the heartbeat planRun() opened.
