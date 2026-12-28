@@ -56,7 +56,7 @@ const names: Inputs['names'] = {
 
 const input = (over: Partial<Inputs> = {}): Inputs => ({
   registrations: [
-    { id: 'reg-a', character_id: '9001', name: 'Pilot A' },
+    { id: 'reg-a', character_id: '9001', name: 'Pilot A', corporation_id: '98000001' },
     { id: 'reg-b', character_id: 9002, name: 'Pilot B' },
   ],
   locations: [
@@ -119,6 +119,7 @@ test('buildResponse: a pulled character', () => {
   assert.equal(body.generated_at, '2026-12-25T00:00:00.000Z')
   const [a] = body.characters
   assert.equal(a.character_id, 9001)
+  assert.equal(a.corporation_id, 98000001)
   assert.deepEqual(a.position, {
     system_id: 30000002,
     system_name: 'Jita',
@@ -167,6 +168,7 @@ test('buildResponse: a pulled character', () => {
 test('buildResponse: a character never pulled has nulls, not zeros', () => {
   const [, b] = buildResponse(input(), new Date('2026-12-25T00:00:00Z')).characters
   assert.equal(b.character_id, 9002)
+  assert.equal(b.corporation_id, null)
   assert.equal(b.position, null)
   assert.equal(b.ship, null)
   assert.equal(b.clones, null)

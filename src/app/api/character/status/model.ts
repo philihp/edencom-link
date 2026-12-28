@@ -80,7 +80,12 @@ export const nextCloneJumpAt = (lastJump: string | null, synchronizingLevel: num
   return new Date(ms + (24 - (synchronizingLevel ?? 0)) * HOUR_MS).toISOString()
 }
 
-export type Registration = { id: string; character_id: number | string; name: string | null }
+export type Registration = {
+  id: string
+  character_id: number | string
+  name: string | null
+  corporation_id?: number | string | null
+}
 export type LocationRow = {
   registration_id: string
   solar_system_id: number | string
@@ -186,6 +191,7 @@ export const buildCharacter = (input: Inputs, reg: Registration) => {
   return {
     character_id: Number(reg.character_id),
     name: reg.name,
+    corporation_id: num(reg.corporation_id),
     position: location
       ? {
           system_id: Number(location.solar_system_id),
