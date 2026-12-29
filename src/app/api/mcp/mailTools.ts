@@ -10,7 +10,9 @@
 // It resolves the sender and the recipients, then hands the draft to
 // enqueueMail in src/app/mail/lib.ts, which validates it, checks the
 // character holds the send grant, and stores the whole draft in
-// mail_send_log as 'queued'. That is the end of the call. A person sends the
+// mail_send_log as 'queued'. That is the end of the call. One exception, the
+// mail router (src/app/mail/routed.ts): a reply to a Discord question (id 0)
+// is posted to Discord at once and never reaches the outbox. A person sends the
 // outbox by hand later; there is no promise about when, or whether, a mail in
 // it goes out. So the tool's copy must never say or imply that the mail is
 // sent, delivered, or on its way: only that it is in the outbox, and that a
@@ -31,7 +33,10 @@ import { z } from 'zod'
 
 import { callerForUser, isFailure } from '@/app/api/fittings/lib'
 import { corpSpamAllowed } from '@/app/mail/corpSpam'
-import { enqueueMail, sendGrantHeld } from '@/app/mail/lib'
+import { isDiscordId } from '@/app/mail/discordAddress'
+import { sendGrantHeld } from '@/app/mail/lib'
+import { routedEnqueueMail } from '@/app/mail/routed'
+import { isRefusal } from '@/app/mail/router'
 import { MAX_RECIPIENTS, type Recipient, RECIPIENT_TYPES, type RecipientType, validateDraft } from '@/mailCompose'
 import { textToMailBody } from '@/mailText'
 import { escapeLike } from '@/utils/escapeLike'
@@ -635,7 +640,7 @@ export const registerMailTools = (server: McpServer): void => {
     {
       title: 'Put an EVE mail in the outbox',
       description:
-        'Put an EVE mail in the outbox on edencom.link, to be sent later as one of the user\'s own characters. This does NOT send the mail: the call stores the draft in the outbox, where a person sends each mail by hand later. There is no schedule for that, so never tell the user the mail has been sent, is on its way, or will arrive by any time: say it is in the outbox and that a person will send it. The character needs the opt-in "Send in-game mail" grant. approved_cost is the most ISK the user agrees to pay in CSPA charges (default 0) when the mail is sent; a recipient who charges more makes EVE refuse it then, and nothing is retried. Every draft is logged on the site in full. To retry after a lost answer, call again with the same request_id: a used request_id is refused, so the mail is never put in the outbox twice. Use preview to check the recipients and the draft without putting anything in the outbox. To reply to everyone on a mail, pass its id as reply_all_to: the reply is addressed to the sender first (a corporation that sent it too) and then to everyone else the mail went to, without the sending character. A corporation among those others is left off the reply, and so is a corporation named in recipients; the answer lists it under not_sent_to.',
+        'Put an EVE mail in the outbox on edencom.link, to be sent later as one of the user\'s own characters. This does NOT send the mail: the call stores the draft in the outbox, where a person sends each mail by hand later. There is no schedule for that, so never tell the user the mail has been sent, is on its way, or will arrive by any time: say it is in the outbox and that a person will send it. The character needs the opt-in "Send in-game mail" grant. approved_cost is the most ISK the user agrees to pay in CSPA charges (default 0) when the mail is sent; a recipient who charges more makes EVE refuse it then, and nothing is retried. Every draft is logged on the site in full. To retry after a lost answer, call again with the same request_id: a used request_id is refused, so the mail is never put in the outbox twice. Use preview to check the recipients and the draft without putting anything in the outbox. To reply to everyone on a mail, pass its id as reply_all_to: the reply is addressed to the sender first (a corporation that sent it too) and then to everyone else the mail went to, without the sending character. A corporation among those others is left off the reply, and so is a corporation named in recipients; the answer lists it under not_sent_to. A mail from Discord (sender id 0) is a question asked in the Edencom Discord server: a reply to it (reply_all_to, or recipient id 0) is not an EVE mail but is posted at once in Discord, under the question; other recipients of the same reply still go to the outbox.',
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -798,9 +803,20 @@ export const registerMailTools = (server: McpServer): void => {
         ...notSentTo,
       }
 
+      // Id 0 is Discord: the mail router takes it off the EVE path, so only
+      // the other recipients need ESI's rules and the send grant.
+      const eveRecipients = finalRecipients.filter((r) => !isDiscordId(r.recipient_id))
+      const toDiscord = eveRecipients.length < finalRecipients.length
+      const replyTo = source ? parseId(reply_all_to) : null
+
       if (preview) {
-        const verdict = validateDraft(draft)
-        const granted = await sendGrantHeld(caller, sender.character.registrationId)
+        const verdict = validateDraft(
+          eveRecipients.length > 0
+            ? { ...draft, recipients: eveRecipients }
+            : // Discord alone: check the subject and body against the same limits.
+              { ...draft, recipients: [{ recipient_id: 1, recipient_type: 'character' }] }
+        )
+        const granted = eveRecipients.length === 0 || (await sendGrantHeld(caller, sender.character.registrationId))
         const reasons = [
           ...(verdict.ok ? [] : verdict.reasons),
           ...(granted
@@ -817,12 +833,20 @@ export const registerMailTools = (server: McpServer): void => {
           body_characters: draft.body.length,
           ...(reasons.length > 0 && { problems: reasons }),
           can_queue: reasons.length === 0,
-          note: 'Nothing was put in the outbox. To put this draft there, call send_mail again without preview and with this request_id.',
+          ...(toDiscord && { to_discord: true }),
+          note: toDiscord
+            ? 'Nothing was posted or put in the outbox. Without preview, the answer to Discord is posted at once, and any other recipients go to the outbox.'
+            : 'Nothing was put in the outbox. To put this draft there, call send_mail again without preview and with this request_id.',
         })
       }
 
-      const outcome = await enqueueMail(caller, sender.character.registrationId, draft, 'mcp')
-      if ('error' in outcome) {
+      const outcome = await routedEnqueueMail(caller, {
+        registrationId: sender.character.registrationId,
+        draft,
+        source: 'mcp',
+        replyTo,
+      })
+      if (isRefusal(outcome)) {
         return textResult({
           sent: false,
           queued: false,
@@ -833,12 +857,25 @@ export const registerMailTools = (server: McpServer): void => {
         })
       }
 
+      const eve = outcome.deliveries.find((d) => d.via === 'eve')
+      const discord = outcome.deliveries.find((d) => d.via === 'discord')
       return textResult({
         sent: false,
-        queued: true,
-        log_id: outcome.logId,
+        queued: eve != null,
+        ...(eve && { log_id: eve.logId }),
+        ...(discord &&
+          (discord.ok
+            ? { posted_to_discord: true, discord_message_ids: discord.messageIds }
+            : { posted_to_discord: false, discord_error: discord.error })),
         ...summary,
-        note: "In the outbox on edencom.link, not sent. A person sends each mail in the outbox by hand later; there is no set time for that. Tell the user the mail is in the outbox, never that it has been sent. Once it is sent, the copy on this site picks it up under the sender's Sent label on a later character-mail extract.",
+        note: [
+          ...(discord?.ok ? ['The answer to Discord is posted in the Edencom server, under the question.'] : []),
+          ...(eve
+            ? [
+                "The EVE mail is in the outbox on edencom.link, not sent. A person sends each mail in the outbox by hand later; there is no set time for that. Tell the user the mail is in the outbox, never that it has been sent. Once it is sent, the copy on this site picks it up under the sender's Sent label on a later character-mail extract.",
+              ]
+            : []),
+        ].join(' '),
       })
     }
   )

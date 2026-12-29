@@ -7,6 +7,7 @@ import { all, any, ascend, chain, filter, map, partition, pipe, reject, sortBy, 
 
 import type { Recipient, RecipientType } from '../../../mailCompose.ts'
 import { mailText } from '../../../mailText.ts'
+import { DISCORD_CHARACTER_ID, DISCORD_NAME, isDiscordId } from '../../mail/discordAddress.ts'
 import { parseAtParam } from '../../../utils/atParam.ts'
 
 export const DEFAULT_LIMIT = 50
@@ -207,6 +208,18 @@ const describeCandidate = (c: Candidate) => `${c.name ?? '(no name)'} (${c.type}
  */
 export const pickRecipient = (spec: RecipientSpec, candidates: Candidate[]): RecipientPick => {
   const name = (spec.name ?? '').trim()
+  // Id 0 is Discord (src/app/mail/discordAddress.ts): the mail router posts
+  // it there. The name "Discord" means it only when no EVE name matches.
+  if (
+    isDiscordId(typeof spec.id === 'string' ? spec.id.trim() || null : spec.id) ||
+    (spec.id == null && name.toLowerCase() === DISCORD_NAME.toLowerCase() && candidates.length === 0)
+  ) {
+    return {
+      ok: true,
+      recipient: { recipient_id: DISCORD_CHARACTER_ID, recipient_type: 'character' },
+      name: DISCORD_NAME,
+    }
+  }
   const id = parseId(spec.id)
   if (spec.id != null && id == null)
     return refuse(`Recipient id ${JSON.stringify(spec.id)} is not a positive whole number.`)
@@ -327,10 +340,11 @@ export const referencedIds = (rows: MailRow[]): number[] =>
 
 // A sender has no type in ESI's header, so a mailing list (a sender can be
 // one) is looked for first, then everything universe/names resolves.
-const senderName = (id: number, book: NameBook): string | null => book.lists.get(id) ?? book.names.get(id) ?? null
+const senderName = (id: number, book: NameBook): string | null =>
+  isDiscordId(id) ? DISCORD_NAME : (book.lists.get(id) ?? book.names.get(id) ?? null)
 
 const recipientName = (id: number, type: string, book: NameBook): string | null =>
-  (type === 'mailing_list' ? book.lists.get(id) : book.names.get(id)) ?? null
+  isDiscordId(id) ? DISCORD_NAME : ((type === 'mailing_list' ? book.lists.get(id) : book.names.get(id)) ?? null)
 
 const labelName = (registrationId: string, labelId: number, book: NameBook): string =>
   book.labels.get(`${registrationId}:${labelId}`) ?? STANDARD_LABEL_NAMES[labelId] ?? `label ${labelId}`

@@ -1,7 +1,8 @@
 // The one route Discord calls into us. Discord signs every interaction with
 // Ed25519; we verify the signature (over the raw body, before parsing) and
 // answer by interaction type: PING→PONG (the developer portal's endpoint
-// validation), application commands via the /edencom router in ../commands.
+// validation), application commands via the /edencom router in ../commands,
+// and questions (/ask, "Ask Edencom") via ../ask.
 //
 // Node runtime: node:crypto Ed25519 verification and the service-role
 // Supabase client aren't available on the edge runtime.
@@ -9,6 +10,8 @@ import { NextResponse } from 'next/server'
 
 import { recordDiscordInteraction } from '@/observability'
 
+import { handleAsk } from '../ask'
+import { type AskInteraction, isAskCommand } from '../askQuestion'
 import { handleCommand, type CommandInteraction } from '../commands'
 import { EPHEMERAL, InteractionResponseType, InteractionType, verifyDiscordSignature } from '../lib'
 
@@ -32,7 +35,7 @@ export async function POST(request: Request) {
 
   // A verified body came from Discord and is always valid JSON; guard anyway so
   // a malformed one is a clean 400 rather than a logged 500.
-  let interaction: CommandInteraction & { type?: number }
+  let interaction: CommandInteraction & AskInteraction & { type?: number; token?: string }
   try {
     interaction = JSON.parse(rawBody)
   } catch {
@@ -45,7 +48,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ type: InteractionResponseType.PONG })
 
     case InteractionType.APPLICATION_COMMAND: {
-      const response = await handleCommand(interaction)
+      // /ask and the "Ask Edencom" message menu: a question that becomes an
+      // EVE mail (docs/discord-bot/09-mail-router.md).
+      const response = isAskCommand(interaction.data?.name)
+        ? await handleAsk(interaction)
+        : await handleCommand(interaction)
       recordDiscordInteraction({ type: interaction.type, outcome: 'command' })
       return NextResponse.json(response)
     }

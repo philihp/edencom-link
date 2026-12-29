@@ -76,6 +76,11 @@ Scope for making edencom.link double as a Discord application. Two goals
   Amended 2026-12-19: each rule goes to a channel (bot post), to the
   owner's Discord DMs, or both. A DM target is a `discord_channel` row with
   `kind = 'dm'`, so the outbox and the sender stay as they are.
+- **Stage 09 — built (2026-12-29).** Questions in the one Edencom server
+  (`/ask`, the "Ask Edencom" message menu) become EVE mail from character id 0;
+  a reply to id 0 is taken off the EVE send path by the mail router (a
+  middleware chain in front of the outbox) and posted back to Discord.
+  [09-mail-router.md](09-mail-router.md).
 
 This is a scoping document set, not an implementation spec. Each stage is
 one PR with its own milestone; do them **in order** (each builds on the

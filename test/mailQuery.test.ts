@@ -434,3 +434,16 @@ test('recipients named outside a reply-all lose their corporations unless the fl
   })
   assert.deepEqual(withoutCorporations(true)(to), { recipients: to, stripped: [] })
 })
+
+test('pickRecipient: id 0 is Discord, and so is the name when no EVE name matches', () => {
+  const discord = { ok: true, recipient: { recipient_id: 0, recipient_type: 'character' }, name: 'Discord' }
+  assert.deepEqual(pickRecipient({ id: 0 }, []), discord)
+  assert.deepEqual(pickRecipient({ id: '0' }, []), discord)
+  assert.deepEqual(pickRecipient({ name: 'discord' }, []), discord)
+  assert.deepEqual(pickRecipient({ name: 'Discord' }, [{ id: 95000001, type: 'character', name: 'Discord' }]), {
+    ok: true,
+    recipient: { recipient_id: 95000001, recipient_type: 'character' },
+    name: 'Discord',
+  })
+  assert.equal(pickRecipient({ id: '' }, []).ok, false)
+})
