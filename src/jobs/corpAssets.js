@@ -1,17 +1,10 @@
-import { forEach, reduce, splitEvery } from 'ramda'
+import { randomUUID } from 'node:crypto'
 
 import { corpAssets } from '../esi.js'
 import { sudoSupabase } from '../supabase.js'
+import { foldPages, rigRows, sightRigs, stageRows } from './corpAssetPages.js'
 import { STUB_STRUCTURE_ID_BASE } from './gezSheet.js'
-import {
-  claimRows,
-  cli,
-  fetchAllPages,
-  forEachCorporation,
-  forEachSequential,
-  recordReassembly,
-  refreshAssetSummary,
-} from './lib.js'
+import { cli, forEachCorporation, recordReassembly, refreshAssetSummary, writeWithSchemaRetry } from './lib.js'
 import { recordAssetValue } from './assetValues.js'
 import { recordProjectStock } from './projectStock.js'
 
@@ -22,147 +15,72 @@ export const SCOPE = 'esi-assets.read_corporation_assets.v1'
 // corp_structure_rig. ESI has no dedicated structure-fitting endpoint; rigs come
 // from this same assets pull as items whose location_id is one of our structures
 // and whose location_flag is a RigSlot.
+//
+// The listing is never whole in memory (docs/corp-assets-stream.md): each page
+// goes to corp_asset_stage as it arrives, and the database compares the staged
+// run with the open rows after the last page.
 
-// Items fitted to an Upwell structure show up in corp assets with location_id
-// equal to the structure_id and a RigSlotN location_flag.
-const isRigSlot = (flag) => typeof flag === 'string' && flag.startsWith('RigSlot')
-
-// The tracked attributes that define a version of a corp asset row. Two
-// sightings with the same signature are the "same" row; any difference opens
-// a new SCD row. Mirrors the per-character signature (minus `name`, which ESI
-// doesn't expose for corp assets).
-const signature = (a) =>
-  JSON.stringify([
-    Number(a.type_id),
-    a.location_id == null ? null : Number(a.location_id),
-    a.location_flag ?? null,
-    a.location_type ?? null,
-    a.quantity == null ? null : Number(a.quantity),
-    a.is_singleton ?? null,
-    !!a.is_blueprint_copy,
-  ])
-
-// PostgREST caps a single select; page through every open row so a large corp
-// hangar doesn't silently truncate the "current" set. Each page is folded into
-// a compact item_id → { id, sig } map as it arrives and then discarded — the
-// classify step only ever compares signatures, so holding every current row's
-// full columns just multiplied peak memory (see the character-assets twin).
-// The four facts kept beside the signature are what the reassembly step
-// needs of a row that vanished or changed.
-const PAGE = 1000
-
-// The few facts of a row the reassembly fold reads (src/jobs/reassembly.js).
-const shapeOf = (a) => ({
-  itemId: Number(a.item_id),
-  typeId: Number(a.type_id),
-  locationId: a.location_id == null ? null : Number(a.location_id),
-  quantity: a.quantity == null ? 1 : Number(a.quantity),
-  isSingleton: a.is_singleton ?? null,
-})
-
-const fetchCurrentByItem = async (corporation_id) => {
-  const cols =
-    'id, item_id, type_id, location_id, location_flag, location_type, quantity, is_singleton, is_blueprint_copy'
-  const byItem = new Map()
-  const fetchPage = async (from) => {
-    const { data, error } = await sudoSupabase
-      .from('corp_asset_over_time')
-      .select(cols)
-      .eq('corporation_id', corporation_id)
-      .eq('is_current', true)
-      .order('id', { ascending: true })
-      .range(from, from + PAGE - 1)
-    if (error) throw error
-    const page = data ?? []
-    forEach((c) => byItem.set(Number(c.item_id), { id: c.id, sig: signature(c), ...shapeOf(c) }), page)
-    if (page.length === PAGE) await fetchPage(from + PAGE)
-  }
-  await fetchPage(0)
-  return byItem
+// Send one page to the staging table. Through writeWithSchemaRetry for the
+// deploy that first ships the table, like the claim functions.
+const stagePage = async (runId, offset, page) => {
+  if (page.length === 0) return
+  const { error } = await writeWithSchemaRetry('corp_asset_stage', () =>
+    sudoSupabase.from('corp_asset_stage').insert(stageRows(runId, offset, page))
+  )
+  if (error) throw error
 }
 
-// Reconcile freshly fetched corp assets against the corp's current (open) rows
-// in corp_asset_version, the same SCD-2 approach the character-assets job uses
-// for per-character assets: unchanged items are left alone, changed items
-// close their old row and open a new one, and vanished items are closed. A
-// close stamps valid_until with this run's clock; an open row's valid_until
-// is its debut, and "last seen" is the corp's corp-assets heartbeat (see the
-// character twin for why the per-row touch went).
-const reconcile = async (corporation_id, fetched) => {
-  const currentByItem = await fetchCurrentByItem(corporation_id)
-  // ESI can return the same item twice across pages if assets shift mid-fetch;
-  // collapse to one entry per item so we never queue two inserts for it.
-  const fetchedByItem = new Map(fetched.map((a) => [Number(a.item_id), a]))
+// Drop the pages of a run that will not be reconciled. Best-effort: no later run
+// can read them (each pull has its own run_id), and the reconcile deletes what
+// is more than a day old.
+const discardStage = async (runId) => {
+  const { error } = await sudoSupabase.from('corp_asset_stage').delete().eq('run_id', runId)
+  if (error) console.warn(`[${TAG}] staged rows of run ${runId} not deleted: ${error.message}`)
+}
 
+// Reconcile the staged listing against the corp's current (open) rows in
+// corp_asset_version, the same SCD-2 rules the character-assets job applies in
+// memory: unchanged items are left alone, changed items close their old row and
+// open a new one, and vanished items are closed. A close stamps valid_until with
+// this run's clock; an open row's valid_until is its debut, and "last seen" is
+// the corp's corp-assets heartbeat (see the character twin for why the per-row
+// touch went).
+//
+// `staged` is the number of rows this run sent. The function refuses the run if
+// the table does not hold all of them, so a lost page never reads as items that
+// left the hangar.
+const reconcile = async (corporation_id, runId, staged) => {
   const now = new Date().toISOString()
-
-  // Classify each fetched item against its current row: unchanged (no write),
-  // changed (close + insert), or new (insert only). Built with a plain local
-  // accumulator mutated via push — a corp can hold tens of thousands of items,
-  // and rebuilding immutable arrays on every iteration here would turn an
-  // O(n) pass into O(n²).
-  const { unchanged, closeIds, inserts, debuts, changed } = reduce(
-    (acc, a) => {
-      const cur = currentByItem.get(Number(a.item_id))
-      if (cur && cur.sig === signature(a)) {
-        acc.unchanged += 1
-      } else {
-        if (cur) {
-          acc.closeIds.push(cur.id)
-          acc.changed.push({ ...shapeOf(a), previousQuantity: cur.quantity, previousSingleton: cur.isSingleton })
-        } else acc.debuts.push(shapeOf(a))
-        acc.inserts.push({
-          item_id: a.item_id,
-          corporation_id,
-          type_id: a.type_id,
-          location_id: a.location_id ?? null,
-          location_flag: a.location_flag ?? null,
-          location_type: a.location_type ?? null,
-          quantity: a.quantity ?? null,
-          is_singleton: a.is_singleton ?? null,
-          is_blueprint_copy: !!a.is_blueprint_copy,
-          valid_until: now,
-        })
-      }
-      return acc
-    },
-    { unchanged: 0, closeIds: [], inserts: [], debuts: [], changed: [] },
-    [...fetchedByItem.values()]
+  const { data, error } = await writeWithSchemaRetry('corp_asset_reconcile', () =>
+    sudoSupabase.rpc('corp_asset_reconcile', {
+      p_run_id: runId,
+      p_corporation_id: corporation_id,
+      p_rows: staged,
+      p_now: now,
+    })
   )
+  if (error) throw error
+  return { ...data, reconciledAt: now }
+}
 
-  // Anything still open but not seen this run has left the corp's assets.
-  const vanishedIds = []
-  const vanished = []
-  currentByItem.forEach((cur, itemId) => {
-    if (!fetchedByItem.has(itemId)) {
-      vanishedIds.push(cur.id)
-      vanished.push({
-        itemId,
-        typeId: cur.typeId,
-        locationId: cur.locationId,
-        quantity: cur.quantity,
-        isSingleton: cur.isSingleton,
-      })
-    }
-  })
-  const allCloseIds = [...closeIds, ...vanishedIds]
-
-  // Close this owner's superseded and vanished rows, stamped with this run's
-  // clock. The claim below handles the open row of any *other* owner whose
-  // item we are taking over, stamping it with the same clock.
-  await forEachSequential(splitEvery(200, allCloseIds), async (ids) => {
-    const { error } = await sudoSupabase
-      .from('corp_asset_version')
-      .update({ is_current: false, valid_until: now })
-      .in('id', ids)
-    if (error) throw error
-  })
-  // Open the new versions through the claim function: it also closes any open
-  // row for these item_ids under a *different* owner, which is what an item
-  // changing hands looks like and what a plain insert collided with.
-  const opened = await claimRows('corp_asset_claim', inserts)
-
-  return { unchanged, opened, closed: allCloseIds.length, changes: { vanished, debuts, changed }, reconciledAt: now }
+// The whole pull: stage every page, then reconcile. The reconcile runs only
+// after the last page is stored, so a pull that fails on the way closes nothing.
+const pullAndReconcile = async (access_token, corporation_id, structureIds) => {
+  const runId = randomUUID()
+  try {
+    const { staged, rigs } = await foldPages(
+      async (acc, page) => {
+        await stagePage(runId, acc.staged, page)
+        return { staged: acc.staged + page.length, rigs: sightRigs(structureIds, acc.rigs, page) }
+      },
+      { staged: 0, rigs: [] },
+      (page) => corpAssets(access_token, corporation_id, page)
+    )
+    return { staged, rigs, ...(await reconcile(corporation_id, runId, staged)) }
+  } catch (e) {
+    await discardStage(runId)
+    throw e
+  }
 }
 
 export const runCorpAssets = ({ registrationIds } = {}) =>
@@ -177,10 +95,13 @@ export const runCorpAssets = ({ registrationIds } = {}) =>
     if (ownErr) throw ownErr
     const structureIds = new Set((ownStructures ?? []).map((s) => Number(s.structure_id)))
 
-    const assets = await fetchAllPages((page) => corpAssets(access_token, corporation_id, page))
-    const { unchanged, opened, closed, changes, reconciledAt } = await reconcile(corporation_id, assets)
+    const { staged, rigs, unchanged, opened, closed, changes, reconciledAt } = await pullAndReconcile(
+      access_token,
+      corporation_id,
+      structureIds
+    )
     console.log(
-      `[${TAG}] ${ctx}: corp ${corporation_id} ${assets.length} asset(s); ${unchanged} unchanged, ${opened} opened, ${closed} closed`
+      `[${TAG}] ${ctx}: corp ${corporation_id} ${staged} asset(s); ${unchanged} unchanged, ${opened} opened, ${closed} closed`
     )
 
     // A repackaged hull's memory follows it into the hull assembled from it
@@ -204,16 +125,7 @@ export const runCorpAssets = ({ registrationIds } = {}) =>
       p_corporation_id: corporation_id,
     })
 
-    const now = new Date().toISOString()
-    const rigRows = assets
-      .filter((a) => isRigSlot(a.location_flag) && structureIds.has(Number(a.location_id)))
-      .map((a) => ({
-        structure_id: a.location_id,
-        location_flag: a.location_flag,
-        type_id: a.type_id,
-        corporation_id,
-        updated_at: now,
-      }))
+    const fitted = rigRows(corporation_id, new Date().toISOString(), rigs)
 
     // Replace this corp's rig rows wholesale so removed/swapped rigs don't linger
     // — all but the hand-imported stubs (importGezStructures.js), which no scan
@@ -226,14 +138,14 @@ export const runCorpAssets = ({ registrationIds } = {}) =>
         .lt('structure_id', STUB_STRUCTURE_ID_BASE)
       if (delErr) throw delErr
     }
-    if (rigRows.length > 0) {
+    if (fitted.length > 0) {
       const { error: rigErr } = await sudoSupabase
         .from('corp_structure_rig')
-        .upsert(rigRows, { onConflict: 'structure_id,location_flag' })
+        .upsert(fitted, { onConflict: 'structure_id,location_flag' })
       if (rigErr) throw rigErr
     }
     console.log(
-      `[${TAG}] ${ctx}: corp ${corporation_id} stored ${rigRows.length} structure rig(s) in ${Date.now() - t0}ms`
+      `[${TAG}] ${ctx}: corp ${corporation_id} stored ${fitted.length} structure rig(s) in ${Date.now() - t0}ms`
     )
   })
 

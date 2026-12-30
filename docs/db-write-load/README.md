@@ -128,6 +128,12 @@ Files: `src/jobs/characterAssets.js`, `src/jobs/corpAssets.js`,
 `src/app/ship/[itemId]/sharedShip.ts`, one migration (the two claim
 functions), `schema.sql`, CLAUDE.md.
 
+**2026-12-30:** `corp-assets` makes a write for each listed item again, but not to
+`corp_asset_version`: each page goes to the unlogged `corp_asset_stage` and is
+deleted at the end of the run. It makes almost no WAL and touches no index of the
+history table. The cost is measured in
+[corp-assets-stream.md](../corp-assets-stream.md).
+
 ### Fallback A2 — keep the touch but make it HOT (not recommended)
 
 If per-row "last seen" must stay: take `valid_until` out of both

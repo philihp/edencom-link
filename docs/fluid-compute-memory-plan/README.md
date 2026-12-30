@@ -193,6 +193,10 @@ rather than money.
   `src/app/api/queue/innominate/route.ts` today (lost when the route moved to
   `handleCallback`).
 
+**2026-12-30:** `corp-assets` no longer holds the hangar at all. It sends each ESI
+page to the database and compares there: [corp-assets-stream.md](../corp-assets-stream.md).
+This is the deferred "Postgres" idea of phase 4, in one transaction and with no cursor.
+
 ## Related Documentation
 
 - **Main CLAUDE.md:** Architecture overview, stack, commands

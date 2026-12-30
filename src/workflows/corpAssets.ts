@@ -11,8 +11,9 @@
 // ride together in one step (never split — see enumerateCorporations in lib.ts
 // and the concurrent-reconcile history), only *different* corps run concurrently
 // across lanes, and a retried step just converges. All the paging + reconcile
-// stays inside the untouched job module (runCorpAssets → forEachCorporation in
-// src/jobs/lib.js). If a corp's step ever trends toward its duration budget, the
+// stays inside the job module (runCorpAssets → forEachCorporation in
+// src/jobs/lib.js), which sends each page to the database as it arrives and
+// keeps none (docs/corp-assets-stream.md). If a corp's step ever trends toward its duration budget, the
 // escape hatch is the sde-mirror cursor-slice pattern inside the job — a later,
 // separate change.
 //
