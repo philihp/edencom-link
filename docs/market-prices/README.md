@@ -147,8 +147,8 @@ sample. Versioning on anything that moves with the clock rather than with the
 market would open ~20k rows per market per hour — append-only in all but name,
 and 175M rows a year for a table meant to compress.
 
-So the version signature is exactly three fields (`signature()` in
-`src/jobs/marketPriceReconcile.js`):
+So the version signature is exactly three fields (compared in
+`market_price_sync()`; see "The comparison is in the database"):
 
 | Field                                                                                       | Kept?         | Why                                                                                                      |
 | ------------------------------------------------------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------- |
@@ -319,13 +319,57 @@ touch. It is built (migration `20261213173030`): the sections above describe
 `market_price_over_time`, which migration `20261213205218` dropped, and stay as the
 record of how its layout was measured.
 
+## The comparison is in the database
+
+Migration `20261230230116` added `market_price_sync(market, prices, now)`. The job
+sends four values for each type (`type_id`, `buy_max`, `sell_min`, `strategy`),
+and the function compares them with `market_price_current` and writes the
+changes in one transaction. Before, the job read each open row of the market
+(22 requests), compared in memory, and sent two lists to
+`market_price_apply()`.
+
+The rules did not change. Prices are equal at two decimals. A strategy with no
+code is null. The last entry of a repeated type wins. An unchanged price gets
+no write. A type that is not in the feed is closed with an end mark. Two rules
+are new:
+
+- The function refuses an empty list. Before, a feed that lost its `typeID`
+  field would have closed every type.
+- The function ignores a feed that is not newer than the market's
+  `confirmed_at`. When two runs go side by side, the older feed cannot replace
+  the newer one.
+
+**Send a whole feed in one call.** A type that is not in the call is closed, so
+a batch would close the types of the other batches.
+
+Measured on 2026-12-30 with synthetic feeds of 20,500 types (12.7 MB of JSON),
+Node 22 and a local Postgres 16. 25 hourly feeds gave the same three tables, row
+for row, from the old code and from the new function.
+
+| Measure | Before | Now |
+| :-- | --: | --: |
+| Peak heap of a run of the two markets | 80 MB | 61 MB |
+| Live heap while the database writes | 23 MB | 5 MB |
+| Requests to the database for each market | 23 | 1 |
+| Data read from the database for each market | 1.8 MB | 65 bytes |
+| Data sent to the database for each market | 0.3 MB | 1.7 MB |
+| Time in the function | not measured | 0.05 to 0.2 s |
+
+The rest of the peak is the feed: `response.json()` holds the full text and
+the parsed entries at the same time. A prototype that read the feed entry by
+entry, and kept only the four values, had a peak of 21 MB. It is not built.
+
+`market_price_apply()` stays for the deployment before this one. A later
+migration can drop it.
+
 ## Pieces
 
 |                                                                       |                                                                                                                                                                                               |
 | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/gnfMarket.js`                                                    | the only module that talks to appraise.gnf.lt; `TRACKED_MARKETS`, `fetchMarketPrices`, and the truncated-feed floor                                                                           |
-| `src/jobs/marketPriceReconcile.js`                                    | pure seam: `normalizePrices`, `signature`, `partitionPrices`. Tested in `test/marketPriceReconcile.test.ts`                                                                                   |
-| `src/jobs/marketPrices.js`                                            | the job — paged current-row read, reconcile, batched touch/close/insert. `pnpm run market-prices`                                                                                             |
+| `src/jobs/marketPriceReconcile.js`                                    | pure seam: `normalizePrices`, the feed as the rows to send. Tested in `test/marketPriceReconcile.test.ts`                                                                                      |
+| `src/jobs/marketPrices.js`                                            | the job — fetch, normalize, one `market_price_sync()` call for each market. `pnpm run market-prices`                                                                                          |
+| `market_price_sync()`                                                 | the comparison and the write, one transaction for each market. Tested in `test/sql/market_price_sync.sql`                                                                                     |
 | `src/workflows/marketPrices.ts`                                       | one step per market, heartbeat opened and closed by their own steps                                                                                                                           |
 | `src/app/api/cron/market-prices/route.ts`                             | hourly Vercel Cron trigger (`3 * * * *`)                                                                                                                                                      |
 | `src/app/sheets/market/[market]/route.ts`                             | the public CSV                                                                                                                                                                                |

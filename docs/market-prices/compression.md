@@ -159,6 +159,9 @@ The same PR moves the code:
   through `market_price_apply()`: one call for each market, one transaction,
   a version for each price that moved, an end mark for each type that left
   the feed, and the market's `confirmed_at`. The touch loop is gone.
+  (Migration `20261230230116` later moved the comparison into the database:
+  the job sends the feed's prices to `market_price_sync()` and reads no rows.
+  See [README](README.md), "The comparison is in the database".)
 - The `at=` branch of the Sheets `price_data` route calls
   `market_price_history()`. `priceRecordStart` in `src/jobs/assetValues.js`
   calls `market_price_at()`.
@@ -187,8 +190,7 @@ Three details change:
   touched every open row.
 - A strategy name with no code is stored as null. The feed has three
   strategies today (`orders`, `orders_universe`, `ccp`). A new one needs a
-  line in `market_price_strategy_code()`, `market_price_strategy_name()` and
-  `STRATEGIES` in `src/jobs/marketPriceReconcile.js`.
+  line in `market_price_strategy_code()` and `market_price_strategy_name()`.
 
 ### The drop of the old table
 

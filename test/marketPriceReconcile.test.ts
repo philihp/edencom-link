@@ -1,27 +1,12 @@
-// Unit coverage for the market-prices SCD-2 seam. The job reconciles 20k+ rows
-// per market every hour against a third-party feed, so the classification is
-// both the easiest part to get subtly wrong and the most expensive: versioning
-// one field too many turns the table into an append-only firehose, and
-// mistaking an empty order book for a price of zero corrupts every downstream
-// appraisal.
+// Unit coverage for the rows that the market-prices job sends to
+// market_price_sync(). A field too many here turns the history into an
+// append-only firehose, and an empty order book sent as a price of zero
+// corrupts every downstream appraisal. The comparison itself is in the
+// database: test/sql/market_price_sync.sql.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { STRATEGIES, goneIds, normalizePrices, partitionPrices, signature } from '../src/jobs/marketPriceReconcile.js'
-
-// A stored row as the reconcile classifies it, and the open row shape
-// fetchCurrentRows selects. The job module is plain JS like its siblings, so
-// the shapes are named here rather than inferred through ramda's combinators.
-type PriceRow = { type_id: number; buy_max: number | null; sell_min: number | null; strategy: string | null }
-// An open row as fetchCurrentRows selects it. There is no surrogate id: among a
-// market's is_current rows (market, type_id) is unique, so the classifier's
-// touch/close lists are type ids, and the job addresses rows with
-// market + is_current + type_id.
-type OpenRow = PriceRow
-type Partition = { touchIds: number[]; closeIds: number[]; inserts: (PriceRow & { market: string })[] }
-
-const partition = (market: string, current: OpenRow[] | undefined, fetched: PriceRow[] | undefined): Partition =>
-  partitionPrices(market, current, fetched)
+import { normalizePrices } from '../src/jobs/marketPriceReconcile.js'
 
 // One entry as appraise.gnf.lt returns it. An omitted side of the book still
 // reports a numeric max/min — order_count is what says the book is empty.
@@ -79,116 +64,25 @@ test('normalizePrices tolerates an absent feed', () => {
   assert.deepEqual(normalizePrices(undefined), [])
 })
 
-// The signature is what decides whether an hour writes a row or a timestamp.
-test('the signature ignores everything that churns hourly', () => {
-  const a = { buy_max: 5, sell_min: 6, strategy: 'orders', updated: '2026-08-16T01:00:00Z', volume: 10 }
-  const b = { buy_max: 5, sell_min: 6, strategy: 'orders', updated: '2026-08-16T02:00:00Z', volume: 99 }
-  assert.equal(signature(a), signature(b))
-})
-
-test('the signature separates an empty book from a zero price', () => {
-  assert.notEqual(signature({ buy_max: null, sell_min: 6 }), signature({ buy_max: 0, sell_min: 6 }))
-})
-
-test('a change of pricing strategy opens a new version', () => {
-  assert.notEqual(
-    signature({ buy_max: 5, sell_min: 6, strategy: 'orders' }),
-    signature({ buy_max: 5, sell_min: 6, strategy: 'ccp' })
-  )
-})
-
-test('an unchanged price is touched, never rewritten', () => {
-  const current = [{ type_id: 34, buy_max: 5, sell_min: 6, strategy: 'orders' }]
-  const fetched = normalizePrices([entry(34, { buy: 5, sell: 6 })])
-  const { touchIds, closeIds, inserts } = partition('jita', current, fetched)
-  assert.deepEqual(touchIds, [34])
-  assert.deepEqual(closeIds, [])
-  assert.deepEqual(inserts, [])
-})
-
-test('a moved price closes the old version and opens a new one', () => {
-  const current = [{ type_id: 34, buy_max: 5, sell_min: 6, strategy: 'orders' }]
-  const fetched = normalizePrices([entry(34, { buy: 5.5, sell: 6 })])
-  const { touchIds, closeIds, inserts } = partition('jita', current, fetched)
-  assert.deepEqual(touchIds, [])
-  assert.deepEqual(closeIds, [34])
-  assert.deepEqual(inserts, [{ market: 'jita', type_id: 34, buy_max: 5.5, sell_min: 6, strategy: 'orders' }])
-})
-
-test('a type seen for the first time is inserted without closing anything', () => {
-  const { touchIds, closeIds, inserts } = partition('jita', [], normalizePrices([entry(34, { buy: 5 })]))
-  assert.deepEqual(touchIds, [])
-  assert.deepEqual(closeIds, [])
-  assert.equal(inserts.length, 1)
-  assert.equal(inserts[0].market, 'jita')
-})
-
-// Unlike the character-skills reconcile, absence is meaningful here: the feed
-// is a complete listing, so a type dropping out means the service stopped
-// pricing it.
-test('a type the feed no longer prices is closed with no replacement', () => {
-  const current = [
-    { type_id: 34, buy_max: 5, sell_min: 6, strategy: 'orders' },
-    { type_id: 35, buy_max: 7, sell_min: 8, strategy: 'orders' },
-  ]
-  const { touchIds, closeIds, inserts } = partition('jita', current, normalizePrices([entry(34, { buy: 5, sell: 6 })]))
-  assert.deepEqual(touchIds, [34])
-  assert.deepEqual(closeIds, [35])
-  assert.deepEqual(inserts, [])
-})
-
-test('a moved price is closed once, not once per reason', () => {
-  const current = [{ type_id: 34, buy_max: 5, sell_min: 6, strategy: 'orders' }]
-  const { closeIds } = partition('jita', current, normalizePrices([entry(34, { buy: 9, sell: 9, strategy: 'ccp' })]))
-  assert.deepEqual(closeIds, [34])
-})
-
-test('every row is classified into exactly one bucket', () => {
-  const current = [
-    { type_id: 34, buy_max: 5, sell_min: 6, strategy: 'orders' }, // unchanged
-    { type_id: 35, buy_max: 7, sell_min: 8, strategy: 'orders' }, // moved
-    { type_id: 36, buy_max: 1, sell_min: 2, strategy: 'orders' }, // gone
-  ]
-  const fetched = normalizePrices([
-    entry(34, { buy: 5, sell: 6 }),
-    entry(35, { buy: 7.5, sell: 8 }),
-    entry(37, { buy: 3, sell: 4 }), // new
+test('a strategy goes to the database as the feed names it', () => {
+  // market_price_strategy_code() gives it a code, and an unknown name none.
+  const [known, unknown, absent] = normalizePrices([
+    entry(34, { buy: 5, strategy: 'orders_universe' }),
+    entry(35, { buy: 5, strategy: 'something_new' }),
+    { typeID: 36, prices: { buy: { max: 5, order_count: 1 } } },
   ])
-  const { touchIds, closeIds, inserts } = partition('jita', current, fetched)
-  assert.deepEqual(touchIds, [34])
-  assert.deepEqual(closeIds.sort(), [35, 36])
-  assert.deepEqual(inserts.map((r) => r.type_id).sort(), [35, 37])
-})
-
-test('the reconcile tolerates a market with no history yet', () => {
-  const { touchIds, closeIds, inserts } = partition('jita', undefined, undefined)
-  assert.deepEqual({ touchIds, closeIds, inserts }, { touchIds: [], closeIds: [], inserts: [] })
-})
-
-test('a strategy with no code in the table is stored as no strategy', () => {
-  const [known] = normalizePrices([entry(34, { buy: 5, sell: 6, strategy: 'orders_universe' })])
-  const [unknown] = normalizePrices([entry(35, { buy: 5, sell: 6, strategy: 'something_new' })])
   assert.equal(known.strategy, 'orders_universe')
-  assert.equal(unknown.strategy, null)
-  assert.deepEqual([...STRATEGIES], ['orders', 'orders_universe', 'ccp'])
+  assert.equal(unknown.strategy, 'something_new')
+  assert.equal(absent.strategy, null)
 })
 
-test('goneIds are the closed types that got no new version', () => {
-  const current = [
-    { type_id: 34, buy_max: 5, sell_min: 6, strategy: 'orders' },
-    { type_id: 35, buy_max: 1, sell_min: 2, strategy: 'orders' },
-    { type_id: 36, buy_max: 1, sell_min: 2, strategy: 'ccp' },
-  ]
-  // 34 moved, 35 stands, 36 left the feed, 37 is new.
-  const fetched = [
-    { type_id: 34, buy_max: 5.5, sell_min: 6, strategy: 'orders' },
-    { type_id: 35, buy_max: 1, sell_min: 2, strategy: 'orders' },
-    { type_id: 37, buy_max: 3, sell_min: 4, strategy: 'orders' },
-  ]
-  const changes = partitionPrices('jita', current, fetched)
-  assert.deepEqual(goneIds(changes), [36])
-  assert.deepEqual(
-    changes.inserts.map((row: { type_id: number }) => row.type_id),
-    [34, 37]
-  )
+// A row must carry only what defines a version: the database opens a new one
+// when a column of the row moves.
+test('a row leaves out everything that churns hourly', () => {
+  assert.deepEqual(Object.keys(normalizePrices([entry(34, { buy: 5, sell: 6 })])[0]), [
+    'type_id',
+    'buy_max',
+    'sell_min',
+    'strategy',
+  ])
 })
