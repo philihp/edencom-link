@@ -11,6 +11,7 @@ import { createClient } from '@/utils/supabase/server'
 import { getEnabledScopes } from '../../character/userScopes'
 import { esiScopes, optionalScopes } from '../../character/scopes'
 import { fetchTaxRates, formatRate } from '../../settings/tax/rates'
+import { atprotoConfigured } from '../atproto/client'
 import { discordAuthEnabled } from '../lib/discordAuth'
 import { establishedUser } from '../lib/establishedUser'
 import { isSsoPlaceholderEmail } from '../lib/ssoEmail'
@@ -36,8 +37,8 @@ const Group = ({ label, note }: { label: string; note?: string }) => (
   </div>
 )
 
-const SettingsPage = async ({ searchParams }: { searchParams: Promise<{ gice?: string }> }) => {
-  const { gice: giceParam } = await searchParams
+const SettingsPage = async ({ searchParams }: { searchParams: Promise<{ gice?: string; bluesky?: string }> }) => {
+  const { gice: giceParam, bluesky: blueskyParam } = await searchParams
   const supabase = await createClient()
 
   const user = await establishedUser(supabase)
@@ -61,6 +62,7 @@ const SettingsPage = async ({ searchParams }: { searchParams: Promise<{ gice?: s
     { data: characters },
     chancellor,
     { data: giceAccount },
+    { data: atprotoAccount },
     {
       data: { user: profile },
     },
@@ -78,6 +80,7 @@ const SettingsPage = async ({ searchParams }: { searchParams: Promise<{ gice?: s
       .order('name', { ascending: true }),
     isChancellor(user.id),
     supabase.from('gice_account').select('gice_id, name').maybeSingle(),
+    supabase.from('atproto_account').select('did, handle').maybeSingle(),
     supabase.auth.getUser(),
     supabase
       .from('discord_channel')
@@ -182,6 +185,36 @@ const SettingsPage = async ({ searchParams }: { searchParams: Promise<{ gice?: s
               </a>
             )}
           </div>
+          {(atprotoAccount || atprotoConfigured()) && (
+            <div className={styles.row}>
+              <span className={styles.label}>bluesky</span>
+              <span className={styles.value}>
+                {atprotoAccount ? (
+                  <>
+                    linked as{' '}
+                    <strong>{atprotoAccount.handle ? `@${atprotoAccount.handle}` : atprotoAccount.did}</strong>
+                  </>
+                ) : (
+                  <span className={styles.valueQuiet}>not linked</span>
+                )}
+                {blueskyParam === 'conflict' && (
+                  <span className={styles.badRowNote}>
+                    that Bluesky account is already linked to a different Edencom Link account
+                  </span>
+                )}
+                {(blueskyParam === 'handle' || blueskyParam === 'unreachable') && (
+                  <span className={styles.badRowNote}>could not start the Bluesky sign-in</span>
+                )}
+              </span>
+              {atprotoAccount ? (
+                <span />
+              ) : (
+                <a className={styles.act} href="/account/atproto?from=settings">
+                  link
+                </a>
+              )}
+            </div>
+          )}
           {discordAuthEnabled() && (
             <div className={styles.row}>
               <span className={styles.label}>discord</span>

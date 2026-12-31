@@ -18,10 +18,14 @@ export const LoginForm = ({
   next,
   discordEnabled,
   discordNote,
+  blueskyEnabled,
+  blueskyNote,
 }: {
   next?: string
   discordEnabled?: boolean
   discordNote?: string
+  blueskyEnabled?: boolean
+  blueskyNote?: string
 }) => {
   const [error, setError] = useState('')
   // Kept apart from the password form's error so one failure doesn't blank the
@@ -121,6 +125,33 @@ export const LoginForm = ({
           Log in with GICE
         </a>
         <p className={styles.altNote}>In The Imperium? Use your Goonfleet SSO account.</p>
+
+        {blueskyEnabled && (
+          <>
+            {/* A plain GET form, not a Server Action: /account/atproto is a
+                route handler that redirects out to the visitor's PDS. */}
+            <form action="/account/atproto" method="get">
+              <label className={styles.label} htmlFor="bluesky-handle">
+                Bluesky handle
+              </label>
+              <input
+                className={styles.input}
+                id="bluesky-handle"
+                name="handle"
+                type="text"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="you.bsky.social"
+              />
+              <button className={styles.alt} type="submit">
+                Log in with Bluesky
+              </button>
+            </form>
+            <p className={styles.altNote}>Any atproto account works. Also registers you.</p>
+            {blueskyNote && <Status kind="error">{blueskyNote}</Status>}
+          </>
+        )}
 
         {discordEnabled && (
           <>
