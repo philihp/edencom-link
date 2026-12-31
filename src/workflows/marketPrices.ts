@@ -6,7 +6,8 @@
 // keeps the "one service, no concurrent ~11 MB pulls" property. A failing
 // market fails the step and its retry re-runs both, which is safe: the SCD-2
 // reconcile converges, and the fetch refuses a truncated feed
-// (MIN_PLAUSIBLE_TYPES) before any row is touched.
+// (MIN_PLAUSIBLE_TYPES) before any row is touched. The reconcile itself is one
+// database call for each market (market_price_sync()).
 //
 // The value imports live inside the step body on purpose (see
 // src/workflows/lib.ts): the workflow compiler bans Node modules in workflow

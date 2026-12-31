@@ -1,7 +1,7 @@
 import { TRACKED_MARKETS, fetchMarketPrices } from '../gnfMarket.js'
 import { sudoSupabase } from '../supabase.js'
 import { cli, forEachSequential } from './lib.js'
-import { goneIds, normalizePrices, partitionPrices } from './marketPriceReconcile.js'
+import { normalizePrices } from './marketPriceReconcile.js'
 
 const TAG = 'market-prices'
 
@@ -15,50 +15,38 @@ const TAG = 'market-prices'
 // Account-wide work against a public third-party feed, so — like
 // industry-systems — it takes no character scope and runs on the service role.
 
-// PostgREST caps a single select; page through every open row so a market's
-// 20k+ types don't silently truncate the "current" set (which would read as a
-// mass delisting to the reconcile). The view market_price is the open rows
-// with the market's name and the strategy's name; ordered by type_id, this
-// paging is a walk of the primary key of market_price_current.
-const PAGE = 1000
+// Its own function on purpose: when it returns, nothing holds the parsed feed
+// (~11 MB of JSON), so it can be collected. Inlined below, the feed stays in
+// memory until the database answers (measured: 20 MB live against 5 MB).
+const fetchPrices = async (market) => normalizePrices(await fetchMarketPrices(market))
 
-const fetchCurrentRows = async (market, from = 0) => {
-  const { data, error } = await sudoSupabase
-    .from('market_price')
-    .select('type_id, buy_max, sell_min, strategy')
-    .eq('market', market)
-    .order('type_id', { ascending: true })
-    .range(from, from + PAGE - 1)
-  if (error) throw error
-  const page = data ?? []
-  if (page.length < PAGE) return page
-  return [...page, ...(await fetchCurrentRows(market, from + PAGE))]
-}
-
-// One call, one transaction (market_price_apply): a version for each type
-// whose price moved, an end mark for each type the feed stopped pricing, and
-// the market's confirmed_at. A type whose price did not move gets no write:
-// the hourly valid_until touch of ~40,000 rows is gone.
-const applyChanges = async (market, now, changes) => {
-  const { error } = await sudoSupabase.rpc('market_price_apply', {
+// One call, one transaction. The database compares the prices with the open
+// rows (market_price_sync): a version for each type whose price moved, an end
+// mark for each type the feed stopped pricing, and the market's confirmed_at.
+// So the job never holds the ~20,000 stored prices of a market in memory.
+//
+// The whole feed goes in the one call, because a type that is absent from it
+// is closed. Do not send it in batches to this function: each batch would
+// close the types of the others.
+const storePrices = async (market, prices, now) => {
+  const { data, error } = await sudoSupabase.rpc('market_price_sync', {
     p_market: market,
-    p_opened: changes.inserts,
-    p_gone: goneIds(changes),
+    p_prices: prices,
     p_now: now,
   })
   if (error) throw error
+  return data
 }
 
 export const syncMarketPrices = async (market) => {
-  const feed = await fetchMarketPrices(market)
-  const fetched = normalizePrices(feed)
-  const current = await fetchCurrentRows(market)
-  const changes = partitionPrices(market, current, fetched)
-  await applyChanges(market, new Date().toISOString(), changes)
+  const prices = await fetchPrices(market)
+  const { types, opened, gone, stale } = await storePrices(market, prices, new Date().toISOString())
   console.log(
-    `[${TAG}] ${market}: ${fetched.length} type(s); ${changes.touchIds.length} unchanged, ${changes.inserts.length} opened, ${changes.closeIds.length} closed`
+    stale
+      ? `[${TAG}] ${market}: a newer run stored its prices first; nothing written`
+      : `[${TAG}] ${market}: ${types} type(s); ${types - opened} unchanged, ${opened} opened, ${gone} gone`
   )
-  return { market, ...changes }
+  return { market, types, opened, gone, stale }
 }
 
 export const runMarketPrices = async ({ markets = TRACKED_MARKETS } = {}) => {
