@@ -1,12 +1,12 @@
 # Plan: keep each user's data encrypted on their own PDS
 
-Status: research and plan, 2026-12-31. Step 1 (Sign in with Bluesky,
-docs/atproto-auth.md) is built. Nothing below it is built.
+Status: plan with the owner's decisions, 2026-12-31. Step 1 (Sign in with
+Bluesky, docs/atproto-auth.md) is built. Nothing below it is built.
 
 ## The goal (philihp, 2026-12-31)
 
 Store Edencom data on the user's own atproto PDS instead of our Supabase
-database, to stop a growing cost. The data is encrypted so that only the user
+database, to stop a growing cost (for users who sign in with atproto). The data is encrypted so that only the user
 can read it. Our program can decrypt parts of it to republish them to other
 people, under a sharing model that is not defined yet. For now: be able to
 store it encrypted on a PDS.
@@ -55,9 +55,7 @@ ciphertext on an ordinary, unmodified PDS.
   that a later release may not read what 1.0 writes.
 
 So it has moved: it has a 1.0 and the right model. It is not yet something we
-can put user data in from a Next.js app. Two ways to use it later: compile it
-to WASM (we already ship a WASM engine, the dogma engine), or implement its
-format in TypeScript against its test vectors.
+can put user data in from a Next.js app. Not used (decision 3).
 
 ### Other projects
 
@@ -88,73 +86,71 @@ format in TypeScript against its test vectors.
    If the server must not read it later, the server must encrypt it to a key
    it cannot open.
 
+## Decisions (philihp, 2026-12-31)
+
+1. **Recovery:** a user who signs in through EVE SSO with a character of the
+   same `owner` hash gets their account back. (The account part already works:
+   `characterCallbackPlan` signs a cookie-less caller into the account that
+   holds that `(character_id, owner)`.)
+2. **Nothing migrates.** Existing data stays in Postgres. PDS storage is only
+   for a user who signs in with atproto: for them, we may store their data on
+   their PDS.
+3. **Use atproto Spaces**, not Veil.
+
 ## Proposed design
 
-### Keys
+### Where the records go
 
-- Each user has a key pair. The private key never leaves the user's devices:
-  it is derived in the browser from a passkey (WebAuthn PRF), or kept wrapped
-  by a passphrase.
-- Our jobs **encrypt to the user's public key** (HPKE: X25519 or ML-KEM, with
-  AES-256-GCM). A job can write but cannot read back what it wrote. This is
-  what makes "only the user can read it" true even though the server fetches
-  the data from ESI.
-- Each kind of data (a "collection": hangar, wallet, industry jobs, mail, and
-  so on) has its own content key. A record is encrypted with its collection's
-  key, and the collection key is wrapped to the user's public key.
-- **Republishing parts:** when the user shares a collection (or one item), the
-  browser wraps that collection key to our service key, or to the reader's key.
-  Our program can then open that part and nothing else. Stopping a share
-  rotates the collection key for new records. This is Veil's audience model,
-  so a later move to Veil keeps the same shape.
-
-### Records
-
-- One space per user, `link.edencom.vault` with the `personalspace` policy and
-  key `literal:self`. Not the public repo.
+- One personal space per user: type `link.edencom.vault`, policy
+  `personalspace`, key `literal:self`. Not the public repo, not the firehose.
+- Our app asks for `space:link.edencom.vault?authority=self` (plus
+  `manage=create` once, to make the space) in a new authorization, only when
+  the user turns PDS storage on.
 - Large, few records: one encrypted blob per snapshot (for example one hangar
   snapshot per extract), referenced by a small record with the collection
   name, the time and the key id. This keeps us far under the write limit.
-- The record names say nothing that the ciphertext hides: the record key is a
-  TID, and the collection name is the only clear text.
+- Record keys are TIDs; the collection name is the only clear text.
 
-### What moves first
+### Encryption inside the space
 
-The data that is the user's own, is read rarely, and is not queried across
-users:
+Spaces stop other people, not the PDS operator. So the records are still
+encrypted, with our own envelope format (Veil is not used):
 
-1. The fittings archive (`marshalled_fitting`) and item memory: small, written
-   by the user, read one at a time.
-2. EVE mail copies (`character_mail`): the most private data we keep.
-3. Cold history: closed SCD-2 versions older than N days, kept on the PDS and
-   dropped from Postgres.
+- Each user has a key pair. Our jobs **encrypt to the user's public key**
+  (HPKE with AES-256-GCM), so a job can write but cannot read back.
+- Each kind of data (a "collection": hangar, wallet, industry jobs, and so on)
+  has its own content key, wrapped to the user's public key.
+- **Republishing parts:** when the user shares a collection or one item, the
+  browser wraps that collection key to our service key, or to the reader's
+  key. Our program can then open that part and nothing else.
+- **Key recovery, from decision 1:** the user's private key is also kept
+  wrapped to a recovery key of ours, released only to a session that just
+  proved the same EVE `owner` hash through EVE SSO. This makes the account
+  recoverable, at a cost: with that escrow, "only the user can read it" holds
+  against the PDS operator and other people, but not against us acting
+  deliberately. The alternative (no escrow, passkey and recovery code only)
+  loses the data when the user loses both.
 
-Current data that pages query stays in Postgres as a cache that can be built
-again, until the pages can decrypt in the browser.
+### What is stored
+
+For an atproto user who turns it on: the data our extracts pull for their
+characters, written to their space as it is pulled. Postgres keeps what the
+pages query (a cache that can be built again from the space), so pages work
+the same. Which collections go first is the first decision of stage 4.
 
 ## Stages
 
-1. **Sign in with Bluesky.** Done in this PR. Stores the atproto session.
+1. **Sign in with Bluesky.** Done (PR 1487). Stores the atproto session.
 2. **Encryption library, no I/O.** Envelope encryption in TypeScript (WebCrypto
    and a reviewed HPKE library), with tests: wrap and unwrap, rotate, share one
-   collection. Pure, like `src/fittingArchive.ts`.
-3. **Keys in the browser.** Passkey PRF to derive the user key; the public key
-   is stored on the PDS and in Postgres. A recovery code.
-4. **Write to a space.** Ask for the `space:` scope, create the personal space,
-   write the fittings archive there as ciphertext. Add the cross-instance lock
-   around token refresh.
-5. **Read back.** `/fitting/marshalled` decrypts in the browser.
-6. **Move the next collection**, one at a time, each with a measure of the
-   database space it frees.
-7. **Sharing model** (to define): which parts our program may open, and how
-   a reader gets them.
-
-## Questions for philihp
-
-- Keys: is a passkey on the user's device acceptable as the only key, with a
-  recovery code? If the user loses both, their data on the PDS is gone. That
-  is what "only the user has access" means.
-- What to move first: the fittings archive (smallest, easiest to prove) or
-  the mail copy (most private)?
-- Veil: wait for a TypeScript client or a review, or build our own envelope
-  format now and keep it close to Veil's model so we can move later?
+   collection, recovery wrap. Pure, like `src/fittingArchive.ts`.
+3. **Keys.** Make the user's key pair in the browser; store the public key and
+   the recovery-wrapped private key. Release the recovery copy after an EVE SSO
+   login with the same `owner` hash.
+4. **Write to a space.** Ask for the `space:` scope, create the personal space
+   with `@atproto/lex`, and write the first collection there as ciphertext from
+   its extract job. Add the cross-instance lock around token refresh.
+5. **Read back.** A page decrypts from the space in the browser.
+6. **More collections**, one at a time.
+7. **Sharing model** (to define): which parts our program may open, and how a
+   reader gets them.
