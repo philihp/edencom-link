@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
 import { loadArchive } from './wrapped/archive.ts'
+import { scriptArgs } from './wrapped/cliArgs.ts'
 import { measureYear } from './wrapped/measure.ts'
 
 const MARKER = '.wrapped-export'
@@ -28,6 +29,7 @@ const die = (message: string): never => {
 }
 
 const { values, positionals } = parseArgs({
+  args: scriptArgs(process.argv.slice(2)),
   allowPositionals: true,
   options: {
     year: { type: 'string', default: '2026' },
