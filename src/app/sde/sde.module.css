@@ -1,0 +1,74 @@
+.wrap {
+  overflow-x: auto;
+}
+
+.table {
+  margin-bottom: 0;
+}
+
+.table td {
+  max-width: 40em;
+}
+
+.table tr[data-seek] td {
+  background: var(--accent-tint);
+}
+
+.key {
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+
+.list {
+  display: inline;
+}
+
+.list > span + span::before {
+  content: ', ';
+}
+
+.nested {
+  margin: 0;
+  padding: 0 0 0 1em;
+}
+
+ol.nested {
+  padding-left: 2em;
+}
+
+dl.nested > div {
+  display: flex;
+  gap: 0.5em;
+}
+
+dl.nested dt {
+  color: var(--ink-soft);
+}
+
+dl.nested dt::after {
+  content: ':';
+}
+
+dl.nested dd {
+  margin: 0;
+}
+
+.pager {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 10px 0;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+}
+
+.pager .off {
+  color: var(--ink-faint);
+}
+
+.missing {
+  color: var(--warn);
+}
