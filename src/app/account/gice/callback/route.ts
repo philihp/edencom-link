@@ -9,6 +9,10 @@
 //   anonymous session: that is an account still mid-flow, not a member linking
 //   GICE, and the completion step converts it in place rather than linking a
 //   drive-by account nobody can sign into.
+//
+// The first two go back to the page that started the flow when it named one
+// (`/account/gice?next=…`, kept in the NEXT_COOKIE); a registration finishes
+// on its own pages and lands where it always did.
 
 import { cookies } from 'next/headers'
 import { NextRequest, NextResponse } from 'next/server'
@@ -18,11 +22,13 @@ import { createServiceClient } from '@/utils/supabase/service'
 
 import { establishedUser } from '../../lib/establishedUser'
 import { mintSession } from '../../lib/mintSession'
+import { safeNextPath } from '../../lib/safeNext'
 import {
   encodePendingIdentity,
   exchangeGiceCode,
   giceConfig,
   giceUserinfo,
+  NEXT_COOKIE,
   OAUTH_COOKIE_PATH,
   PENDING_COOKIE,
   STATE_COOKIE,
@@ -43,6 +49,14 @@ export const GET = async (request: NextRequest) => {
   const cookieStore = await cookies()
   const stateCookie = cookieStore.get(STATE_COOKIE)?.value
   cookieStore.delete({ name: STATE_COOKIE, path: OAUTH_COOKIE_PATH })
+  // Checked again on the way out: the cookie is ours, but a path is cheap to
+  // re-validate and this is the line that redirects to it.
+  const next = safeNextPath(cookieStore.get(NEXT_COOKIE)?.value)
+  cookieStore.delete({ name: NEXT_COOKIE, path: OAUTH_COOKIE_PATH })
+  const backTo = (fallback: string) => {
+    const url = new URL(next ?? fallback, request.nextUrl.origin)
+    return redirectTo(request, url.pathname, url.search)
+  }
 
   const [expectedState, verifier] = (stateCookie ?? '').split(':')
   if (!code || !state || !expectedState || !verifier || state !== expectedState) {
@@ -90,7 +104,7 @@ export const GET = async (request: NextRequest) => {
         return redirectTo(request, '/error')
       }
     }
-    return redirectTo(request, '/account/settings')
+    return backTo('/account/settings')
   }
 
   if (existing) {
@@ -104,7 +118,7 @@ export const GET = async (request: NextRequest) => {
       console.warn(`/account/gice/callback: sign-in failed: ${error}`)
       return redirectTo(request, '/error')
     }
-    return redirectTo(request, '/')
+    return backTo('/')
   }
 
   // Registration flow: carry the verified identity to the invite code step.

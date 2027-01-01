@@ -35,6 +35,10 @@ export const giceConfig = async (): Promise<GiceOidcConfig> => {
 // bound to the browser that started the flow.
 export const STATE_COOKIE = 'gice_oauth_state'
 export const PENDING_COOKIE = 'gice_pending'
+// Where to send the visitor once the flow ends, when the page that started it
+// asked (`/account/gice?next=/2026wrapped/…`). A same-site path only
+// (../lib/safeNext.ts), single-use, and gone in ten minutes like the state.
+export const NEXT_COOKIE = 'gice_next'
 export const OAUTH_COOKIE_PATH = '/account/gice'
 
 const base64url = (buffer: Buffer) => buffer.toString('base64url')
