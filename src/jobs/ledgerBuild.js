@@ -43,6 +43,7 @@ import {
   toDonation,
   totalsOf,
 } from '../ledger/receivable.ts'
+import { parallelReport } from '../ledger/parallelReport.ts'
 import { priceKey } from '../ledger/replayEvents.ts'
 import { sudoSupabase } from '../supabase.js'
 import { cli } from './lib.js'
@@ -380,6 +381,8 @@ export const runLedgerBuild = async ({ userId, dryRun = false, budget = DEFAULT_
     totals: totalsOf(result),
     checks: { I4: built.unbalanced === 0, I12: built.equation, deposit: check },
     checksum: built.checksum,
+    // Gate 5: the rule beside /market's payment match (stage-5.md).
+    parallel: parallelReport({ groupRows: g.rows, contracts, donations, result }),
   }
   if (dryRun) {
     console.log(JSON.stringify({ job: TAG, dryRun: true, ...centsText(report), ms: Date.now() - started }))
