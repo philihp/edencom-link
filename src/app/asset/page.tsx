@@ -1,20 +1,18 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { map, reduce } from 'ramda'
+import { map } from 'ramda'
 
 import { createClient } from '@/utils/supabase/server'
 
 import { establishedUser } from '../account/lib/establishedUser'
 import { DateTime } from '../DateTime'
 import { fetchOwners } from '../owners'
-import { resolveLocations, type LocationRef } from '../resolveLocations'
-import { AssetSearchForm } from './assetSearchForm'
 import styles from './assets.module.css'
 import { AssetsLanding } from './assetsLanding'
-import type { Location } from './assetsTable'
+import { loadFolder } from './browser/load'
+import { rootRef } from './browser/model'
 import { fetchDirectorships } from '../structure/directors'
-import { fetchLocationSummary } from './locationSummary'
 import { onlyAltCorps } from './valuation'
 import { fetchValueRows } from './valueRows'
 
@@ -49,8 +47,8 @@ const Locations = async ({ supabase }: { supabase: SupabaseClient }) => {
   // day that the same extracts write (docs/asset-valuation.md). It counts a
   // corporation only when a character of the user's directs it (an altcorp).
   const now = Date.now()
-  const [summary, owners, storedValues, directorships, { data: lastRun }, { data: mainCharacter }] = await Promise.all([
-    fetchLocationSummary(supabase),
+  const [root, owners, storedValues, directorships, { data: lastRun }, { data: mainCharacter }] = await Promise.all([
+    loadFolder(supabase, rootRef),
     fetchOwners(supabase),
     fetchValueRows(supabase, now),
     // A corp-assets pull needs the Director role, so it is the proof.
@@ -79,43 +77,14 @@ const Locations = async ({ supabase }: { supabase: SupabaseClient }) => {
     map((d) => d.corporationId, directorships)
   )
 
-  // Tally stacks per location, split by the owner (character or corporation)
-  // of each stack so the client can filter by owner.
-  const byLocation = reduce(
-    (acc, row) => {
-      const id = String(row.location_id)
-      const entry = acc.get(id) ?? { root: { id, type: row.location_type }, counts: new Map<string, number>() }
-      entry.counts.set(row.owner_id, (entry.counts.get(row.owner_id) ?? 0) + Number(row.stacks))
-      return acc.set(id, entry)
-    },
-    new Map<string, { root: LocationRef; counts: Map<string, number> }>(),
-    summary
-  )
-
-  const { nameFor, systemFor } = await resolveLocations(
-    map(({ root }) => root, [...byLocation.values()]),
-    supabase
-  )
-
-  const locations: Location[] = map(
-    ({ root, counts }) => ({
-      id: root.id,
-      name: nameFor(root),
-      system: systemFor(root) ?? null,
-      counts: Object.fromEntries(counts),
-    }),
-    [...byLocation.values()]
-  )
-
   return (
     <>
-      <AssetsLanding now={now} values={values} locations={locations} owners={owners}>
+      <AssetsLanding now={now} values={values} root={root} owners={owners}>
         {mainCharacterId != null && (
           <p className={styles.corpses}>
             <Link href={`/corpses/${mainCharacterId}`}>View frozen corpses</Link>
           </p>
         )}
-        <AssetSearchForm />
       </AssetsLanding>
       <p className={styles.lastRun}>
         Assets last refreshed:{' '}

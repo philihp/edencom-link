@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Metadata, Viewport } from 'next'
+import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { map } from 'ramda'
 import { Suspense } from 'react'
@@ -10,7 +11,7 @@ import { createClient } from '@/utils/supabase/server'
 import { establishedUser } from '../../account/lib/establishedUser'
 import { createServiceClient } from '@/utils/supabase/service'
 import { parseShareParam } from '@/shareToken'
-import { AssetPath, fetchAssetPath, regionSystemCrumbs, type Crumb } from '../../assetPath'
+import { fetchAssetPath, regionSystemCrumbs, type Crumb } from '../../assetPath'
 import { ShareUrlCleanup } from '../../shareUrlCleanup'
 import { fetchOwners } from '../../owners'
 import type { Owners } from '../../ownerFilter'
@@ -25,6 +26,9 @@ import { resolvePublicShare, resolveShareParams } from '../access'
 import { CLOAKED_LOCATION, cloakCrumbs } from '../cloak'
 import { recipientShareFlags } from '../shareFlags'
 import { AssetShareDialog } from '../assetShareDialog'
+import { AssetBrowser } from '../browser/browser'
+import { loadChain, loadFolder } from '../browser/load'
+import { refKey } from '../browser/model'
 import { sharePath } from '../shareHint'
 import { subjectGrantors } from '../placeShare'
 import { type PlaceShare, PlaceShareDialog } from '../placeShareDialog'
@@ -125,7 +129,7 @@ const presentedAsMain = async (
 
 type AssetLocationPageProps = {
   params: Promise<{ locationId: string }>
-  searchParams: Promise<{ token?: string; share?: string }>
+  searchParams: Promise<{ token?: string; share?: string; hangar?: string }>
 }
 
 // The link preview a share link unfurls into in Discord, Slack or X
@@ -159,7 +163,8 @@ export const generateViewport = async ({ params, searchParams }: AssetLocationPa
 // off a Suspense boundary below, so the heading and breadcrumb don't wait on it.
 const AssetLocationPage = async ({ params, searchParams }: AssetLocationPageProps) => {
   const { locationId } = await params
-  const { token, share } = await searchParams
+  const { token, share, hangar: rawHangar } = await searchParams
+  const hangar = rawHangar && /^[A-Za-z0-9]{1,40}$/.test(rawHangar) ? rawHangar : null
 
   const linked = token || share ? await resolveShareParams({ token, share }, locationId) : null
   if ((token || share) && !linked) notFound()
@@ -172,6 +177,20 @@ const AssetLocationPage = async ({ params, searchParams }: AssetLocationPageProp
   const scope = linked ?? (session && !signedIn ? await resolvePublicShare(locationId) : null)
   if (!scope && !signedIn) redirect('/')
   const supabase = scope || !session ? createServiceClient() : session
+
+  // The browser (docs/asset-browser.md), for the caller's own session only: a
+  // share keeps the plain table below, scoped to the sharer. Every folder from
+  // the systems list down to this one is read at once, for the first paint.
+  const browserPromise = scope
+    ? null
+    : loadChain(supabase, { id: locationId, hangar }).then(async (chain) => ({
+        chain,
+        folders: Object.fromEntries(
+          await Promise.all(
+            chain.map(async (step) => [refKey(step.ref), await loadFolder(supabase, step.ref)] as const)
+          )
+        ),
+      }))
 
   // In the token path every query must stay inside the sharer's scope; an
   // empty corp list still needs a filter that matches nothing.
@@ -220,7 +239,9 @@ const AssetLocationPage = async ({ params, searchParams }: AssetLocationPageProp
   // through the redirect — a signed link covers the whole shared subtree, a
   // legacy token is bound to this same id). The redirect is also where a
   // legacy `<shareId>.<signature>` param sheds its id half.
-  if (self && selfType?.categoryID === SHIP_CATEGORY_ID) {
+  // The caller's own ship opens as a folder in the browser, its hangars inside.
+  const isShip = self != null && selfType?.categoryID === SHIP_CATEGORY_ID
+  if (isShip && scope) {
     const shipShare = share ? parseShareParam(share).signature : undefined
     redirect(`/ship/${locationId}${shipShare ? `?share=${shipShare}` : token ? `?token=${token}` : ''}`)
   }
@@ -314,10 +335,11 @@ const AssetLocationPage = async ({ params, searchParams }: AssetLocationPageProp
       ? Promise.resolve(null)
       : readShipMemory(scope ? createServiceClient() : supabase, locationId)
 
-  const [characterShareData, placeShares, memory] = await Promise.all([
+  const [characterShareData, placeShares, memory, browser] = await Promise.all([
     shareDataPromise,
     placeSharesPromise,
     memoryPromise,
+    browserPromise,
   ])
 
   // A corp item nobody else roots at — a can, an office — keeps the plain item
@@ -349,7 +371,6 @@ const AssetLocationPage = async ({ params, searchParams }: AssetLocationPageProp
   return (
     <>
       {share && <ShareUrlCleanup />}
-      {!scope ? <AssetPath crumbs={crumbs} current={heading} /> : null}
       <div className={styles.header}>
         <h1 className="serif">
           {/* A container drilled into is an item like any other, so it wears its
@@ -360,6 +381,7 @@ const AssetLocationPage = async ({ params, searchParams }: AssetLocationPageProp
         <div className={styles.headerActions}>
           {/* Prices this whole place in one request — the same endpoint each row
               uses, just aimed at the location instead of an item. */}
+          {isShip && !scope ? <Link href={`/ship/${locationId}`}>Fitting</Link> : null}
           {!scope ? <AppraisalPanel targets={[locationId]} label="Appraise everything here" /> : null}
           {/* One Share button. An item of the caller's own — a character's, or
               a corp's that nobody else roots at — gets the item dialog; a place,
@@ -388,7 +410,9 @@ const AssetLocationPage = async ({ params, searchParams }: AssetLocationPageProp
 
       {/* A singleton with nothing inside — a fitted module, an empty can — is
           here for its memory; an empty contents table would only say so twice. */}
-      {self != null && rootItems.length === 0 ? null : isSolarSystem ? (
+      {browser ? (
+        <AssetBrowser chain={browser.chain} folders={browser.folders} owners={owners} />
+      ) : self != null && rootItems.length === 0 ? null : isSolarSystem ? (
         <>
           {!scope && systemId != null ? (
             <Suspense fallback={<SystemLocationsFallback />}>
