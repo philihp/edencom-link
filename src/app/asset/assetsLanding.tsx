@@ -10,14 +10,15 @@ import { ALL_OWNERS, OwnerSelect, ownerNames, useOwnerFilter, type Owners } from
 import { usePersist } from '../usePersist'
 import { WindowSelect } from '../windowSelect'
 import styles from './assets.module.css'
-import { AssetsTable, type Location } from './assetsTable'
+import { AssetBrowser } from './browser/browser'
+import { ROOT, type Folder } from './browser/model'
 import { OWNER_STORAGE_KEY } from './filterKey'
 import { ASSET_WINDOW_OPTIONS, DEFAULT_ASSET_WINDOW_DAYS, isAssetWindowDays, monthlyTicks } from './assetWindow'
 import { formatPct, valueSeries, windowChange, windowDays, type ValueRow } from './valuation'
 import { ValueChart } from './valueChart'
 
 // The /asset landing page: what the hangar is worth over time, then where it
-// is. One owner filter and one window drive both — the owner filter is the
+// is, in the browser (docs/asset-browser.md). One owner filter and one window drive both — the owner filter is the
 // one the location pages share, so a pick follows the user when they drill
 // in. Market and Industry keep the same order: a chart of the whole, then the
 // rows behind it.
@@ -28,14 +29,15 @@ type AssetsLandingProps = {
   // Server-anchored "now", so the window agrees across hydration.
   now: number
   values: ValueRow[]
-  locations: Location[]
+  // The browser's first column, the systems where anything is held.
+  root: Folder
   owners: Owners
-  // Rendered between the chart and the location table: the search form and
-  // the frozen-corpses link, which are server-rendered.
+  // Rendered between the chart and the browser: the frozen-corpses link,
+  // which is server-rendered.
   children?: ReactNode
 }
 
-export const AssetsLanding = ({ now, values, locations, owners, children }: AssetsLandingProps) => {
+export const AssetsLanding = ({ now, values, root, owners, children }: AssetsLandingProps) => {
   const [ownerId, setOwnerId] = useOwnerFilter(OWNER_STORAGE_KEY, owners)
   const [days, setDays] = usePersist<number>(WINDOW_STORAGE_KEY, DEFAULT_ASSET_WINDOW_DAYS, (raw) => {
     const parsed = Number(raw)
@@ -128,7 +130,12 @@ export const AssetsLanding = ({ now, values, locations, owners, children }: Asse
 
       {children}
 
-      <AssetsTable locations={locations} ownerId={ownerId} />
+      <AssetBrowser
+        chain={[{ ref: { id: ROOT }, label: root.label }]}
+        folders={{ [ROOT]: root }}
+        owners={owners}
+        ownerId={ownerId}
+      />
     </>
   )
 }

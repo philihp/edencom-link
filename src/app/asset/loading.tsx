@@ -1,10 +1,15 @@
 import { LoadingShell, SkeletonTable } from '../skeleton'
+import { PendingAssetBrowser } from './browser/browser'
 
-// Building the location buckets means two location-summary RPCs plus a name
-// resolution pass, so this stands in from the moment the link is clicked.
+// Back to the systems list from the browser draws at once from its store;
+// a fresh visit waits on the chart and the systems list behind this.
 const AssetsLoading = () => (
-  <LoadingShell title="Assets">
-    <SkeletonTable columns={['System', 'Location', 'Items']} numeric={['Items']} rows={10} />
-  </LoadingShell>
+  <PendingAssetBrowser
+    fallback={
+      <LoadingShell title="Assets">
+        <SkeletonTable columns={['System', 'Count']} numeric={['Count']} rows={10} />
+      </LoadingShell>
+    }
+  />
 )
 export default AssetsLoading
