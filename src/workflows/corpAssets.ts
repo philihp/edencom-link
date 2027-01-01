@@ -11,8 +11,9 @@
 // ride together in one step (never split — see enumerateCorporations in lib.ts
 // and the concurrent-reconcile history), only *different* corps run concurrently
 // across lanes, and a retried step just converges. All the paging + reconcile
-// stays inside the untouched job module (runCorpAssets → forEachCorporation in
-// src/jobs/lib.js). If a corp's step ever trends toward its duration budget, the
+// stays inside the job module (runCorpAssets → forEachCorporation in
+// src/jobs/lib.js), which sends each page to the database as it arrives and
+// keeps none (docs/corp-assets-stream.md). If a corp's step ever trends toward its duration budget, the
 // escape hatch is the sde-mirror cursor-slice pattern inside the job — a later,
 // separate change.
 //
@@ -28,13 +29,14 @@ import { map, reduce, splitEvery, transpose } from 'ramda'
 
 import { enumerateCorporations, type OnDemandTarget } from './lib'
 
-// This job's ESI scope, and the lane count. Only *different* corps run
-// concurrently (each corp's rows are disjoint); two lanes because the corp count
-// is small and corp pulls are the heaviest (paginated hangars). Even LANES = 1
-// (fully sequential) would be acceptable — it's a per-file constant, tune if the
-// daily window says so.
+// This job's ESI scope, and the lane count. One lane: the corporations run one
+// after the other, so an instance holds one page of one corporation, and not of
+// two. The price is run time. With two lanes the daily run took about 9.6
+// minutes (2026-12-24 to 30); the corporations add up to about 14.3. Only
+// *different* corps may ever share the run (each corp's rows are disjoint), so 2
+// is safe too if the daily window needs it.
 const SCOPE = 'esi-assets.read_corporation_assets.v1'
-const LANES = 2
+const LANES = 1
 
 // Step: run the job for one corp group. The lazy import is the usual reason (the
 // job module's top-level supabase/esi setup needs env vars absent at build

@@ -441,7 +441,10 @@ old id stay with their authors.
 extract. Each reconcile already keeps, beside every current row's signature,
 the four facts the fold reads (type, place, quantity, singleton), and hands
 the step the ids that vanished, the ids that debuted and the rows that
-changed with their previous quantity. The step costs at most two indexed
+changed with their previous quantity. (`corp-assets` compares in the database
+and hands over only the rows of a type that a pending pack or a vanished memory
+has, since the fold reads no others; see [corp-assets-stream.md](corp-assets-stream.md).)
+The step costs at most two indexed
 probes per run: the memories among the vanished ids (`item_memory`, chunked),
 and, only when a singleton debuted, every pending pack (the table is tiny: a
 row needs a memory-bearing hull to have been repackaged, so one read is the
