@@ -1,0 +1,84 @@
+/*
+ * Posting Wrapped keeps the look of the GSOL Wrapped pages it is modelled on:
+ * plain bordered tables, charts as inline SVG, nothing that moves.
+ */
+
+.table {
+  border-collapse: collapse;
+  margin: 8px 0 16px;
+  font-size: 13px;
+}
+
+.table th,
+.table td {
+  border: 1px solid var(--line);
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.table th {
+  color: var(--ink-soft);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.table td.num,
+.table th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.table td.tight {
+  white-space: nowrap;
+}
+
+/* Tables next to each other, as the GSOL index lays out its months. */
+.side {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  align-items: flex-start;
+}
+
+.side h3 {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+.note {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.chart {
+  display: block;
+  max-width: 100%;
+  color: var(--ink);
+}
+
+.bar {
+  fill: #6699ff;
+}
+
+.face {
+  font-size: 1.5em;
+}
+
+.skill {
+  white-space: pre-wrap;
+  font-size: 12px;
+}
+
+.own {
+  font-size: 16px;
+}
+
+.gate {
+  max-width: 560px;
+}
