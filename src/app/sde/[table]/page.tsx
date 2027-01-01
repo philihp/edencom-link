@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation'
 
 import retro from '../../retro.module.css'
 import { columnsOf, keyTargetOf, PAGE_SIZE, pageOf } from '../explorer'
-import { findMirrorTable, listMirrorTables, readPage } from '../load'
+import { findMirrorTable, readPage, SDE_TABLES } from '../load'
 import styles from '../sde.module.css'
 import { Value } from '../value'
 import { Seek } from './seek'
@@ -23,10 +23,10 @@ const PageLink = ({ slug, page, on, children }: { slug: string; page: number; on
 
 export default async function SdeTable({ params, searchParams }: Props) {
   const { table: slugParam } = await params
-  const table = await findMirrorTable(decodeURIComponent(slugParam))
+  const table = findMirrorTable(decodeURIComponent(slugParam))
   if (!table) notFound()
   const { slug } = table
-  const tables = new Set((await listMirrorTables()).map((t) => t.slug))
+  const tables = new Set(SDE_TABLES.map((t) => t.slug))
   const asked = pageOf((await searchParams).page, Number.MAX_SAFE_INTEGER)
   const first = await readPage(table.table, asked)
   const pages = Math.max(1, Math.ceil(first.count / PAGE_SIZE))
