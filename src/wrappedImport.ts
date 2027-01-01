@@ -26,6 +26,7 @@ import { parseArgs } from 'node:util'
 
 import { splitEvery } from 'ramda'
 
+import { scriptArgs } from './wrapped/cliArgs.ts'
 import type { WrappedPosterFile } from './wrapped/doc.ts'
 import {
   identityEvidence,
@@ -48,6 +49,7 @@ const die = (message: string): never => {
 }
 
 const { values, positionals } = parseArgs({
+  args: scriptArgs(process.argv.slice(2)),
   allowPositionals: true,
   options: {
     'dry-run': { type: 'boolean', default: false },
