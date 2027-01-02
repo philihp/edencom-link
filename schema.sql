@@ -90,6 +90,7 @@ drop function if exists public.market_price_sync(text, jsonb, timestamptz)  casc
 drop function if exists public.market_price_strategy_code(text)  cascade;
 drop function if exists public.market_price_strategy_name(smallint)  cascade;
 drop function if exists public.latest_heartbeats()                       cascade;
+drop function if exists public.heartbeat_archive_sweep(interval)          cascade;
 drop view  if exists public.asset                cascade;
 drop table if exists public.asset_over_time      cascade;
 drop table if exists public.wallet               cascade;
@@ -275,6 +276,8 @@ drop table if exists public.notification_rule    cascade;
 drop function if exists public.notification_trade_matches(text, bigint[], timestamptz);
 drop table if exists public.discord_channel      cascade;
 drop table if exists public.gice_account         cascade;
+drop table if exists public.heartbeat_archive    cascade;
+drop table if exists public.heartbeat_job        cascade;
 drop table if exists public.heartbeat            cascade;
 drop table if exists public.esi_etag             cascade;
 drop table if exists public.innominate_throttle  cascade;
@@ -2138,6 +2141,90 @@ create policy "Authenticated read heartbeat"
 
 grant select on public.heartbeat to authenticated;
 grant all    on public.heartbeat to service_role;
+
+-- heartbeat keeps the runs of the last 8 days and the latest ended run of each
+-- (job, owner), however old; the nightly heartbeat-archive job moves every other
+-- run to heartbeat_archive, one thin row each (migration 20270102013211).
+-- Service-role only: nothing in the app reads the archive.
+-- ── heartbeat_job ───────────────────────────────────────────────────────────
+create table public.heartbeat_job (
+  id smallint generated always as identity primary key,
+  name text not null unique
+);
+alter table public.heartbeat_job enable row level security;
+revoke all on public.heartbeat_job from anon, authenticated;
+grant all on public.heartbeat_job to service_role;
+
+-- ── heartbeat_archive ───────────────────────────────────────────────────────
+-- Columns ordered widest first so the row packs without padding.
+create table public.heartbeat_archive (
+  started_at timestamptz not null,
+  registration_id uuid references public.registration(id) on delete cascade,
+  corporation_id bigint,
+  duration_ms integer,
+  job_id smallint not null references public.heartbeat_job(id),
+  ok boolean,
+  error text,
+  skipped_reason text
+);
+create index heartbeat_archive_started_at_brin
+  on public.heartbeat_archive using brin (started_at);
+alter table public.heartbeat_archive enable row level security;
+revoke all on public.heartbeat_archive from anon, authenticated;
+grant all on public.heartbeat_archive to service_role;
+
+-- ── heartbeat_archive_sweep() ───────────────────────────────────────────────
+-- Moves every run that started more than `keep` ago, except the latest ended
+-- run of its (job, owner), from heartbeat into heartbeat_archive, in one
+-- transaction. Answers how many moved. Service-role only.
+create or replace function public.heartbeat_archive_sweep(keep interval default '8 days')
+returns integer
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  moved integer;
+begin
+  insert into public.heartbeat_job (name)
+  select distinct h.job from public.heartbeat h
+  where h.ran_at < now() - keep
+  on conflict (name) do nothing;
+
+  with latest as (
+    select distinct on (h.job, h.owner_key) h.id
+    from public.heartbeat h
+    where h.ended_at is not null
+    order by h.job, h.owner_key, h.ended_at desc
+  ),
+  gone as (
+    delete from public.heartbeat h
+    where h.ran_at < now() - keep
+      and h.id not in (select id from latest)
+    returning h.*
+  )
+  insert into public.heartbeat_archive
+    (started_at, registration_id, corporation_id, duration_ms, job_id, ok, error, skipped_reason)
+  select
+    coalesce(g.started_at, g.ran_at),
+    g.registration_id,
+    g.corporation_id,
+    case when g.duration is not null
+      then least(extract(epoch from g.duration) * 1000, 2147483647)::integer end,
+    j.id,
+    g.ok,
+    g.error,
+    g.skipped_reason
+  from gone g
+  join public.heartbeat_job j on j.name = g.job
+  order by coalesce(g.started_at, g.ran_at);
+
+  get diagnostics moved = row_count;
+  return moved;
+end;
+$$;
+
+revoke execute on function public.heartbeat_archive_sweep(interval) from public, anon, authenticated;
+grant execute on function public.heartbeat_archive_sweep(interval) to service_role;
 
 -- ── esi_etag ────────────────────────────────────────────────────────────────
 -- Last ETag seen per ESI conditional-request cache key, so the extract jobs can

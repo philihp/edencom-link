@@ -64,6 +64,7 @@
     "corp-freelance-jobs": "node src/jobs/corpFreelanceJobs.js",
     "corp-industry-jobs": "node src/jobs/corpIndustryJobs.js",
     "anon-sweep": "node src/jobs/anonSweep.js",
+    "heartbeat-archive": "node src/jobs/heartbeatArchive.js",
     "industry-systems": "node src/jobs/industrySystems.js",
     "market-prices": "node src/jobs/marketPrices.js",
     "market-adjusted-prices": "node src/jobs/marketAdjustedPrices.js",
