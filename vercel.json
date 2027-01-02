@@ -126,6 +126,10 @@
       "schedule": "13 4 * * *"
     },
     {
+      "path": "/api/cron/heartbeat-archive",
+      "schedule": "29 4 * * *"
+    },
+    {
       "path": "/api/cron/market-adjusted-prices",
       "schedule": "52 11 * * *"
     },
